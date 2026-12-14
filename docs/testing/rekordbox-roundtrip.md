@@ -101,6 +101,31 @@ Each report records the case, comparison scope, tolerances, input hashes and gen
 
 Exit code 0 means all specified XML checks passed. Exit code 1 means a semantic or structural difference; the report contains expected and actual values. Exit code 2 means an input, integrity or command error, including malformed XML. An input error does not produce a passing report. Save its terminal output with the run evidence.
 
+## First native check with one Hot Cue
+
+Use the disposable macOS profile on the Mac that will run rekordbox. Generate the sandbox there. Record the exact rekordbox version and build. Keep cloud sync and DJ media disconnected.
+
+1. Import only the two generated WAVs into the empty native Collection.
+2. Add an ordinary Hot Cue on pad A of one track.
+3. Export the Collection to `exports/before.xml` in the sandbox.
+4. Find that track's `TrackID` in the export.
+5. Stage the edit. Substitute the exported track ID and a new cue position in milliseconds.
+
+~~~sh
+python3 tools/rekordbox_roundtrip.py hot-cue-probe \
+    --sandbox "$RB_SANDBOX" --before exports/before.xml --track-id 901 --position-ms 2625
+~~~
+
+The command writes `xml/hot-cue-probe.xml` with one changed value. It retains the Collection IDs, playlists, grids and other marks from the native export. It requires both fixture tracks and a cue position that differs by more than 1 ms.
+
+1. Select the staged XML as the imported library and refresh the XML browser.
+2. Use the documented import action on the existing track. Record any prompt or refusal.
+3. Quit and reopen rekordbox.
+4. Check pad A in the native Collection, then export it to `exports/after.xml`.
+5. Repeat the same command with `--actual exports/after.xml`.
+
+Retain the receipt and the observation after restart. The comparison checks the application version, TrackIDs, audio inventory, cue movement and existing fields. Keep a failed comparison if the XML browser changes but the Collection cue stays at its original position. Use the native database check below when an authorised plaintext capture is available. Run the broader cases after this path is established. The reverse edit back into GenErik DJ and writable iPad access each need their own evidence.
+
 ## Mac interoperability procedure
 
 ### 1. Isolate the application

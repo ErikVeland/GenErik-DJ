@@ -590,21 +590,88 @@ def load_sandbox(path):
     return root, manifest
 
 
+def export_path(root, value):
+    path = contained_path(root, value)
+    require(root / "exports" in path.parents, "Copy the XML export into this sandbox's exports directory.")
+    require(path.is_file(), "Export file is missing: " + str(path))
+    return path
+
+
+def sandbox_media_locations(root, manifest):
+    return {location_key(file_url(contained_path(root, entry["path"]))) for entry in manifest["audio"]}
+
+
+def hot_cue_probe(sandbox, before, track_id, position_ms, actual=None):
+    """Stage one existing Hot Cue A move or verify its read-back."""
+    root, manifest = load_sandbox(sandbox)
+    before_path = export_path(root, before)
+    baseline, before_digest = read_xml_with_digest(before_path)
+    tracks = snapshot(baseline)["tracks"]
+    require(set(tracks) == sandbox_media_locations(root, manifest), "Export must reference only this sandbox audio.")
+    require(all(row["id"] is not None for row in tracks.values()), "Both tracks must have native TrackIDs.")
+    require(0 <= position_ms < DURATION * 1000, "Cue position must be inside the fixture audio.")
+    expected = copy.deepcopy(baseline)
+    selected = track(expected, str(int(track_id)))
+    require(selected is not None, "The exported TrackID was not found.")
+    cue = selected.find("./POSITION_MARK[@Num='0']")
+    require(cue is not None and cue.get("Type") == "0", "Place an ordinary Hot Cue on pad A before export.")
+    seconds = position_ms / 1000
+    require(not close_number(number(cue, "Start"), seconds, 0.001), "Move Hot Cue A by more than 1 ms.")
+    cue.set("Start", f"{seconds:.3f}")
+    content = xml_text(expected)
+    expected_path = contained_path(root, "xml/hot-cue-probe.xml")
+    if actual is None:
+        write_new(expected_path, content)
+        return expected_path, None
+
+    actual_path = export_path(root, actual)
+    require(
+        not any(os.path.samefile(actual_path, path) for path in (before_path, expected_path)),
+        "Use a separate export after restart.",
+    )
+    expected_digest = sha256(expected_path)
+    require(expected_digest == hashlib.sha256(content.encode("utf-8")).hexdigest(),
+            "Staged XML does not match this baseline and cue move.")
+    observed, actual_digest = read_xml_with_digest(actual_path)
+    report = compare_documents(expected, observed, baseline)
+    product = baseline.find("PRODUCT")
+    observed_product = observed.find("PRODUCT")
+    version = product.get("Version") if product is not None else None
+    checked_version = observed_product.get("Version") if observed_product is not None else None
+    version_matches = bool(version) and version == checked_version
+    report["checks"].append({
+        "category": "structure", "subject": "exported application version",
+        "status": "pass" if version_matches else "fail", "expected": version, "actual": checked_version,
+    })
+    if not version_matches:
+        report["status"] = "fail"
+    report.update({
+        "case": "hot-cue-probe",
+        "track_id": int(track_id),
+        "position_ms": position_ms,
+        "media_integrity": "pass",
+        "comparator_sha256": sha256(Path(__file__)),
+        "inputs": {
+            "before": {"path": str(before_path.relative_to(root)), "sha256": before_digest},
+            "expected": {"path": str(expected_path.relative_to(root)), "sha256": expected_digest},
+            "actual": {"path": str(actual_path.relative_to(root)), "sha256": actual_digest},
+        },
+    })
+    report_path = contained_path(root, "reports/hot-cue-probe-" + uuid.uuid4().hex[:12] + ".json")
+    write_new(report_path, json_text(report))
+    return report_path, report
+
+
 def compare_exports(sandbox, case, actual, before, report_name=None, time_tolerance_ms=1.0, bpm_tolerance=0.01):
     root, manifest = load_sandbox(sandbox)
     require(case in manifest["cases"], "Unknown case: " + case)
-    files = {}
-    for label, value in (("actual", actual), ("before", before)):
-        path = contained_path(root, value)
-        require(root / "exports" in path.parents, "Copy the XML export into this sandbox's exports directory.")
-        require(path.is_file(), "Export file is missing: " + str(path))
-        files[label] = path
+    files = {"actual": export_path(root, actual), "before": export_path(root, before)}
     require(not os.path.samefile(files["actual"], files["before"]), "Before and actual must be separate export files.")
     expected_path = contained_path(root, manifest["cases"][case]["path"])
     expected, expected_digest = read_xml_with_digest(expected_path)
     require(expected_digest == manifest["cases"][case]["sha256"], "Expected XML changed during comparison.")
     expected_locations = set(snapshot(expected)["tracks"])
-    media_locations = {location_key(file_url(contained_path(root, entry["path"]))) for entry in manifest["audio"]}
+    media_locations = sandbox_media_locations(root, manifest)
     require(expected_locations == media_locations, "Expected XML must reference only this sandbox's audio.")
     actual_document, actual_digest = read_xml_with_digest(files["actual"])
     before_document, before_digest = read_xml_with_digest(files["before"])
@@ -645,20 +712,34 @@ def main(argv=None):
     compare.add_argument("--report", help="New .json filename under sandbox/reports; never overwrites a report.")
     compare.add_argument("--time-tolerance-ms", type=float, default=1.0)
     compare.add_argument("--bpm-tolerance", type=float, default=0.01)
+    probe = commands.add_parser("hot-cue-probe", help="Stage a move of Hot Cue A or compare its read-back.")
+    probe.add_argument("--sandbox", required=True)
+    probe.add_argument("--before", required=True, help="Native export under sandbox/exports.")
+    probe.add_argument("--track-id", required=True, type=int, help="Existing exported TrackID.")
+    probe.add_argument("--position-ms", required=True, type=int, help="New cue position in milliseconds.")
+    probe.add_argument("--actual", help="Separate native export after restart, under sandbox/exports.")
     arguments = parser.parse_args(argv)
     try:
         if arguments.command == "prepare":
             print(prepare(arguments.output))
             return 0
-        report, path = compare_exports(
-            arguments.sandbox,
-            arguments.case,
-            arguments.actual,
-            arguments.before,
-            arguments.report,
-            arguments.time_tolerance_ms,
-            arguments.bpm_tolerance,
-        )
+        if arguments.command == "hot-cue-probe":
+            path, report = hot_cue_probe(
+                arguments.sandbox, arguments.before, arguments.track_id, arguments.position_ms, arguments.actual
+            )
+            if report is None:
+                print(path)
+                return 0
+        else:
+            report, path = compare_exports(
+                arguments.sandbox,
+                arguments.case,
+                arguments.actual,
+                arguments.before,
+                arguments.report,
+                arguments.time_tolerance_ms,
+                arguments.bpm_tolerance,
+            )
         print(report["status"].upper() + ": " + str(path))
         for check in report["checks"]:
             if check["status"] == "fail":

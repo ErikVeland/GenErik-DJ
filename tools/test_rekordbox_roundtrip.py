@@ -510,6 +510,46 @@ class SandboxTests(unittest.TestCase):
                 with self.assertRaises(harness.HarnessError):
                     harness.read_xml(path)
 
+    def test_hot_cue_probe_moves_only_a_and_requires_a_separate_matching_export(self):
+        actual, before = self.exports()
+        baseline = harness.read_xml(before)
+        baseline_hash = harness.sha256(before)
+        expected, report = harness.hot_cue_probe(self.root, before, 101, 2625)
+        self.assertIsNone(report)
+        edited = harness.read_xml(expected)
+        mark = harness.track(edited, "101").find("./POSITION_MARK[@Num='0']")
+        self.assertEqual(mark.get("Start"), "2.625")
+        mark.set("Start", harness.track(baseline, "101").find("./POSITION_MARK[@Num='0']").get("Start"))
+        self.assertEqual(harness.xml_text(edited), harness.xml_text(baseline))
+        self.assertEqual(harness.sha256(before), baseline_hash)
+
+        _, report = harness.hot_cue_probe(self.root, before, 101, 2625, actual)
+        self.assertEqual(report["status"], "fail")
+        actual.write_bytes(expected.read_bytes())
+        receipt, report = harness.hot_cue_probe(self.root, before, 101, 2625, actual)
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["inputs"]["before"]["sha256"], baseline_hash)
+        self.assertEqual(report["inputs"]["expected"]["sha256"], harness.sha256(expected))
+        self.assertTrue(receipt.is_file())
+        different_version = harness.read_xml(actual)
+        different_version.find("PRODUCT").set("Version", "other")
+        actual.write_text(harness.xml_text(different_version), encoding="utf-8")
+        _, report = harness.hot_cue_probe(self.root, before, 101, 2625, actual)
+        self.assertEqual(report["status"], "fail")
+        with self.assertRaisesRegex(harness.HarnessError, "Staged XML"):
+            harness.hot_cue_probe(self.root, before, 101, 2750, actual)
+        with self.assertRaises(FileExistsError):
+            harness.hot_cue_probe(self.root, before, 101, 2625)
+
+    def test_hot_cue_probe_rejects_media_outside_fixture(self):
+        _, before = self.exports()
+        document = harness.read_xml(before)
+        harness.track(document, "101").set("Location", "file:///outside.wav")
+        before.write_text(harness.xml_text(document), encoding="utf-8")
+        with self.assertRaisesRegex(harness.HarnessError, "sandbox audio"):
+            harness.hot_cue_probe(self.root, before, 101, 2625)
+        self.assertFalse((self.root / "xml/hot-cue-probe.xml").exists())
+
     def test_cli_returns_success_difference_and_input_error_codes(self):
         actual, before = self.exports()
         args = ["compare", "--sandbox", str(self.root), "--case", "seed", "--actual", "exports/actual.xml", "--before", "exports/before.xml"]
