@@ -59,7 +59,7 @@ Build 365 applies EQ and Filter before Delay. Sweeping Filter after a sound ente
 
 In the host replay, a full low-pass move reduced the body of a 6 kHz echo by 76.33 dB in the master and cue. The build 365 renderer reduced it by 0 dB. The result was the same after pausing the effect deck. The 20-minute cold-source Z1 transition replay also passed with a maximum blend error of 0.00000003 peak amplitude. Logs are in `TestBuilds/r994-deck-fx-chain/`.
 
-For M04, use a bright percussion hit during the two-deck mix. Engage Delay, then move Filter to the low-pass end before the first echo. Check the change in the echo on the master and in the Z1 headphones while the other deck plays. Check again after pausing the effect deck. M04 remains open for the paired A10X set.
+For M04, use a bright percussion hit during the two-deck mix on build 366. Engage Delay, then move Filter to the low-pass end before the first echo. Check the change in the echo on the master and in the Z1 headphones while the other deck plays. Check again after pausing the effect deck. M04 remains open for the paired A10X set. [Build record](../testing/builds/366.json)
 
 ## First A10X pass
 

@@ -1,0 +1,21 @@
+{
+  "notes": "R1056 Apply channel EQ and Filter after deck FX",
+  "sourceCommit": "1b0d4c253686ebb7c0c44da8b5d866d4678b7cea",
+  "sourceSHA256": "0ed4a0a3ea6b96bf81eb71687a03bfe3ae95f732c9d4310826454352f5d51683",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 148.89,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-366.log",
+  "build": 366,
+  "app": "TestBuilds/ipad/366/GenErikDJ.app",
+  "appSHA256": "59b4ee692ca2f66000e5a79a486322b9481920b662b7424fabb5ab291d0ec8dc",
+  "state": "ready",
+  "createdUTC": "2026-12-14T01:59:36.605861+00:00",
+  "requestIDs": [
+    "R1056"
+  ],
+  "verification": "Twelve archive renders confirmed the mixer order. Seventeen Mac tests passed across 47 cases. In the host audio replay, Filter reduced a buffered 6 kHz echo by 76.33 dB on the master and cue while the deck played and after it paused. The two-deck Z1 cold-load and blend replay passed.",
+  "acceptance": "During the two-deck Z1 mix, send a bright percussion hit through Delay. Sweep Filter to full low-pass before the first echo. Compare the master and isolated headphone cue with TDJ1. Repeat after pausing the effect deck."
+}
