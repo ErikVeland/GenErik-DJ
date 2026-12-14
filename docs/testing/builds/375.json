@@ -1,0 +1,26 @@
+{
+  "notes": "Show the new waveform position as soon as a nearby live Hot Cue takes effect.",
+  "sourceCommit": "8c036aa2877294d52dd4d9aab5e6baa919804f42",
+  "sourceSHA256": "8fab228373555b6f9721132ee6e486349b81c453648e114f0b71d6a8032ff328",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 175.32,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-375.log",
+  "build": 375,
+  "app": "TestBuilds/ipad/375/GenErikDJ.app",
+  "appSHA256": "0e3f8391b32846eae676e7df5d13f627ffa9532effdb71ee505d2242b7ac1247",
+  "state": "ready",
+  "createdUTC": "2026-12-14T04:44:50.880739+00:00",
+  "requestIDs": ["R1067"],
+  "verification": "All 16 focused Mac tests passed. The first display tick matched the reported source position in all 16 nearby Hot Cue replay cases. The full Z1 transition saved all 477,568 audio frames, with zero drops. Its AIFF matched the build 373 replay byte for byte.",
+  "acceptance": "Play both decks on the A10X with the original Z1. Press a Hot Cue as its marker approaches the playhead. Check that the detail waveform reaches the cue when the audio does and that the other deck continues. Repeat the Inspector Norse Hot Cue from the active loop and check for the reported freeze.",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/375/GenErikDJ.app.dSYM",
+    "sha256": "25c3379aa3cac9e356886ea0a2e3c61ca7a8cb9352690035a88231672e33afbf",
+    "uuids": {
+      "arm64": "F8CD252D-FD50-3B70-8188-352C97BC5989"
+    }
+  }
+}

@@ -63,11 +63,11 @@ After a six-second centre blend, the recorder saved all 477,568 frames at 48 kHz
 
 ### Waveform position after a nearby Hot Cue
 
-The Mac clock replay fed two playing decks at 48 kHz through 256- and 512-frame audio callbacks and 60 and 120 simulated display ticks per second. Steady scrolling advanced on every tick. After a forward Hot Cue 30 ms ahead of the current source position, 11 of the 16 timing combinations still showed the old relative waveform position a second later. The renderer had advanced by 24.2 ms after cue pre-roll. The display treated that advance as routine movement and carried the error forward at playback speed.
+The Mac clock replay fed two playing decks at 48 kHz through 256- and 512-frame audio callbacks and 60 and 120 simulated display ticks per second. Steady scrolling advanced on every tick. After a forward Hot Cue 30 ms ahead of the current source position, 11 of the 16 timing combinations still showed the old relative waveform position a second later. The renderer had advanced by 24.2 ms after cue pre-roll. The display treated that advance as routine movement and carried the error forward at playback speed. That offset is about ten points on a 1,064-point waveform showing five beats at 120 BPM.
 
 The transport now reports when a live pad commits a jump. On the next display tick, that deck uses the new source position directly. All 16 nearby cues matched the reported position on their first displayed tick and had no additional lag after one second. The other deck scrolled without a hold in all 16 far-cue controls. The complete Z1 transition saved all 477,568 audio frames with zero drops. Its AIFF was byte-for-byte identical to the build 373 replay.
 
-The replay tests the clock input to the waveform. Actual frame presentation and the Inspector Norse freeze still need the paired A10X check. Evidence is in `TestBuilds/r994-waveform-cadence-374/`.
+All 16 focused tests passed on the Mac after a branch switch interrupted the first compile. The replay tests the clock input to the waveform. Actual frame presentation and the Inspector Norse freeze still need the paired A10X check. Evidence is in `TestBuilds/r994-waveform-cadence-374/`. [Signed build](../testing/builds/375.json)
 
 ### Play after a cold loop selection
 

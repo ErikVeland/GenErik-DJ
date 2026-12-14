@@ -4,7 +4,9 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 374** is signed for the next handover. It indexes Music links when the catalogue loads, so opening recommendations during a mix avoids a full catalogue scan. A10X browser responsiveness and memory use remain open. [Build record](../testing/builds/374.json) · [Mac measurements](tdj1-performance-2.0.md#ready-the-recommendation-seed-without-scanning-the-catalogue)
+**Build 375** is signed for the next handover. It updates the scrolling waveform as soon as a nearby live Hot Cue takes effect. The Mac transition recording matched build 373 byte for byte. The A10X waveform check and Inspector Norse freeze retest remain open. [Build record](../testing/builds/375.json) · [Mac replay](tdj1-performance-2.0.md#waveform-position-after-a-nearby-hot-cue)
+
+**Build 374** indexes Music links when the catalogue loads, so opening recommendations during a mix avoids a full catalogue scan. A10X browser responsiveness and memory use remain open. [Build record](../testing/builds/374.json) · [Mac measurements](tdj1-performance-2.0.md#ready-the-recommendation-seed-without-scanning-the-catalogue)
 
 **Build 373** keeps cleared Hot Cue slots empty after a reviewed library edit. [Build record](../testing/builds/373.json)
 
