@@ -1,0 +1,22 @@
+{
+  "notes": "R1061 Align new automatic Hot Cues from saved sections to the bar grid",
+  "sourceCommit": "a08f5e1c508a00abb6b04f11b94e2ac4d13bff77",
+  "sourceSHA256": "bd73b8c066d3037e417728c07bb92cd48ba4304cf071360c398420cbaa455a17",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 107.18,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-370.log",
+  "build": 370,
+  "app": "TestBuilds/ipad/370/GenErikDJ.app",
+  "appSHA256": "a1637c9c446abc4365a96a7d72c0d050d70768548261b25dac0e9aa2346f7509",
+  "state": "ready",
+  "createdUTC": "2026-12-14T03:37:02.212894+00:00",
+  "requestIDs": [
+    "R1060",
+    "R1061"
+  ],
+  "verification": "The Mac regression reproduced automatic Hot Cues 250 ms and 125 ms before their displayed bars. Eight focused cases passed with the fix, including neighbouring sections of the same role, a manual cue, a later cue edit and idle section preparation.",
+  "acceptance": "Load a prepared track for the first time and compare its new automatic Hot Cues with the section colour boundaries. Open Sections after editing the grid. Promote the suggested first downbeat and check that the new Hot Cue lands on the displayed bar."
+}

@@ -4,7 +4,7 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 369** is signed for the next handover. A suggested first downbeat and its promoted Hot Cue now follow the edited bar grid. All 16 focused Mac cases passed. [Build record](../testing/builds/369.json)
+**Build 370** is signed for the next handover. It aligns new automatic Hot Cues from saved analysis with the displayed section bars. It includes the build 369 fix for the suggested first downbeat and its promoted cue. [Build record](../testing/builds/370.json)
 
 **Build 368** is installed on the A10X alongside TDJ1 1.6.8.67. The paired mix and Inspector Norse retest await Erik's results. Recordings recovers complete audio frames saved before an interruption. The Mac forced-exit check recovered all 8,192 frames byte for byte. [Build record](../testing/builds/368.json) · [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
 

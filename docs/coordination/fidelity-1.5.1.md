@@ -4,6 +4,12 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 14 December build 370 source benchmark
+
+Signed build 370 uses source `a08f5e1c`. All 37 selected Mac tests and 12 archived probe groups passed. The full Mac two-deck transition passed again, including the newer Hot Cue taking over when all 127 standard slots were full. Session recall and both Z1 framing checks also passed.
+
+The review records **16 matches, 7 differences and 17 unverified cases**, the same classifications as build 369. The supported range remains **39.40% to 80.40%**. The new automatic Hot Cue regression verifies that saved sections and their new cues use the same displayed boundaries. The reviewed score and logs are in `TestBuilds/r994-build-370-rubric/`. [Signed build](../testing/builds/370.json) · [Cached cue regression](tdj1-performance-2.0.md#automatic-hot-cues-from-saved-sections)
+
 ### 14 December build 369 source benchmark
 
 Signed build 369 uses source `2f0b2268`. All 37 selected Mac tests and 12 archived probe groups passed. The full two-deck Mac transition passed, including a Hot Cue recall while all 127 standard command slots were full. The resident and streamed session recall and the two Z1 framing checks also passed.
