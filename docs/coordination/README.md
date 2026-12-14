@@ -4,7 +4,9 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 366** is signed for the next A10X handover. It applies channel EQ and Filter after the FX rack. On the Mac it passed the five-minute two-deck rehearsal and preserved both output buses and the recording through a simulated interruption with a live Delay tail. Build 359 is the last recorded A10X install. [Build record](../testing/builds/366.json) · [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
+**Build 367** is signed for the next A10X handover. The Sections editor and new Hot Cues use the displayed bar for a suggested landmark after a grid edit. The last recorded A10X install is build 359. [Build record](../testing/builds/367.json) · [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
+
+**Build 366** applies channel EQ and Filter after the FX rack. On the Mac it passed the five-minute two-deck rehearsal and preserved both output buses and the recording through a simulated interruption with a live Delay tail. [Build record](../testing/builds/366.json)
 
 **Build 365** opens the first Music track while the saved workspace loads. The Mac checks verified queued Play, saved preparation, audio continuity on the other deck and idle colour repair. [Build record](../testing/builds/365.json) · [Startup evidence](tdj1-performance-2.0.md#first-music-track-after-launch)
 

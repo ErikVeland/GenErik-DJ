@@ -6,7 +6,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 
 | Workflow | Current evidence | Next check |
 | --- | --- | --- |
-| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The last recorded A10X installation is build 359. Build 366 is signed for the next handover. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
+| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The last recorded A10X installation is build 359. Build 367 is signed for the next handover. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 362 source passed live pad recalls across an active loop and a pending cold read. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
 | Sustained set | Build 366 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 363 source has 16 matches, six differences and 18 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
@@ -79,7 +79,7 @@ On 14 December the local executable matched the frozen SHA-256. Its ARM replay p
 
 The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. A generated 5,999-entry XML and gzip both passed on build 362 source. P05 needs the original file.
 
-The next physical check is the complete Z1 transition. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on build 366. [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
+The next physical check is the complete Z1 transition. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on build 367. [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
 
 Spend up to 60 minutes on the first investigation of a difference. End it with a paired reproduction or the specific evidence gap. Extend only for a reproducible performance blocker with a named next test. Complete the mix and sustained pass before widening the rate and format matrix. For B04, match TDJ1 by retaining saved loop bounds and leaving the loop off after relaunch. This supersedes R579's active-loop restore requirement for default 2.0.
 
@@ -121,7 +121,9 @@ The editor now uses the same projected landmarks as the waveform. Accept locks t
 
 All 30 focused Mac checks passed. The chorus cue landed at 4.25 seconds, the mix loop used the complete bar within its suggested region, and the manually placed vocal cue kept its original frame. The first combined run found one test expecting the old Bridge colour. The corrected check compares the generated cue with the current section colour. Logs are in `TestBuilds/r1057-landmark-grid/`.
 
-On the A10X, move the grid phase on a prepared track, open Sections and promote a suggested landmark. Compare its position with the displayed bar, then recall the new cue during the mix.
+All six waveform layout cases passed across both decks in normal, Effects and Freeze layouts. The full-image text scan missed a visible Freeze label. The corrected check reads the header and verified it in all 24 saved images.
+
+On build 367, move the grid phase on a prepared track, open Sections and promote a suggested landmark. Compare its position with the displayed bar, then recall the new cue during the mix. [Build record](../testing/builds/367.json)
 
 ### Waveform signal before drawing
 

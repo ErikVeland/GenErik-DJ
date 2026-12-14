@@ -1,0 +1,21 @@
+{
+  "notes": "R1057 Use the displayed bar when saving a suggested landmark",
+  "sourceCommit": "466bb3184c310e39c4bc29f4347a9e25fd0d088e",
+  "sourceSHA256": "93beee54f55fb8377d33a7dc41c5e30aa8ad82622f8f4a1f26b452456f100bbf",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 145.38,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-367.log",
+  "build": 367,
+  "app": "TestBuilds/ipad/367/GenErikDJ.app",
+  "appSHA256": "7a385c579ad93ddb93f45114d7495634ddaf655e74d181e93d755960e96a0103",
+  "state": "ready",
+  "createdUTC": "2026-12-14T02:26:20.487406+00:00",
+  "requestIDs": [
+    "R1057"
+  ],
+  "verification": "Thirty focused Mac checks and all six waveform layout cases passed. The edited-grid replay moved the promoted chorus cue from 4.00 to 4.25 seconds. The suggested mix region saved a complete bar, and the manual cue kept its saved frame.",
+  "acceptance": "Move the grid phase on a prepared track and open Sections. Compare the suggested landmark with the displayed bar. Promote it to a Hot Cue and recall it during the two-deck mix."
+}

@@ -77,12 +77,10 @@
                 let text = VNRecognizeTextRequest()
                 text.recognitionLevel = .accurate
                 text.minimumTextHeight = 0.005
+                text.regionOfInterest = CGRect(x: 0, y: 0.78, width: 1, height: 0.22)
                 try VNImageRequestHandler(cgImage: try #require(bitmap.cgImage), options: [:]).perform([text])
-                let sectionLabel = text.results?.first {
-                    $0.topCandidates(1).first?.string.uppercased().contains("INTRO") == true
-                }
                 #expect(
-                    sectionLabel != nil && sectionLabel!.boundingBox.minY > 0.78,
+                    text.results?.contains { $0.topCandidates(1).first?.string.uppercased().contains("INTRO") == true } == true,
                     "Current section guidance belongs in the header.")
                 #expect(
                     text.results?.contains { $0.topCandidates(1).first?.string.uppercased().contains("ACTIONS") == true }
