@@ -76,7 +76,15 @@ Erik reported full frame rate with one track playing and a slowdown when both tr
 
 The longest recorded callback gap was 141 ms. Thermal state stayed serious at the sampled points. The report includes 5,631 audio callbacks with zero deadline overruns, timestamp gaps, render failures or missing source frames. Keep the original report in `TestBuilds/r1074-dual-deck/`. [Build 381 feedback](../testing/builds/381.json)
 
-Capture one and two playing decks in the same run with both FX drawers closed. Compare presented app surfaces, time on the main thread and time spent rendering each frame. Use the largest increase to choose the next fix.
+#### Build 381 A10X trace
+
+Erik began with Deck A playing, Deck B stopped and both FX drawers closed. Instruments recorded for 55.40 seconds. The cue to start Deck B went out about five seconds into the trace. App surfaces and CPU samples end at about 24 seconds. The trace has no marker for Deck B's actual start.
+
+From second 1 through second 24, the app presented 503 surfaces, about 22 per second. Median spacing was 50 ms. The rate was about 22 per second before and after the cue. The A10X stayed in serious thermal state throughout the trace.
+
+Instruments classified 454 of 504 hitches in the measured window as commit-to-render delays and 50 as pre-commit delays. Swift Observation accounted for 9,417 of 22,406 running main-thread samples by leaf library. Build 381's matching debug symbols resolved application samples in the arrangement overlay's symbol drawing and the ending cue and deck time views.
+
+The recorded frame pacing is poor. The trace does not establish the added cost of a second playing deck. Erik also reported a long Deck A start before Instruments attached. That needs timing from the Play press through audible output. The original trace and exports are in `TestBuilds/r1074-dual-deck/`. [Build 381 feedback](../testing/builds/381.json)
 
 ### Build 359 host mix
 

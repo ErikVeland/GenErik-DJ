@@ -11,6 +11,16 @@
       "date": "2026-12-15",
       "request": "R1074",
       "report": "Erik reported full frame rate with one track playing and a slowdown when both tracks played on the A10X. The report measured about 35 and 22 display callbacks per active second in successive sample windows. The report does not identify the playing decks in either window."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1076",
+      "report": "Erik reported a long delay starting Deck A before the build 381 comparison trace. Deck A was already playing when Instruments attached, so this trace cannot measure that start."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1074",
+      "report": "The A10X trace captured about 22 app surface swaps per second with serious thermal state. App frame and CPU data end around 24 seconds into the 55-second trace. Deck B's actual start time is unconfirmed."
     }
   ],
   "log": "TestBuilds/ipad/build-381.log",
