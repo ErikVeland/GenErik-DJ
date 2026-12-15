@@ -1,0 +1,29 @@
+{
+  "notes": "Keep the FX menu and 2D pad inside the drawer and record display callback timing.",
+  "sourceCommit": "187b8c290a5e1fd231581771c45ef836887f2e7a",
+  "sourceSHA256": "3ab81ed9382d148f84e93aefe0aa351bae2104707e3f0109d607b0cbe87a8b12",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 185.29,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-379.log",
+  "build": 379,
+  "app": "TestBuilds/ipad/379/GenErikDJ.app",
+  "appSHA256": "6a5d8f440c14ac70db3d5c3dfe39b2e35709a4a751448b1d5bbd018281f9a672",
+  "state": "ready",
+  "createdUTC": "2026-12-15T00:59:44.382579+00:00",
+  "requestIDs": [
+    "R1073",
+    "R1074"
+  ],
+  "verification": "All eight focused Mac tests passed. They cover six panel heights, selector ownership and cancellation, display callback gaps and live Hot Cue positioning. The A10X FX layout and callback timing checks are open.",
+  "acceptance": "Play with both FX drawers closed for at least 30 seconds. Note any slow or uneven motion. Open FX on each deck. Check the active effect menu, scroll to the last choice and use the 2D pad. Check that the preview waveform cannot cover those controls. Share the performance report from Settings, then About.",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/379/GenErikDJ.app.dSYM",
+    "sha256": "2178b99e2c5f38911c02f061de63514fb3e03712d98025376ddcb2fcf58ad180",
+    "uuids": {
+      "arm64": "1A0F8B3F-5785-3836-87F1-4E9482FB02D1"
+    }
+  }
+}

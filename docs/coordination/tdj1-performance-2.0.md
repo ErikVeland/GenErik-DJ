@@ -43,7 +43,11 @@ Start with R1072. The baseline Mac test held renderer admission after the Music 
 
 Erik reported that the FX menu and 2D pad still went under the preview waveform and missed touches. The existing menu reserved six 44-point rows below its 44-point selector. On a 184-point drawer, that leaves 124 points outside the drawer. The new layout shows three complete rows there. The menu scrolls to the remaining effects, and a drag only selects a visible row.
 
-Erik also estimated that playback fell to around 10 fps, including with both FX drawers closed. The performance report now records display callback intervals, the longest gap and the number of gaps of 50 ms or more. Idle and inactive intervals are excluded. These values show whether the app receives callbacks at a steady pace. The iPad still needs a check of visible waveform motion. [Build 378 feedback](../testing/builds/378.json)
+Erik also estimated that playback fell to around 10 fps, including with both FX drawers closed. The 20.41-second A10X trace measured 25–26 display surface swaps per second across the 19 complete seconds between the endpoints. The median interval between named app surfaces was 41.67 ms. The device stayed in serious thermal state throughout the capture.
+
+Swift Observation accounted for 10,749 of 19,774 running main-thread samples by leaf library. Build 378's matching debug symbols also resolved samples in the arrangement overlay and deck time readout. Use this trace to reduce playback-driven observation work before changing waveform geometry. The trace and exported tables are in `TestBuilds/r1073-r1074-fx-and-display/`.
+
+Build 379 adds display callback intervals, the longest gap and the number of gaps of 50 ms or more to the performance report. It excludes idle and inactive intervals. Repeat the FX check and the drawers-closed playback check on the A10X. [Build 379 record](../testing/builds/379.json)
 
 ### Build 359 host mix
 
