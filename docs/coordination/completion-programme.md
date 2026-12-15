@@ -39,13 +39,15 @@ On 14 December, CoreDevice confirmed TDJ1 `1.6.8.67` on the A10X iPad Pro with i
 
 Build 376 replaced build 368 on 15 December and iPadOS accepted its launch. It includes the nearby Hot Cue waveform fix from build 375 and addresses the two visual issues from the recorded mix. [Build 376 handover](../testing/builds/376.json)
 
+Use build 377 for the current paired run. Erik verified silent recording discard and the brighter loop boundaries on this build. The complete Mac transition replay passed. [Build record](../testing/builds/377.json) · [Mac replay](tdj1-performance-2.0.md#build-377-full-transition-replay)
+
 Use the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo.
 
 1. Keep deck A on the master and cue deck B in the headphones. Start B with Sync on.
 2. Drag and release B's waveform, use its preview strip to jump to a chosen bar, then use two fingers to resize a loop. Exit the loop while A plays.
 3. Blend B into the master. Check for clean audio on A, immediate touch response and the expected beat and bar on B.
 
-On build 368, keep A playing while B is stopped. Select a loop in an uncached part of B and press Play. Check that B starts in the loop and A stays continuous. Repeat with a second Play during preparation and check that B stays stopped. During the subsequent blend, move Filter while a Delay echo is in the buffer. Listen for the filtered echo on the master and cue. [Cold-loop Play](tdj1-performance-2.0.md#play-after-a-cold-loop-selection) · [Channel Filter after Delay](tdj1-performance-2.0.md#channel-filter-after-delay)
+On build 377, keep A playing while B is stopped. Select a loop in an uncached part of B and press Play. Check that B starts in the loop and A stays continuous. Repeat with a second Play during preparation and check that B stays stopped. During the subsequent blend, move Filter while a Delay echo is in the buffer. Listen for the filtered echo on the master and cue. [Cold-loop Play](tdj1-performance-2.0.md#play-after-a-cold-loop-selection) · [Channel Filter after Delay](tdj1-performance-2.0.md#channel-filter-after-delay)
 
 If a fault repeats, record the app, build, track, bar and action. Fix the first repeatable issue that affects the mix, then repeat the transition. If the transition is clean, move to the sustained rehearsal.
 

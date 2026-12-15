@@ -6,12 +6,22 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 
 | Workflow | Current evidence | Next check |
 | --- | --- | --- |
-| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. Build 375 source passed a combined Mac transition, Hot Cue, stripe jump and recording run with original Z1 input reports. Build 368 and TDJ1 1.6.8.67 are on the same A10X. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
+| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. Build 377 source passed the combined Mac transition, Hot Cue, stripe jump and recording replay with original Z1 input reports. Build 377 is installed on the A10X. | Compare build 377 with TDJ1 1.6.8.67 on the same A10X and original Z1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 368 source passed three distinct live pad recalls and replaced a pending cold recall during an active loop. | Retest the reported Hot Cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
-| Sustained set | Build 375 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. It saved all captured frames with zero audio and control deadline misses. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
+| Sustained set | Build 377 source passed two minutes of Mac playback beyond the stream cache with recording, six FX slots, full-source analysis and library search. Build 375 source passed the five-minute workload. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 375 source has 16 matches, 7 differences and 17 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 375 rubric](fidelity-1.5.1.md#14-december-build-375-source-benchmark)
+
+### Build 377 full transition replay
+
+The Mac replay used build 377 application source, the original Z1 report format and a cold 20-minute track on deck B. Deck A's master matched the uninterrupted control during load, cue and live pad recalls. The synced entry arrived at output frame 96,000 at 48 kHz. The centre blend differed from the expected mix by 0.00000003 peak amplitude.
+
+All three Hot Cues reached distinct positions. A newer cue replaced a pending recall with all 127 standard command slots full. The cold stripe jump landed on bar 8 with continuous cue audio. The recorder saved all 477,568 frames with zero drops. The AIFF matched the earlier build 373 replay byte for byte and both tracks appeared in the text and XML tracklists.
+
+The hash-verified TDJ1 1.6.8.67 reference completed 438 crossfader checks, 96 Z1 Cue sequences and 64 synced Play cases. These routines provide reference points for the mix. The paired A10X and original Z1 pass remains open. Use its first repeatable audio interruption, missed control or waveform problem to select the next fix. Logs are in `TestBuilds/r994-build-377-full-mix/`. [A10X mix](completion-programme.md#r994-two-deck-transition-against-tdj1)
+
+The two-minute Mac run read 89.5 MiB through a 64 MiB stream cache. It recorded all 5,760,000 frames without drops, missed source frames or audio and control deadline misses. The first one-minute run stayed within the cache and failed that coverage check. Audio and recording checks passed in both runs.
 
 ### Build 359 host mix
 
@@ -121,7 +131,7 @@ On 14 December the local executable matched the frozen SHA-256. Its ARM replay p
 
 The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. A generated 5,999-entry XML and gzip both passed on build 362 source. P05 needs the original file.
 
-The next physical check is the complete Z1 transition. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on build 368. [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
+The next physical check is the complete Z1 transition. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on build 377. [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
 
 Spend up to 60 minutes on the first investigation of a difference. End it with a paired reproduction or the specific evidence gap. Extend only for a reproducible performance blocker with a named next test. Complete the mix and sustained pass before widening the rate and format matrix. For B04, match TDJ1 by retaining saved loop bounds and leaving the loop off after relaunch. This supersedes R579's active-loop restore requirement for default 2.0.
 
