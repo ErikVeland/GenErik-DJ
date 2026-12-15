@@ -21,6 +21,11 @@
       "date": "2026-12-15",
       "request": "R1074",
       "report": "The A10X trace captured about 22 app surface swaps per second with serious thermal state. App frame and CPU data end around 24 seconds into the 55-second trace. Deck B's actual start time is unconfirmed."
+    },
+    {
+      "date": "2026-12-16",
+      "request": "R1076",
+      "report": "The stopped-deck trace recorded 22 app surface swaps with a median gap of 825 ms. App CPU samples ended 20 seconds into the 50-second capture. The touch tables were empty and the sampled app stacks had no Play or audio startup call, so the first Play delay and the effect of starting Deck B remain unmeasured."
     }
   ],
   "log": "TestBuilds/ipad/build-381.log",

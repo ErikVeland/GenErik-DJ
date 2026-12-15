@@ -108,6 +108,14 @@ Instruments classified 454 of 504 hitches in the measured window as commit-to-re
 
 The recorded frame pacing is poor. The trace does not establish the added cost of a second playing deck. Erik also reported a long Deck A start before Instruments attached. That needs timing from the Play press through audible output. The original trace and exports are in `TestBuilds/r1074-dual-deck/`. [Build 381 feedback](../testing/builds/381.json)
 
+#### Build 381 stopped-deck trace
+
+The 16 December rerun started before the cues to play Deck A and then Deck B. The requested sequence gave Deck A five audible seconds before the second start. Instruments recorded for 50.68 seconds. App CPU samples ended at 20 seconds, and the touch tables and sampled app stacks gave no Play timestamp.
+
+In the captured portion, the app presented 22 surfaces with a median gap of 825 ms. Instruments classified 21 hitches as pre-commit delays and three as expensive commits. Swift Observation was the leaf library in 17,831 of 19,432 running main-thread samples. The A10X stayed in serious thermal state.
+
+The trace establishes severe UI stalls during the captured interval. The Deck A press-to-audio time and the effect of starting Deck B still need confirmed transition markers. Evidence is in `TestBuilds/r1074-dual-deck/first-play/`. [Build 381 record](../testing/builds/381.json)
+
 #### Reduce work in the scrolling arrangement overlay
 
 Reuse the waveform tile for the aligned section rail. Each frame moves the same rail with the waveform until the tile changes. The rail Canvas is two points high in the scrolling deck. The hint Canvas receives the cue data and draws prepared symbols at the current positions.
