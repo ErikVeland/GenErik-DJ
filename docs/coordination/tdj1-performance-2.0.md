@@ -65,6 +65,19 @@ Build 381 keeps waveform setup stable while the display clock advances the scrol
 
 All 11 selected Mac tests passed. A test advanced both decks through 119 playback updates with zero waveform setup invalidations. Pause invalidated the stopped deck's waveform setup while the other deck kept following playback. Measure the effect on frame pacing and visual Pause response on the A10X.
 
+### Build 381 one-deck and two-deck playback
+
+Erik reported full frame rate with one track playing and a slowdown when both tracks played. The frame-rate observation is visual. The app report measures display callback delivery while display clients are active. It does not identify the playing decks in either sample window.
+
+| Sample window | Recorded callback time | Callbacks per active second | Gaps of 50 ms or more |
+| --- | ---: | ---: | ---: |
+| Start to 30 seconds | 29.81 s | 35.0 | 99 |
+| 30 to 60 seconds | 14.01 s | 22.1 | 79 |
+
+The longest recorded callback gap was 141 ms. Thermal state stayed serious at the sampled points. The report includes 5,631 audio callbacks with zero deadline overruns, timestamp gaps, render failures or missing source frames. Keep the original report in `TestBuilds/r1074-dual-deck/`. [Build 381 feedback](../testing/builds/381.json)
+
+Capture one and two playing decks in the same run with both FX drawers closed. Compare presented app surfaces, time on the main thread and time spent rendering each frame. Use the largest increase to choose the next fix.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 156.58,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-15",
+      "request": "R1074",
+      "report": "Erik reported full frame rate with one track playing and a slowdown when both tracks played on the A10X. The report measured about 35 and 22 display callbacks per active second in successive sample windows. The report does not identify the playing decks in either window."
+    }
+  ],
   "log": "TestBuilds/ipad/build-381.log",
   "build": 381,
   "requestIDs": [
