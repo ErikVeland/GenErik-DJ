@@ -1,20 +1,48 @@
 import SwiftUI
 import TDJCore
 
+struct ArrangementCueInput: Equatable {
+    let frame: Double
+    let continuingFrame: Double?
+    let fileEnd: Double
+    let sampleRate: Double
+    let timing: BeatTiming?
+    let reliableGrid: Bool
+    let rate: Double
+    let loopEnd: Double?
+    let slip: Bool
+}
+
+struct ArrangementCueCache {
+    let arrangement: TrackArrangement
+    let input: ArrangementCueInput
+    let timeline: ArrangementCueTimeline
+}
+
 extension ReplicaModel {
     func arrangementCueTimeline(deck: DeckID) -> ArrangementCueTimeline? {
         guard pendingNativeSelection[deck] == nil, let track = track(deck),
             let arrangement = sectionPresentation(deck: deck, track: track) ?? arrangements[track.id]
         else { return nil }
         let state = playbackSnapshot?[deck]
-        return arrangement.cueTimeline(
-            frame: state?.sourceFrame ?? 0, continuingFrame: state?.continuingFrame,
+        let slip = state?.fluxEnabled ?? false
+        let input = ArrangementCueInput(
+            frame: state?.sourceFrame ?? 0, continuingFrame: slip ? state?.continuingFrame : nil,
             fileEnd: Double(track.analysis.frameCount), sampleRate: track.analysis.sampleRate,
             timing: state?.timing ?? timing(deck),
             reliableGrid: track.preparation.gridIsManual || track.preparation.gridLocked
                 || track.analysis.tempoConfidence >= 0.6,
             rate: (state?.performanceRate ?? 1) * (state?.speed ?? 1),
-            loopEnd: state?.loopEnabled == true ? state?.loopEnd : nil, slip: state?.fluxEnabled ?? false)
+            loopEnd: state?.loopEnabled == true ? state?.loopEnd : nil, slip: slip)
+        if let cached = arrangementCueCaches[deck], cached.input == input, cached.arrangement == arrangement {
+            return cached.timeline
+        }
+        let timeline = arrangement.cueTimeline(
+            frame: input.frame, continuingFrame: input.continuingFrame, fileEnd: input.fileEnd,
+            sampleRate: input.sampleRate, timing: input.timing, reliableGrid: input.reliableGrid,
+            rate: input.rate, loopEnd: input.loopEnd, slip: input.slip)
+        arrangementCueCaches[deck] = .init(arrangement: arrangement, input: input, timeline: timeline)
+        return timeline
     }
 }
 

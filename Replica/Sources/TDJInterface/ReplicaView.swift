@@ -205,7 +205,7 @@ private let surface = PerformancePalette.panel
                     Image(systemName: "repeat").frame(width: 48, height: 44).contentShape(Rectangle())
                 }
                 .foregroundStyle(
-                    model.playbackSnapshot?[deck].loopEnabled == true
+                    model.controlDisplay[deck].loopEnabled
                         ? PerformancePalette.syncGreen : PerformancePalette.text
                 )
                 .disabled(model.track(deck) == nil)
@@ -864,6 +864,7 @@ private struct DeckPanelHorizontalBounds: Shape {
     let deck: DeckID
     var editing = false
     var body: some View {
+        let (elapsedTime, remainingTime) = displayTimes
         Group {
             if editing {
                 HStack(spacing: 6) {
@@ -887,20 +888,17 @@ private struct DeckPanelHorizontalBounds: Shape {
             }
         }
     }
-    private var selection: MusicLibraryItem? { model.pendingNativeSelection[deck] }
-    private var track: Track? { selection == nil ? model.track(deck) : nil }
-    private var playback: DeckPlaybackSnapshot? { model.playbackSnapshot?[deck] }
-    private var elapsedTime: String {
-        let frame = model.displayedStripePlayhead(deck) ?? playback?.sourceFrame ?? 0
-        let seconds = max(0, Int((selection == nil ? frame : 0) / (track?.analysis.sampleRate ?? 1)))
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
-    }
-    private var remainingTime: String {
-        let frame = model.displayedStripePlayhead(deck) ?? playback?.sourceFrame ?? 0
-        let seconds = max(
-            0, Int(ceil((selection?.duration ?? track?.analysis.duration ?? 0)
-                - (selection == nil ? frame : 0) / (track?.analysis.sampleRate ?? 1))))
-        return String(format: "−%d:%02d", seconds / 60, seconds % 60)
+    private var displayTimes: (elapsed: String, remaining: String) {
+        let selection = model.pendingNativeSelection[deck]
+        let track = selection == nil ? model.track(deck) : nil
+        let frame = selection == nil
+            ? model.displayedStripePlayhead(deck) ?? model.playbackSnapshot?[deck].sourceFrame ?? 0
+            : 0
+        let seconds = frame / (track?.analysis.sampleRate ?? 1)
+        let elapsed = max(0, Int(seconds))
+        let remaining = max(0, Int(ceil((selection?.duration ?? track?.analysis.duration ?? 0) - seconds)))
+        return (String(format: "%d:%02d", elapsed / 60, elapsed % 60),
+                String(format: "−%d:%02d", remaining / 60, remaining % 60))
     }
 }
 
@@ -2123,11 +2121,8 @@ enum RecordingOutputIndicator {
     @Environment(\.snapshotBandWaveforms) private var snapshotBands
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
-        let playback = model.waveformPlayback(deck)
-        let loop = playback.flatMap { state in
-            state.loopEnabled && state.loopEnd > state.loopStart
-                ? WaveformLoopBounds(start: state.loopStart, end: state.loopEnd) : nil
-        }
+        let transport = model.waveformTransport(deck)
+        let loop = transport?.loop.map { WaveformLoopBounds(start: $0.lowerBound, end: $0.upperBound) }
         let timing = model.sectionColourTiming(deck: deck, track: track)
         let bands = band?.0 == track.id ? band?.1 : snapshotBands[track.id]
         let sections = sectionColours ? model.sectionColourRanges(deck: deck, track: track) : []
@@ -2135,7 +2130,7 @@ enum RecordingOutputIndicator {
         Group {
             #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .pad {
-                let position = waveformPosition(playback)
+                let position = waveformPosition(transport)
                 GeometryReader { geometry in
                     if geometry.size.height > 0, geometry.size.width > 0 {
                         ScrollingDeckWaveform(
@@ -2146,10 +2141,10 @@ enum RecordingOutputIndicator {
                     }
                 }
             } else {
-                stationary(playback, timing, bands, sections, loop, model.viewport[deck] ?? 0, span)
+                stationary(model.waveformPlayback(deck), timing, bands, sections, loop, model.viewport[deck] ?? 0, span)
             }
             #else
-            stationary(playback, timing, bands, sections, loop, model.viewport[deck] ?? 0, span)
+            stationary(model.waveformPlayback(deck), timing, bands, sections, loop, model.viewport[deck] ?? 0, span)
             #endif
         }.task(id: [track.id, model.nativeWaveformCacheReady[deck]?.uuidString ?? ""]) {
             let id = track.id
@@ -2161,13 +2156,13 @@ enum RecordingOutputIndicator {
         }
     }
 
-    private func waveformPosition(_ playback: DeckPlaybackSnapshot?) -> DeckWaveformPosition {
-        if scenePhase == .active, let playback, playback.phase == .playing, !playback.touchActive,
-            !model.previewing.contains(deck), !model.editing.contains(deck), !model.frozen.contains(deck),
-            !model.playback.hasPendingTouch(deck), !model.playback.hasPendingTouchRelease(deck)
+    private func waveformPosition(_ transport: WaveformTransportDisplay?) -> DeckWaveformPosition {
+        if scenePhase == .active, let transport, transport.followsPlayback,
+            !model.previewing.contains(deck), !model.editing.contains(deck), !model.frozen.contains(deck)
         {
-            return .following(generation: playback.generation, initialFrame: playback.waveformPlayheadFrame)
+            return .following(generation: transport.generation, initialFrame: model.controlDisplay[deck].waveformStartFrame)
         }
+        let playback = model.waveformPlayback(deck)
         return .parked(center: model.viewport[deck] ?? 0,
                        playhead: model.displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame ?? 0,
                        leadIn: playback?.leadInSourceFrame)

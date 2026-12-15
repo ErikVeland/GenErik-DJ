@@ -19,6 +19,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     let queuePersistence = CoalescingFileWriter<[String]>()
     var arrangements: [String: TrackArrangement] = [:]
     @ObservationIgnored var sectionColourCaches: [DeckID: SectionColourCache] = [:]
+    @ObservationIgnored var arrangementCueCaches: [DeckID: ArrangementCueCache] = [:]
     var structureAnalyzing: Set<String> = []
     @ObservationIgnored var loadedArrangementWasPaused = false
     @ObservationIgnored var arrangementVersions: [String: Int] = [:]
@@ -500,7 +501,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let marker = provisional.map { (frame: $0.frame, generation: $0.generation) }
         guard !editing.contains(deck),
             let (frame, generation) = marker ?? playback.pendingFreezeCue(deck),
-            let state = waveformPlayback(deck), state.generation == generation,
+            let state = waveformTransport(deck), state.generation == generation,
             state.phase == .ready || state.phase == .paused
         else { return nil }
         return frame
@@ -547,7 +548,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored let mixerFaderInputs = MixerFaderInputValues()
     public var playbackSnapshot: PlaybackSnapshot? {
         didSet {
-            controlDisplay.update(playbackSnapshot, pendingPlay: playback.deferredPlayDecks)
+            controlDisplay.update(playbackSnapshot, pendingPlay: playback.deferredPlayDecks) { deck in
+                playback.hasPendingTouch(deck) || playback.hasPendingTouchRelease(deck)
+            }
             let wasPlaying = DeckID.allCases.contains {
                 oldValue?[$0].phase.active == true || oldValue?[$0].touchActive == true
             }
@@ -1256,6 +1259,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         guard !preparingPlayback.contains(deck), !preparingNativeMusic.contains(deck),
             let generation = loadPreparations[deck]?.generation,
             let state = playbackSnapshot?[deck], state.generation == generation
+        else { return nil }
+        return state
+    }
+
+    func waveformTransport(_ deck: DeckID) -> WaveformTransportDisplay? {
+        guard !preparingPlayback.contains(deck), !preparingNativeMusic.contains(deck),
+            let generation = loadPreparations[deck]?.generation,
+            let state = controlDisplay[deck].waveformTransport, state.generation == generation
         else { return nil }
         return state
     }

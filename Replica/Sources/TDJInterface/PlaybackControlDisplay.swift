@@ -1,6 +1,14 @@
 import Observation
 import TDJCore
 
+struct WaveformTransportDisplay: Equatable {
+    let generation: UInt64
+    let phase: PlaybackPhase
+    let followsPlayback: Bool
+    let adaptiveMap: BeatGridMap?
+    let loop: Range<Double>?
+}
+
 // Stable control values are separate from the continuously advancing playback clock.
 @MainActor @Observable final class MixerControlDisplay {
     private(set) var volume: Double = 1
@@ -36,8 +44,10 @@ import TDJCore
     private(set) var loopBounds: Range<Double>?
     private(set) var fluxEnabled: Bool = false
     private(set) var needsAlignment = false
+    private(set) var waveformTransport: WaveformTransportDisplay?
+    @ObservationIgnored private(set) var waveformStartFrame: Double = 0
     let mixer = MixerControlDisplay()
-    func update(_ state: DeckPlaybackSnapshot?, needsAlignment: Bool, pendingPlay: Bool) {
+    func update(_ state: DeckPlaybackSnapshot?, needsAlignment: Bool, pendingPlay: Bool, pendingTouch: Bool) {
         if phase != (state?.phase ?? .empty) { phase = state?.phase ?? .empty }
         if braking != (state?.braking ?? false) { braking = state?.braking ?? false }
         let playRequested = pendingPlay || state?.slicePlayPreparing == true
@@ -50,6 +60,14 @@ import TDJCore
         if loopEnabled != (state?.loopEnabled ?? false) { loopEnabled = state?.loopEnabled ?? false }
         let bounds = state.flatMap { $0.loopEnabled && $0.loopEnd > $0.loopStart ? $0.loopStart..<$0.loopEnd : nil }
         if loopBounds != bounds { loopBounds = bounds }
+        waveformStartFrame = state?.waveformPlayheadFrame ?? 0
+        let waveform = state.map {
+            WaveformTransportDisplay(
+                generation: $0.generation, phase: $0.phase,
+                followsPlayback: $0.phase == .playing && !$0.touchActive && !pendingTouch,
+                adaptiveMap: $0.adaptiveMap, loop: bounds)
+        }
+        if waveformTransport != waveform { waveformTransport = waveform }
         if fluxEnabled != (state?.fluxEnabled ?? false) { fluxEnabled = state?.fluxEnabled ?? false }
         if self.needsAlignment != needsAlignment { self.needsAlignment = needsAlignment }
         mixer.update(state?.mixer)
@@ -71,13 +89,15 @@ import TDJCore
         case .d: d
         }
     }
-    func update(_ state: PlaybackSnapshot?, pendingPlay: Set<DeckID> = []) {
+    func update(
+        _ state: PlaybackSnapshot?, pendingPlay: Set<DeckID> = [], pendingTouch: (DeckID) -> Bool = { _ in false }
+    ) {
         if masterBPM != (state?.masterBPM ?? 120) { masterBPM = state?.masterBPM ?? 120 }
         if crossfader != (state?.crossfader ?? 0.5) { crossfader = state?.crossfader ?? 0.5 }
         for deck in state?.deckIDs ?? DeckID.primary {
             self[deck].update(
                 state?[deck], needsAlignment: state?.syncButtonNeedsAlignment(deck) == true,
-                pendingPlay: pendingPlay.contains(deck))
+                pendingPlay: pendingPlay.contains(deck), pendingTouch: pendingTouch(deck))
         }
     }
 }

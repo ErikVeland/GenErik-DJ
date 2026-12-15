@@ -57,6 +57,12 @@ The A10X delivered 832 display callback intervals over 29.77 seconds, about 28 c
 
 The iPad switches between a stationary waveform and a scrolling waveform at Play and Pause. The replacement starts with up to 128 waveform bins while it retrieves the prepared index. Past those bins, a prepared track can draw an empty section during the handoff. Keep the same waveform view and index for the loaded track and start or stop its display clock with transport. The original report is in `TestBuilds/r1075-waveform-transport/`.
 
+### Build 380 waveform acceptance and playback feedback
+
+Erik verified that Deck B's waveform stays visible through Play and Pause while Deck A plays on the A10X. He reported continued stutter and a further drop in frame rate. On Pause, the audio stopped while the display lagged. The build has no measured frame rate or Pause timing. [Build 380 feedback](../testing/builds/380.json)
+
+The next candidate updates waveform setup only when the track, transport, loop or grid state changes. The display clock continues to advance the scrolling waveform. The wide-deck Loop button uses the loop state directly. The overview, scrolling overlay and time row share each deck's arrangement cue result until its inputs change. The time row reads the playhead once per update.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

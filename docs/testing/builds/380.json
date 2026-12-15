@@ -6,7 +6,18 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 145.11,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-15",
+      "request": "R1075",
+      "report": "Erik verified on the A10X that Deck B's waveform stays visible through Play and Pause while Deck A plays."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1074",
+      "report": "Erik reported persistent stutter and a further drop in frame rate. On Pause, the audio stopped while the display lagged. Build 380 has no measured display rate or Pause timing."
+    }
+  ],
   "log": "TestBuilds/ipad/build-380.log",
   "build": 380,
   "app": "TestBuilds/ipad/380/GenErikDJ.app",
@@ -16,7 +27,7 @@
   "requestIDs": [
     "R1075"
   ],
-  "verification": "All nine focused Mac tests passed. They cover clock stop and restart, parked and queued positions, waveform index continuity, fixed and adaptive grid alignment, loop edges and live Hot Cue response. The iPad Play and Pause check remains open.",
+  "verification": "All nine focused Mac tests passed. They cover clock stop and restart, parked and queued positions, waveform index continuity, fixed and adaptive grid alignment, loop edges and live Hot Cue response. Erik verified Deck B waveform visibility through Play and Pause with Deck A playing on the A10X.",
   "acceptance": "Keep deck A playing. On deck B, start and pause a prepared track away from its opening. Repeat with a loop active. Check that the waveform stays visible and that its markers follow the selected position. Listen for a click or dropout. Share a performance report after 30 seconds of playback with both FX drawers closed.",
   "debugSymbols": {
     "path": "TestBuilds/ipad/380/GenErikDJ.app.dSYM",

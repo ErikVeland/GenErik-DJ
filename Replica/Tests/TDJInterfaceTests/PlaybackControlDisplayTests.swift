@@ -25,8 +25,10 @@ private final class DisplayChangeCounter: @unchecked Sendable {
     let asset = try PCMAsset(
         interleavedStereo: (0..<96000).map { Float(($0 / 2 / 128) % 8 + 1) * 0.05 }, sampleRate: 48000)
     let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
+    let peer = try core.load(asset, deck: .b, grid: nil, synced: false)
     #expect(core.processControlsWhileIdle())
     try core.play(deck: .a, generation: generation)
+    try core.play(deck: .b, generation: peer)
     _ = core.renderOffline(frames: 128)
     let initial = try #require(core.snapshot())
     let display = PlaybackControlDisplay()
@@ -39,6 +41,8 @@ private final class DisplayChangeCounter: @unchecked Sendable {
         _ = display[.a].phase
         _ = display[.a].keylock
         _ = display[.a].loopEnabled
+        _ = display[.a].waveformTransport
+        _ = display[.b].waveformTransport
         _ = display[.a].fluxEnabled
         _ = display[.a].mixer.cue
         _ = display[.a].mixer.volume
@@ -46,12 +50,13 @@ private final class DisplayChangeCounter: @unchecked Sendable {
     } onChange: {
         controlChanges.changed()
     }
-    for _ in 0..<4 {
+    for _ in 0..<119 {
         _ = core.renderOffline(frames: 128)
         display.update(try #require(core.snapshot()))
     }
-    #expect(core.snapshot()!.outputFrame > initial.outputFrame)
-    #expect(core.snapshot()!.a.mixer.peak != initial.a.mixer.peak)
+    let advanced = try #require(core.snapshot())
+    #expect(advanced.a.sourceFrame > initial.a.sourceFrame && advanced.b.sourceFrame > initial.b.sourceFrame)
+    #expect(advanced.a.mixer.peak != initial.a.mixer.peak)
     #expect(controlChanges.value == 0)
     #expect(display[.a] === identity)
     try core.setMixer(.low, value: 0.8, deck: .a)
@@ -59,6 +64,18 @@ private final class DisplayChangeCounter: @unchecked Sendable {
     display.update(try #require(core.snapshot()))
     #expect(display[.a].mixer.low == 0.8)
     #expect(controlChanges.value == 1)
+    let waveformChanges = DisplayChangeCounter()
+    withObservationTracking {
+        _ = display[.a].waveformTransport
+    } onChange: {
+        waveformChanges.changed()
+    }
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 128)
+    display.update(try #require(core.snapshot()))
+    #expect(display[.a].waveformTransport?.phase == .paused)
+    #expect(display[.b].waveformTransport?.followsPlayback == true)
+    #expect(waveformChanges.value == 1)
     display.update(nil)
     #expect(display[.a] === identity)
     #expect(display[.a].phase == .empty && display[.a].mixer.low == 1)

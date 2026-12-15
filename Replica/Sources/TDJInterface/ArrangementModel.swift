@@ -35,7 +35,7 @@ extension ReplicaModel {
         guard pendingNativeSelection[deck] == nil else { return track.timing }
         if editing.contains(deck) { return gridInspectionTiming(deck) }
         guard let fixed = grid(deck) ?? track.grid else { return nil }
-        if let playback = waveformPlayback(deck) {
+        if let playback = waveformTransport(deck) {
             return BeatTiming(fixed: fixed, adaptive: playback.adaptiveMap)
         }
         return BeatTiming(fixed: fixed, adaptive: track.adaptiveMap)
