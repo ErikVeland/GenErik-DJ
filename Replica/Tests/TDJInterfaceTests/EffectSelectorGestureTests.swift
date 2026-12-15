@@ -2,6 +2,21 @@ import Testing
 
 @testable import TDJInterface
 
+@Test(arguments: [(88.0, 1), (132.0, 2), (184.0, 3), (264.0, 5), (308.0, 6), (400.0, 6)])
+func effectSelectorMenuFitsAboveThePreview(panelHeight: Double, visibleRows: Int) {
+    let menu = EffectSelectorMenuLayout(panelHeight: panelHeight, optionCount: 11)
+    #expect(menu.visibleRows == visibleRows)
+    #expect(EffectSelectorMenuLayout.rowHeight + menu.height <= panelHeight)
+
+    var session = EffectSelectorGestureSession()
+    let contact = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+    let outside = SurfacePoint(id: 1, x: 0.5, y: Double(visibleRows) + 1.1)
+    _ = session.handle(.init(phase: .began, points: [contact], ending: []), at: 1, count: menu.visibleRows)
+    _ = session.handle(.init(phase: .moved, points: [outside], ending: []), at: 1.4, count: menu.visibleRows)
+    let selected = session.handle(.init(phase: .ended, points: [outside], ending: [1]), at: 1.5, count: menu.visibleRows)
+    #expect(selected == nil)
+}
+
 @Test func effectSelectorUsesOwnerReleaseAndResetsOnEmptyCancellation() {
     var session = EffectSelectorGestureSession()
     let owner = SurfacePoint(id: 1, x: 0.5, y: 0.5)

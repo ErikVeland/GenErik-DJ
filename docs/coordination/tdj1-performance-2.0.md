@@ -39,6 +39,12 @@ The report also shows a peak process footprint of 800 MiB, serious thermal state
 
 Start with R1072. The baseline Mac test held renderer admission after the Music waveform was ready. The browser stayed open. A second test showed that the deck lost a saved waveform that the preview had already read. The fix reveals the deck when the opening waveform is ready and retains a matching prepared waveform through the handoff. Retest the time to the first usable waveform and then check the FX overlap and frame motion in the same mix. The original report is in `TestBuilds/r1072-native-load-handoff/`. [Build 377 feedback](../testing/builds/377.json)
 
+### Build 378 FX and playback feedback
+
+Erik reported that the FX menu and 2D pad still went under the preview waveform and missed touches. The existing menu reserved six 44-point rows below its 44-point selector. On a 184-point drawer, that leaves 124 points outside the drawer. The new layout shows three complete rows there. The menu scrolls to the remaining effects, and a drag only selects a visible row.
+
+Erik also estimated that playback fell to around 10 fps, including with both FX drawers closed. The performance report now records display callback intervals, the longest gap and the number of gaps of 50 ms or more. Idle and inactive intervals are excluded. These values show whether the app receives callbacks at a steady pace. The iPad still needs a check of visible waveform motion. [Build 378 feedback](../testing/builds/378.json)
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

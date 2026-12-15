@@ -33,13 +33,14 @@ struct PerformanceHealthReport: Encodable, Sendable {
         let recording: Bool
         let output: String
         let controllers: [String]
+        var display: PerformanceDisplayFrameTiming? = nil
     }
     let format = "generik-dj.performance-health/v1"
     let id: String
     let build: String
     let createdAt: Date
     let system: String
-    let scope = "Process audio counters. Compare the first sample with later samples. Monitor gaps are not display-frame or touch measurements. Device listening and touch acceptance remain required."
+    let scope = "Process audio counters and display callback timing. Compare the first sample with later samples. Display timing describes callback delivery. Check presented frames, audio and touch on the device."
     var totalSamples = 0
     var peakFootprintBytes: UInt64?
     var worstThermalState = 0
@@ -129,7 +130,7 @@ extension ReplicaModel {
                   recordingCapturedFrames: playback.core.recording.capturedFrames,
                   recordingDroppedFrames: playback.core.recording.droppedFrames,
                   recording: playback.isRecording, output: playback.automaticOutputDevice ?? playback.outputRoute.rawValue,
-                  controllers: connectedControllerLights())
+                  controllers: connectedControllerLights(), display: performanceDisplayFrames?.timing)
         }) else { return }
         let url = performanceReportURL
         performanceHealthWriter.enqueue(report, write: { [weak self] report in

@@ -1,5 +1,16 @@
 import Foundation
 
+struct EffectSelectorMenuLayout {
+    static let rowHeight = 44.0
+    let visibleRows: Int
+    var height: Double { Double(visibleRows) * Self.rowHeight }
+
+    init(panelHeight: Double, optionCount: Int) {
+        let room = (panelHeight - Self.rowHeight) / Self.rowHeight
+        visibleRows = Int(max(0, min(room, Double(min(6, optionCount)))))
+    }
+}
+
 /// A selector belongs to its initiating contact; hold timing uses a monotonic clock.
 struct EffectSelectorGestureSession {
     var opened = false

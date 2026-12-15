@@ -91,6 +91,7 @@ private let surface = PerformancePalette.panel
                 .onAppear {
                     displayFrames.setCaptured(isSceneCaptured)
                     displayFrames.setActive(scenePhase == .active)
+                    if UIDevice.current.userInterfaceIdiom == .pad { model.performanceDisplayFrames = displayFrames }
                 }
                 .onChange(of: scenePhase) { _, phase in displayFrames.setActive(phase == .active) }
                 .onChange(
@@ -103,6 +104,7 @@ private let surface = PerformancePalette.panel
                 .onDisappear {
                     displayFrames.setActive(false)
                     model.setGridInspectionFrames(nil)
+                    if model.performanceDisplayFrames === displayFrames { model.performanceDisplayFrames = nil }
                 }
                 .task {
                     if !didAnswerSharedAnalysisOptIn { showsSharedAnalysisOptIn = true }
@@ -709,7 +711,8 @@ private struct DeckPanelHorizontalBounds: Shape {
                             acceptsNewContacts: sizes.effectsContent.width >= 200 && layout.waveformHeight >= 184,
                             inputGate: effectsInput
                         ) {
-                            EffectsView(model: model, deck: deck).environment(\.touchSurfaceInputGate, effectsInput)
+                            EffectsView(model: model, deck: deck, panelHeight: layout.waveformHeight)
+                                .environment(\.touchSurfaceInputGate, effectsInput)
                         }
                         if showsSideHandles { panelHandle(.effects, edge: .leading, title: "FX") }
                         DeckWaveform(

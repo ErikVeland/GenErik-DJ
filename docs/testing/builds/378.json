@@ -6,7 +6,18 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 161.91,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-15",
+      "request": "R1073",
+      "report": "Erik reported that the FX menus and 2D pad still went under the preview waveform and missed touches."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1074",
+      "report": "Erik reported that playback looked slower than build 377, at around 10 fps by eye. The slowdown also occurred with both FX drawers closed."
+    }
+  ],
   "log": "TestBuilds/ipad/build-378.log",
   "build": 378,
   "app": "TestBuilds/ipad/378/GenErikDJ.app",

@@ -16,6 +16,20 @@ enum WaveformDisplayCadence {
     func displayFrame(at time: Double)
 }
 
+struct PerformanceDisplayFrameTiming: Codable, Sendable {
+    private(set) var intervals = 0
+    private(set) var totalIntervalSeconds = 0.0
+    private(set) var maximumIntervalSeconds = 0.0
+    private(set) var intervalsAtLeast50Milliseconds = 0
+
+    mutating func record(_ interval: Double) {
+        intervals += 1
+        totalIntervalSeconds += interval
+        maximumIntervalSeconds = max(maximumIntervalSeconds, interval)
+        if interval >= 0.05 { intervalsAtLeast50Milliseconds += 1 }
+    }
+}
+
 @MainActor final class PerformanceDisplayFrames {
     private final class Subscription {
         weak var client: (any PerformanceDisplayFrameClient)?
@@ -25,6 +39,8 @@ enum WaveformDisplayCadence {
     private var subscriptions: [Subscription] = []
     private var isActive = true
     private var isCaptured: Bool
+    private var lastDelivery: Double?
+    private(set) var timing = PerformanceDisplayFrameTiming()
 
     #if os(iOS)
     private var link: CADisplayLink?
@@ -34,7 +50,7 @@ enum WaveformDisplayCadence {
         init(_ frames: PerformanceDisplayFrames) { self.frames = frames }
 
         @objc func tick(_ link: CADisplayLink) {
-            if let frames { frames.deliverFrame(at: link.targetTimestamp) }
+            if let frames { frames.deliverFrame(at: link.targetTimestamp, deliveredAt: CACurrentMediaTime()) }
             else { link.invalidate() }
         }
     }
@@ -69,8 +85,11 @@ enum WaveformDisplayCadence {
         #endif
     }
 
-    func deliverFrame(at time: Double) {
-        guard isActive else { return }
+    func deliverFrame(at time: Double, deliveredAt: Double? = nil) {
+        guard isActive, !subscriptions.isEmpty else { return }
+        let delivery = deliveredAt ?? time
+        if let lastDelivery, delivery > lastDelivery { timing.record(delivery - lastDelivery) }
+        lastDelivery = delivery
         var needsCleanup = false
         for subscription in subscriptions {
             guard isActive else { break }
@@ -84,6 +103,7 @@ enum WaveformDisplayCadence {
     }
 
     private func updateLink() {
+        if !isActive || subscriptions.isEmpty { lastDelivery = nil }
         #if os(iOS)
         if isActive && !subscriptions.isEmpty {
             guard link == nil else { return }

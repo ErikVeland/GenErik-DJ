@@ -160,6 +160,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var gridWaveformContacts: [DeckID: ObjectIdentifier] = [:]
     @ObservationIgnored var gridViewportBeforeInspection: [DeckID: Double] = [:]
     @ObservationIgnored weak var gridInspectionFrames: PerformanceDisplayFrames?
+    @ObservationIgnored weak var performanceDisplayFrames: PerformanceDisplayFrames?
     @ObservationIgnored var gridInspectionSettlements: [DeckID: GridInspectionSettlement] = [:]
     var gridInspectionZoom: [DeckID: Double] = [:]
     public var gridTapMode: Set<DeckID> = []

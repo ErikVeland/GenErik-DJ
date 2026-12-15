@@ -35,17 +35,19 @@ enum DelayTiming: CaseIterable, Hashable {
 struct EffectsView: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
+    let panelHeight: Double
     @State private var gesture = EffectPadContactState()
     @Environment(\.deckPanelPresented) private var panelPresented
     private static let names = PerformanceEffect.allCases.map(\.name)
     private var selectedSlot: Int { gesture.activeSlot ?? min(2, max(0, model.selectedEffectSlots[deck, default: 0])) }
     var body: some View {
+        let menu = EffectSelectorMenuLayout(panelHeight: panelHeight, optionCount: Self.names.count)
         VStack(spacing: 0) {
             HStack(spacing: 1) {
                 ForEach(0..<3, id: \.self) { slot in
                     EffectSelector(
                         names: Self.names, selected: model.effectDisplay[deck, slot].kind,
-                        isActive: selectedSlot == slot,
+                        isActive: selectedSlot == slot, menu: menu,
                         accessibilityName: "Deck \(deck.rawValue.uppercased()) effect \(slot+1)",
                         activate: { model.selectedEffectSlots[deck] = slot }
                     ) { kind in
@@ -65,7 +67,8 @@ struct EffectsView: View {
                 guard let update = gesture.handle(event, selectedSlot: selected) else { return }
                 model.effectTouch(event, slot: update.slot, deck: deck, updateX: update.updateX, selectSlot: false)
             }.padding(6)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.7)).onChange(
+        }.frame(maxWidth: .infinity).frame(height: panelHeight, alignment: .top).clipped()
+            .background(Color.black.opacity(0.7)).onChange(
             of: panelPresented
         ) { _, presented in if !presented { cancelContact() } }.onDisappear { cancelContact() }
     }
@@ -369,6 +372,7 @@ private struct EffectSelector: View {
     let names: [String]
     let selected: Int
     let isActive: Bool
+    let menu: EffectSelectorMenuLayout
     let accessibilityName: String
     let activate: () -> Void
     let choose: (Int) -> Void
@@ -377,7 +381,8 @@ private struct EffectSelector: View {
     @State private var contactGeneration = 0
     @Environment(\.touchSurfaceAcceptsNewContacts) private var acceptsNewContacts
     var body: some View {
-        Text(names[selected]).lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity).frame(height: 44)
+        Text(names[selected]).lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
+            .frame(height: EffectSelectorMenuLayout.rowHeight)
             .accessibilityLabel("\(accessibilityName): \(names[selected])").background(.white.opacity(0.08)).overlay {
                 TouchSurface(geometryPolicy: .retainContactSpace) { event in
                     let activeAtStart = isActive
@@ -386,7 +391,8 @@ private struct EffectSelector: View {
                         activate()
                     }
                     if let selection = gesture.handle(
-                        event, at: ProcessInfo.processInfo.systemUptime, count: names.count, tapOpensMenu: activeAtStart
+                        event, at: ProcessInfo.processInfo.systemUptime, count: menu.visibleRows,
+                        tapOpensMenu: activeAtStart && menu.visibleRows > 0
                     ) {
                         choose(selection)
                     }
@@ -394,7 +400,7 @@ private struct EffectSelector: View {
             }.onChange(of: isActive) { _, active in if !active { gesture.dismiss() } }.onChange(of: panelPresented) {
                 _, presented in if !presented { gesture.dismiss() }
             }.overlay(alignment: .top) {
-                if gesture.opened {
+                if gesture.opened && menu.visibleRows > 0 {
                     ScrollView(.vertical) {
                         VStack(spacing: 0) {
                             ForEach(names.indices, id: \.self) { index in
@@ -403,11 +409,12 @@ private struct EffectSelector: View {
                                     gesture.opened = false
                                 }.accessibilityLabel("\(accessibilityName): \(names[index])").disabled(
                                     !acceptsNewContacts
-                                ).frame(maxWidth: .infinity).frame(height: 44).background(
+                                ).frame(maxWidth: .infinity).frame(height: EffectSelectorMenuLayout.rowHeight).background(
                                     index == selected ? Color.blue : Color(white: 0.15))
                             }
                         }
-                    }.frame(height: Double(min(6, names.count)) * 44).id(contactGeneration).offset(y: 44)
+                    }.frame(height: menu.height).clipped().id(contactGeneration)
+                        .padding(.top, EffectSelectorMenuLayout.rowHeight)
                 }
             }
     }

@@ -74,6 +74,27 @@ import Testing
     #expect(b.timestamps == [1, 3])
 }
 
+@Test @MainActor func displayTimingMeasuresArrivalsAndSkipsIdleGaps() {
+    let frames = PerformanceDisplayFrames()
+    let client = DisplayFrameProbe()
+    frames.add(client)
+    frames.deliverFrame(at: 1, deliveredAt: 0.98)
+    frames.deliverFrame(at: 1.02, deliveredAt: 1.00)
+    frames.deliverFrame(at: 1.04, deliveredAt: 1.10)
+    frames.setActive(false)
+    frames.setActive(true)
+    frames.deliverFrame(at: 20, deliveredAt: 19.98)
+    frames.remove(client)
+    frames.add(client)
+    frames.deliverFrame(at: 60, deliveredAt: 59.98)
+    frames.deliverFrame(at: 60.02, deliveredAt: 60.00)
+
+    #expect(frames.timing.intervals == 3)
+    #expect(frames.timing.intervalsAtLeast50Milliseconds == 1)
+    #expect(abs(frames.timing.totalIntervalSeconds - 0.14) < 1e-9)
+    #expect(abs(frames.timing.maximumIntervalSeconds - 0.10) < 1e-9)
+}
+
 @Test @MainActor func frameDeliverySkipsClientsRemovedDuringTheTickAndDoesNotRetainThem() throws {
     let frames = PerformanceDisplayFrames()
     let first = DisplayFrameProbe()
