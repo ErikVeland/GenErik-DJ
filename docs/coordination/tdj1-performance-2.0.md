@@ -8,7 +8,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | --- | --- | --- |
 | Complete two-deck Z1 mix | Erik reported a clean paired mix with build 377 and TDJ1 1.6.8.67 on the same A10X and original Z1. | Run the sustained mix. |
 | Performance gestures and waveform | The Inspector Norse Hot Cue freeze did not recur with a loop active on build 377. Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. | Check live touch response and waveform motion during the sustained mix. |
-| Sustained set | Build 377 source passed two minutes of Mac playback beyond the stream cache with recording, six FX slots, full-source analysis and library search. Build 375 source passed the five-minute workload. | Run the first five-minute A10X mix and collect its recording and performance report. |
+| Sustained set | Build 377 source passed five minutes of Mac playback beyond the stream cache with recording, six FX slots, full-source analysis and library search. | Run the first five-minute A10X mix and collect its recording and performance report. |
 | Frozen 40-case rubric | Build 375 source has 16 matches, 7 differences and 17 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 375 rubric](fidelity-1.5.1.md#14-december-build-375-source-benchmark)
@@ -22,6 +22,12 @@ All three Hot Cues reached distinct positions. A newer cue replaced a pending re
 The hash-verified TDJ1 1.6.8.67 reference completed 438 crossfader checks, 96 Z1 Cue sequences and 64 synced Play cases. Logs are in `TestBuilds/r994-build-377-full-mix/`. Erik then reported a clean paired mix on the A10X and original Z1. [A10X mix](completion-programme.md#r994-two-deck-transition-against-tdj1)
 
 The two-minute Mac run read 89.5 MiB through a 64 MiB stream cache. It recorded all 5,760,000 frames without drops, missed source frames or audio and control deadline misses. The first one-minute run stayed within the cache and failed that coverage check. Audio and recording checks passed in both runs.
+
+### Build 377 five-minute rehearsal
+
+The Mac Debug validator ran build 377 source with two streamed decks, six FX slots, full-source analysis and library search. It read 221.4 MiB through the 64 MiB stream cache. All 28,126 audio callbacks and 15,000 control batches met their deadlines. The longest callback took 1.48 ms, and the longest control completion took 0.53 ms.
+
+The AIFF saved all 14,400,000 captured frames with zero recorder drops. It had one leading silent frame and zero silent frames inside the take. Both tracklists contained two entries. The Mac used silenced built-in output. The sustained A10X result and performance report remain open. Evidence is in `TestBuilds/r994-build-377-sustained/`. [A10X rehearsal](completion-programme.md#remaining-device-coverage)
 
 ### Build 359 host mix
 
