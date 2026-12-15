@@ -59,7 +59,7 @@ The device crash list contained no stack for the original freeze. The Mac check 
 
 ### Remaining device coverage
 
-Resume R50 and A04 with a five-minute first pass on build 377. Use the real library, original Z1 and headphones. [A10X acceptance gates](release-gates.md)
+Build 377's sustained mix exposed slow Music loads, frame stutters and missed FX touches. Start the follow-up on build 378. Keep deck A playing while loading a prepared and an uncached Music track on deck B. Check the opening waveform and Play before repeating the five-minute mix. Use the real library, original Z1 and headphones. [A10X acceptance gates](release-gates.md)
 
 1. Start recording a two-deck mix.
 2. Browse and load several tracks while the other deck plays.

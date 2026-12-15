@@ -11,11 +11,12 @@
   "build": 378,
   "app": "TestBuilds/ipad/378/GenErikDJ.app",
   "appSHA256": "0ccf4df81a92b29aa25df490b62c017ed6e91cf548e392eaa7782eca11ba0c09",
-  "state": "ready",
+  "state": "testing",
   "createdUTC": "2026-12-15T00:46:20.358908+00:00",
   "requestIDs": [
     "R1072"
   ],
+  "verification": "Focused Mac tests passed for early waveform presentation, saved waveform reuse, queued Play, superseded loads and peer audio continuity. The wider native load group did not finish. Its held fallback preparation check stalled again in isolation. The signed app and debug symbols share a UUID.",
   "acceptance": "Keep deck A playing. Load a prepared Music track and then an uncached Music track on deck B. Check when each waveform first appears and when Play responds. Watch for a blank flash during load. Cue and blend B, then repeat the same sustained mix.",
   "debugSymbols": {
     "path": "TestBuilds/ipad/378/GenErikDJ.app.dSYM",
@@ -23,5 +24,8 @@
     "uuids": {
       "arm64": "99198F05-DD19-3E08-A427-F5B9BADFE1E5"
     }
-  }
+  },
+  "installedUTC": "2026-12-15T00:48:42.177934+00:00",
+  "launchedUTC": "2026-12-15T00:48:42.523866+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
 }
