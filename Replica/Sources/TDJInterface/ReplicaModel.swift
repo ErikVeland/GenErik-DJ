@@ -187,7 +187,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     func currentLibraryLoadPresentation() -> LibraryLoadPresentation? {
         browserVisible ? .init(visibilityID: browserVisibilityID, presentationID: browserPresentationID) : nil
     }
-    private func closeLibraryAfterLoad(_ presentation: LibraryLoadPresentation?) {
+    func revealDeck(for presentation: LibraryLoadPresentation?) {
         guard let presentation, presentation == currentLibraryLoadPresentation() else { return }
         browserVisible = false
         selectedTrackID = nil
@@ -1801,6 +1801,15 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let event = PerformanceEvent(
             sessionID: sessionID, kind: .load, timestamp: Date(), fromTrackID: loaded[deck.opposite],
             toTrackID: trackID)
+        if nativeLoadOwner != nil, let preview = pendingNativeWaveforms[deck], preview.id == trackID,
+            let reference = preview.analysis.waveformReference, reference == track.analysis.waveformReference,
+            preview.analysis.configurationID == track.analysis.configurationID,
+            preview.analysis.waveformDecodedFrames == track.analysis.waveformDecodedFrames,
+            WaveformIndexKey(preview.analysis).hasSameSource(as: WaveformIndexKey(track.analysis)),
+            !preview.analysis.waveform.isEmpty
+        {
+            loadedWaveforms[trackID] = preview.analysis
+        }
         prepareWaveform(track)
         let previous = playbackLoads
         let loadTask = Task(priority: recalling ? .utility : nil) {
@@ -1908,7 +1917,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     preparingWaveforms.remove(id)
                 }
                 committedTrackIDs[deck] = trackID
-                closeLibraryAfterLoad(libraryPresentation)
+                revealDeck(for: libraryPresentation)
                 if track.traktorPreparation == nil, let grid = currentGrid ?? track.grid {
                     synchronizeGridCue(trackID: trackID, grid: grid)
                 }

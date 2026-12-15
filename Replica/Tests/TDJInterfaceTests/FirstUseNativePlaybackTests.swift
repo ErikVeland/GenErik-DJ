@@ -94,6 +94,7 @@ import Testing
             for await _ in released.stream {}
         }
     }
+    model.showLibrary()
     model.loadNativeMusic(provider.item, deck: .a)
     model.pressPlay(deck: .a)
     for await _ in reached.stream { break }
@@ -103,12 +104,16 @@ import Testing
     #expect(initial.analysis.waveform.count == 50)
     #expect(initial.analysis.waveformDecodedFrames == 22050)
     #expect(model.playWhenReady.contains(.a))
+    let browserVisibleBeforeAudioCommit = model.browserVisible
+    #expect(!browserVisibleBeforeAudioCommit)
     #expect(
         !FileManager.default.fileExists(
             atPath: root.appendingPathComponent("PlaybackCache/\(initial.id)-stereo-f32-v1.pcm").path))
+    model.showLibrary()
     released.continuation.finish()
     await model.flushWrites()
     #expect(model.playback.core.snapshot()?.a.phase == .playing, "Status: \(model.status)")
+    #expect(model.browserVisible)
     #expect(provider.exports == 0)
     let generation = model.playback.generations[.a]
     let cue = PerformanceCue(frame: 88200)
@@ -274,7 +279,8 @@ import Testing
     await control.finishForShutdown()
 }
 
-@Test @MainActor func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld() async throws {
+@Test(arguments: [true, false]) @MainActor
+func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) async throws {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
@@ -296,12 +302,24 @@ import Testing
     defer { gate.continuation.finish() }
     model.loadNativeMusic(provider.item, deck: .b)
     await model.flushNativeWaveformPreviews()
-    #expect(model.pendingNativeWaveforms[.b]?.analysis.waveform.isEmpty == false)
+    let preview = try #require(model.pendingNativeWaveforms[.b])
+    #expect(!preview.analysis.waveform.isEmpty)
     #expect(model.loaded[.b] == nil)
     #expect(model.preparingTrack.contains(.b))
-    model.stopAudio()
-    #expect(model.pendingNativeWaveforms.isEmpty)
-    gate.continuation.finish()
+    if cancelLoad {
+        model.stopAudio()
+        #expect(model.pendingNativeWaveforms.isEmpty)
+        gate.continuation.finish()
+    } else {
+        let reference = try #require(preview.analysis.waveformReference)
+        try FileManager.default.removeItem(at: store.waveformDirectory.appendingPathComponent(reference))
+        gate.continuation.finish()
+        await model.flushWrites()
+        await model.flushWaveforms()
+        #expect(model.pendingNativeWaveforms.isEmpty)
+        let keptWaveform = model.track(.b)?.analysis.waveform == preview.analysis.waveform
+        #expect(keptWaveform)
+    }
     await model.finishForShutdown()
 }
 

@@ -26,6 +26,21 @@
       "date": "2026-12-15",
       "request": "R1046",
       "report": "The Inspector Norse freeze did not recur on build 377 when Erik pressed a Hot Cue during playback with a loop active."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1072",
+      "report": "Erik reported that loading tracks from the Music library was the largest delay during the sustained A10X mix. Tracks and their waveforms took time to appear on the deck."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1073",
+      "report": "Erik reported that FX menus and the 2D pad went under other elements and missed touches."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1074",
+      "report": "Erik reported slow waveform movement with occasional stutters during the sustained mix."
     }
   ],
   "log": "TestBuilds/ipad/build-377.log",

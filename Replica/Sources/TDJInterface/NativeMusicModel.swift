@@ -715,6 +715,7 @@ extension ReplicaModel {
                         preview.musicLibrarySources = [item.source]
                         pendingNativeWaveforms[deck] = preview
                     }
+                    revealDeck(for: libraryPresentation)
                     direct = (source, opening)
                 } else {
                     direct = nil

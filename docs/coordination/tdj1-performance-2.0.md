@@ -8,7 +8,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | --- | --- | --- |
 | Complete two-deck Z1 mix | Erik reported a clean paired mix with build 377 and TDJ1 1.6.8.67 on the same A10X and original Z1. | Run the sustained mix. |
 | Performance gestures and waveform | The Inspector Norse Hot Cue freeze did not recur with a loop active on build 377. Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. | Check live touch response and waveform motion during the sustained mix. |
-| Sustained set | Build 377 source passed five minutes of Mac playback beyond the stream cache with recording, six FX slots, full-source analysis and library search. | Run the first five-minute A10X mix and collect its recording and performance report. |
+| Sustained set | Build 377's A10X report showed clean audio counters. Erik reported slow track loads, waveform stutters and missed FX touches. | Check the loading handoff first, then repeat the same mix. |
 | Frozen 40-case rubric | Build 375 source has 16 matches, 7 differences and 17 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 375 rubric](fidelity-1.5.1.md#14-december-build-375-source-benchmark)
@@ -27,7 +27,17 @@ The two-minute Mac run read 89.5 MiB through a 64 MiB stream cache. It recorded 
 
 The Mac Debug validator ran build 377 source with two streamed decks, six FX slots, full-source analysis and library search. It read 221.4 MiB through the 64 MiB stream cache. All 28,126 audio callbacks and 15,000 control batches met their deadlines. The longest callback took 1.48 ms, and the longest control completion took 0.53 ms.
 
-The AIFF saved all 14,400,000 captured frames with zero recorder drops. It had one leading silent frame and zero silent frames inside the take. Both tracklists contained two entries. The Mac used silenced built-in output. The sustained A10X result and performance report remain open. Evidence is in `TestBuilds/r994-build-377-sustained/`. [A10X rehearsal](completion-programme.md#remaining-device-coverage)
+The AIFF saved all 14,400,000 captured frames with zero recorder drops. It had one leading silent frame and zero silent frames inside the take. Both tracklists contained two entries. The Mac used silenced built-in output. Evidence is in `TestBuilds/r994-build-377-sustained/`. [A10X rehearsal](completion-programme.md#remaining-device-coverage)
+
+### Build 377 sustained A10X result
+
+Erik reported that loading tracks was the largest slowdown. He also reported slow frame motion, occasional stutters and missed touches when FX menus and the 2D pad went under other elements.
+
+The report shows 47,865 audio callbacks and zero deadline misses, timestamp gaps, missing source frames or recording drops. The longest callback took 2.43 ms. At 48 kHz and 512 frames, the audio callback budget was 10.67 ms. The recorder accepted 16,581,632 frames, about five minutes and 45 seconds.
+
+The report also shows a peak process footprint of 800 MiB, serious thermal state and a maximum monitor gap of 3.87 seconds. It reports `stereoMaster` and an empty controller list. The report measures audio and monitor activity. Frame rate, touch delivery and the time from track selection to first waveform need direct observation or a trace.
+
+Start with R1072. The baseline Mac test held renderer admission after the Music waveform was ready. The browser stayed open. A second test showed that the deck lost a saved waveform that the preview had already read. The fix reveals the deck when the opening waveform is ready and retains a matching prepared waveform through the handoff. Retest the time to the first usable waveform and then check the FX overlap and frame motion in the same mix. The original report is in `TestBuilds/r1072-native-load-handoff/`. [Build 377 feedback](../testing/builds/377.json)
 
 ### Build 359 host mix
 
