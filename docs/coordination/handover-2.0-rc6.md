@@ -21,6 +21,8 @@ The [request ledger](requests.md) records each change and its evidence. The [wor
 
 Build 382 passed 17 focused Mac checks for waveform timing and alignment, 37 frozen benchmark tests and six review tests. The complete Mac transition passed and its 477,568-frame AIFF matched build 377 byte for byte. The current rubric records 16 matches, 7 differences and 17 unverified cases. [Build 382 transition](tdj1-performance-2.0.md#build-382-full-transition-replay) · [Current rubric](fidelity-1.5.1.md#16-december-build-382-source-benchmark)
 
+The five-minute Release Mac rehearsal on build 382 source also passed. It saved all 14,400,000 stereo frames and had zero audio and control deadline misses. The A10X sustained set remains open. [Build 382 rehearsal](tdj1-performance-2.0.md#build-382-five-minute-rehearsal)
+
 Build 382 also passed 37 simulated audio-route and recording-recovery cases. It recovered two quiet interrupted recordings byte for byte at 44.1 and 48 kHz. Physical interruption and recording recovery still need the A10X. [Build 382 recovery](tdj1-performance-2.0.md#build-382-output-and-recording-recovery)
 
 Build 368's source and archived app hashes match the build record. Its code signature and embedded frameworks passed verification. iPadOS accepted launch on 14 December.

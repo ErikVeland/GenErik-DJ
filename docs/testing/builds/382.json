@@ -12,7 +12,7 @@
   "requestIDs": [
     "R1074"
   ],
-  "verification": "All 17 focused Mac tests, 37 frozen benchmark tests and six review tests passed. The full Mac transition recorded all 477,568 frames with zero drops and matched the build 377 AIFF byte for byte. Sixteen load checks and a Music replay verified the playing and queued deck guards. Thirty-seven simulated route and recording-recovery cases passed, and two quiet interrupted AIFFs matched their normally closed copies. The A10X frame pacing, visual Pause and recovery checks remain open.",
+  "verification": "All 17 focused Mac tests, 37 frozen benchmark tests and six review tests passed. The full Mac transition recorded all 477,568 frames with zero drops and matched the build 377 AIFF byte for byte. The five-minute Release Mac rehearsal saved all 14,400,000 frames with zero audio and control deadline misses. Sixteen load checks and a Music replay verified the playing and queued deck guards. Thirty-seven simulated route and recording-recovery cases passed, and two quiet interrupted AIFFs matched their normally closed copies. The A10X frame pacing, visual Pause and recovery checks remain open.",
   "acceptance": "With both FX drawers closed, play Deck A by itself for 30 seconds. Start Deck B and play both decks for 30 seconds. Pause Deck B and check that its waveform remains visible and stops promptly. Check section colours, bar alignment and markers through a loop wrap. Share the performance report from Settings, then About.",
   "app": "TestBuilds/ipad/382/GenErikDJ.app",
   "appSHA256": "a464ff6cbf3d3c97bf70861a399cad6413ee511bdc7e662c76dd8a35624d1faf",

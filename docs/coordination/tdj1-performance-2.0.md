@@ -29,6 +29,22 @@ The offline Mac replay used the application source from signed build 382 and the
 
 After a six-second centre blend, the recorder saved all 477,568 frames with zero drops and listed both tracks. The AIFF matched the build 377 take byte for byte. The probe, recording and receipt are in `TestBuilds/r994-build-382-full-mix/`. The A10X frame pacing, visual Pause response and first Play delay still need physical checks. [Build 382 record](../testing/builds/382.json)
 
+### Build 382 five-minute rehearsal
+
+The Release Mac validator ran both decks through six FX slots at 48 kHz with 512-frame callbacks. It read 221.3 MiB through the 64 MiB stream cache and completed 47 full-source analysis passes and 233 searches of a 115,219-track catalogue. The startup check also started the cold incoming track and kept a cancelled load stopped.
+
+| Check | Result | Existing limit |
+| --- | ---: | ---: |
+| Audio deadline misses across 28,125 callbacks | 0 | 0 |
+| Longest audio callback | 1.77 ms | 10.67 ms |
+| Control deadline misses across 15,000 batches | 0 | 0 |
+| Longest control completion | 0.65 ms | 20 ms |
+| Captured stereo frames saved | 14,400,000 of 14,400,000 | All |
+
+The run had zero timestamp gaps, missing source frames or recording drops. Both decks finished in Play. A separate scan found one leading silent frame and zero silent frames inside the AIFF. The text and XML tracklists each contained two entries. The validator verified its build inputs before and after the run.
+
+The Mac used silenced built-in output. The sustained A10X set with the original Z1 still needs Erik's listening, touch and frame-pacing checks. The source receipt, result and recording are in `TestBuilds/r994-build-382-sustained/`. [Build 382 record](../testing/builds/382.json)
+
 ### Build 377 five-minute rehearsal
 
 The Mac Debug validator ran build 377 source with two streamed decks, six FX slots, full-source analysis and library search. It read 221.4 MiB through the 64 MiB stream cache. All 28,126 audio callbacks and 15,000 control batches met their deadlines. The longest callback took 1.48 ms, and the longest control completion took 0.53 ms.
