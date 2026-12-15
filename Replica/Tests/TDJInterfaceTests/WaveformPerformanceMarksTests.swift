@@ -4,6 +4,35 @@ import Testing
 
 @testable import TDJInterface
 
+@Test @MainActor func scrollingSectionRailKeepsBarEdgesAcrossTileChanges() {
+    let width = 1064.5
+    let span = 120_000.0
+    let tileWidth = width * ScrollingWaveformTile.widthMultiplier
+    let sections = [
+        ArrangementSection(start: 0, end: 48_000),
+        ArrangementSection(start: 48_000, end: 144_000, behaviour: .dropping),
+        ArrangementSection(start: 144_000, end: 240_000, behaviour: .building),
+    ]
+    for center in [0.0, 29_999, 30_000, 30_001, 89_999, 90_000, 90_001, 96_000, 144_000, 239_999, 0] {
+        let tile = ScrollingWaveformTile(playhead: center, viewportSpan: span)
+        let rail = ArrangementSectionRail(sections: sections, center: tile.anchor, span: tile.span, overview: false)
+        let shift = (width - tileWidth) / 2 + tile.offset(at: center, width: width)
+        let tileRegions = rail.regions(width: tileWidth)
+        let visible = tileRegions.compactMap { region -> CGRect? in
+            let start = max(0, region.rect.minX + shift)
+            let end = min(width, region.rect.maxX + shift)
+            return end - start > 1e-9 ? CGRect(x: start, y: 0, width: end - start, height: 2) : nil
+        }
+        let direct = ArrangementColourRegion.visible(
+            sections, left: center - span / 2, span: span, width: width, height: 2)
+        #expect(visible.count == direct.count)
+        for (actual, expected) in zip(visible, direct.map(\.rect)) {
+            #expect(abs(actual.minX - expected.minX) < 1e-9)
+            #expect(abs(actual.maxX - expected.maxX) < 1e-9)
+        }
+    }
+}
+
 @Test @MainActor func waveformPerformanceMarksReuseGeometryAcrossTwoDecksAndLoopWraps() throws {
     let size = CGSize(width: 1064.5, height: 143)
     let span = 120_000.0

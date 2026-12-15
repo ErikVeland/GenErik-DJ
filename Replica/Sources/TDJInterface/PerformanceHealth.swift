@@ -34,6 +34,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
         let output: String
         let controllers: [String]
         var display: PerformanceDisplayFrameTiming? = nil
+        var displayByWaveforms: ScrollingWaveformTiming? = nil
     }
     let format = "generik-dj.performance-health/v1"
     let id: String
@@ -130,7 +131,8 @@ extension ReplicaModel {
                   recordingCapturedFrames: playback.core.recording.capturedFrames,
                   recordingDroppedFrames: playback.core.recording.droppedFrames,
                   recording: playback.isRecording, output: playback.automaticOutputDevice ?? playback.outputRoute.rawValue,
-                  controllers: connectedControllerLights(), display: performanceDisplayFrames?.timing)
+                  controllers: connectedControllerLights(), display: performanceDisplayFrames?.timing,
+                  displayByWaveforms: performanceDisplayFrames?.waveformTiming)
         }) else { return }
         let url = performanceReportURL
         performanceHealthWriter.enqueue(report, write: { [weak self] report in

@@ -50,6 +50,7 @@ import SwiftUI
     let map: BeatGridMap?
     let band: BandWaveform?
     let sections: [ArrangementSection]
+    let showsSectionColours: Bool
     let loop: WaveformLoopBounds?
     let position: DeckWaveformPosition
     let size: CGSize
@@ -62,16 +63,19 @@ import SwiftUI
         let center = frames.center
         let span = max(1, visibleSeconds * track.analysis.sampleRate)
         let tile = ScrollingWaveformTile(playhead: center, viewportSpan: span)
+        let tileWidth = size.width * ScrollingWaveformTile.widthMultiplier
+        let tileOffset = tile.offset(at: center, width: size.width)
         let tileGrid = grid.flatMap { grid in
             WaveformLayers.beatLinesFitTile(grid: grid, adaptiveMap: map, span: tile.span) ? grid : nil
         }
         ZStack {
             WaveformView(track: track, grid: tileGrid, centerFrame: tile.anchor,
                          visibleSeconds: tile.span / track.analysis.sampleRate,
-                         adaptiveMap: tileGrid == nil ? nil : map, band: band, sections: sections)
-                .equatable().frame(width: size.width * ScrollingWaveformTile.widthMultiplier, height: size.height)
+                         adaptiveMap: tileGrid == nil ? nil : map, band: band,
+                         sections: showsSectionColours ? sections : [])
+                .equatable().frame(width: tileWidth, height: size.height)
                 .overlay { WaveformLoopOverlay(loop: loop, span: tile.span, center: tile.anchor) }
-                .offset(x: tile.offset(at: center, width: size.width))
+                .offset(x: tileOffset)
             if tileGrid == nil, let grid {
                 Canvas { context, bounds in
                     WaveformView.drawBeats(WaveformLayers.beatLines(
@@ -85,7 +89,16 @@ import SwiftUI
                 Rectangle().fill(Color(white: 0.8)).frame(width: 1)
                     .offset(x: (leadIn - center) / span * size.width)
             }
-            ArrangementWaveformOverlay(model: model, deck: deck, track: track, center: center, span: span)
+            if model.editing.contains(deck) {
+                ArrangementWaveformOverlay(model: model, deck: deck, track: track, center: center, span: span)
+            } else if model.pendingNativeSelection[deck] == nil {
+                if !sections.isEmpty {
+                    ArrangementSectionRail(sections: sections, center: tile.anchor, span: tile.span, overview: false)
+                        .equatable().frame(width: tileWidth, height: size.height).offset(x: tileOffset)
+                }
+                ArrangementWaveformHints(model: model, deck: deck, center: center, span: span)
+                    .frame(width: size.width, height: size.height)
+            }
             PerformanceOverlay(model: model, deck: deck, span: span, center: center)
         }.frame(width: size.width, height: size.height).clipped()
             .onChange(of: position.playingGeneration, initial: true) { _, generation in

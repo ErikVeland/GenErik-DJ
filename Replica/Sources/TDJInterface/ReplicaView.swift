@@ -2125,7 +2125,7 @@ enum RecordingOutputIndicator {
         let loop = transport?.loop.map { WaveformLoopBounds(start: $0.lowerBound, end: $0.upperBound) }
         let timing = model.sectionColourTiming(deck: deck, track: track)
         let bands = band?.0 == track.id ? band?.1 : snapshotBands[track.id]
-        let sections = sectionColours ? model.sectionColourRanges(deck: deck, track: track) : []
+        let sections = model.sectionColourRanges(deck: deck, track: track)
         let span = visibleSeconds * track.analysis.sampleRate
         Group {
             #if os(iOS)
@@ -2136,15 +2136,17 @@ enum RecordingOutputIndicator {
                         ScrollingDeckWaveform(
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
                             grid: timing?.fixed, map: timing?.adaptive, band: bands, sections: sections,
-                            loop: loop, position: position, size: geometry.size
+                            showsSectionColours: sectionColours, loop: loop, position: position, size: geometry.size
                         ).id(model.loadIdentity(deck))
                     }
                 }
             } else {
-                stationary(model.waveformPlayback(deck), timing, bands, sections, loop, model.viewport[deck] ?? 0, span)
+                stationary(model.waveformPlayback(deck), timing, bands, sectionColours ? sections : [], loop,
+                           model.viewport[deck] ?? 0, span)
             }
             #else
-            stationary(model.waveformPlayback(deck), timing, bands, sections, loop, model.viewport[deck] ?? 0, span)
+            stationary(model.waveformPlayback(deck), timing, bands, sectionColours ? sections : [], loop,
+                       model.viewport[deck] ?? 0, span)
             #endif
         }.task(id: [track.id, model.nativeWaveformCacheReady[deck]?.uuidString ?? ""]) {
             let id = track.id

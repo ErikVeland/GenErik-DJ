@@ -86,6 +86,12 @@ Instruments classified 454 of 504 hitches in the measured window as commit-to-re
 
 The recorded frame pacing is poor. The trace does not establish the added cost of a second playing deck. Erik also reported a long Deck A start before Instruments attached. That needs timing from the Play press through audible output. The original trace and exports are in `TestBuilds/r1074-dual-deck/`. [Build 381 feedback](../testing/builds/381.json)
 
+#### Reduce work in the scrolling arrangement overlay
+
+Reuse the waveform tile for the aligned section rail. Each frame moves the same rail with the waveform until the tile changes. The rail Canvas is two points high in the scrolling deck. The hint Canvas receives the cue data and draws prepared symbols at the current positions.
+
+The performance report now records display callback timing separately for one scrolling waveform and for multiple scrolling waveforms. It excludes callback intervals across those transitions from the separate counts. Compare both conditions on the same A10X with the same tracks and both FX drawers closed. Check that the bars, colours and markers stay aligned through Play, Pause and loop wraps.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

@@ -30,6 +30,16 @@ struct PerformanceDisplayFrameTiming: Codable, Sendable {
     }
 }
 
+struct ScrollingWaveformTiming: Codable, Sendable {
+    private(set) var single = PerformanceDisplayFrameTiming()
+    private(set) var multiple = PerformanceDisplayFrameTiming()
+
+    mutating func record(_ interval: Double, waveformCount: Int) {
+        if waveformCount == 1 { single.record(interval) }
+        if waveformCount > 1 { multiple.record(interval) }
+    }
+}
+
 @MainActor final class PerformanceDisplayFrames {
     private final class Subscription {
         weak var client: (any PerformanceDisplayFrameClient)?
@@ -40,7 +50,9 @@ struct PerformanceDisplayFrameTiming: Codable, Sendable {
     private var isActive = true
     private var isCaptured: Bool
     private var lastDelivery: Double?
+    private var lastWaveformCount = 0
     private(set) var timing = PerformanceDisplayFrameTiming()
+    private(set) var waveformTiming = ScrollingWaveformTiming()
 
     #if os(iOS)
     private var link: CADisplayLink?
@@ -61,12 +73,14 @@ struct PerformanceDisplayFrameTiming: Codable, Sendable {
     func add(_ client: any PerformanceDisplayFrameClient) {
         guard !subscriptions.contains(where: { $0.client === client }) else { return }
         subscriptions.append(Subscription(client))
+        if client is WaveformDisplayClock { lastWaveformCount = 0 }
         updateLink()
     }
 
     func remove(_ client: any PerformanceDisplayFrameClient) {
         guard let index = subscriptions.firstIndex(where: { $0.client === client }) else { return }
         subscriptions.remove(at: index).client = nil
+        if client is WaveformDisplayClock { lastWaveformCount = 0 }
         updateLink()
     }
 
@@ -88,14 +102,25 @@ struct PerformanceDisplayFrameTiming: Codable, Sendable {
     func deliverFrame(at time: Double, deliveredAt: Double? = nil) {
         guard isActive, !subscriptions.isEmpty else { return }
         let delivery = deliveredAt ?? time
-        if let lastDelivery, delivery > lastDelivery { timing.record(delivery - lastDelivery) }
+        let previousDelivery = lastDelivery
         lastDelivery = delivery
         var needsCleanup = false
+        var waveformCount = 0
         for subscription in subscriptions {
             guard isActive else { break }
-            if let client = subscription.client { client.displayFrame(at: time) }
-            else { needsCleanup = true }
+            if let client = subscription.client {
+                if client is WaveformDisplayClock { waveformCount += 1 }
+                client.displayFrame(at: time)
+            } else { needsCleanup = true }
         }
+        if let previousDelivery, delivery > previousDelivery {
+            let interval = delivery - previousDelivery
+            timing.record(interval)
+            if lastWaveformCount == waveformCount {
+                waveformTiming.record(interval, waveformCount: waveformCount)
+            }
+        }
+        lastWaveformCount = waveformCount
         if needsCleanup {
             subscriptions.removeAll { $0.client == nil }
             updateLink()

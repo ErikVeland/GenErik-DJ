@@ -125,9 +125,6 @@ struct ArrangementCueBadge: View {
     }
 }
 
-/**
- * Shares the waveform axis and redraws only with its existing playback updates.
- */
 @MainActor struct PerformanceArrangementOverlay: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
@@ -135,24 +132,72 @@ struct ArrangementCueBadge: View {
     let center: Double
     let span: Double
     var overview: Bool
+    var body: some View {
+        if model.pendingNativeSelection[deck] == nil {
+            let sections = model.sectionColourRanges(deck: deck, track: track)
+            ZStack {
+                ArrangementSectionRail(sections: sections, center: center, span: span, overview: overview)
+                    .equatable()
+                ArrangementWaveformHints(model: model, deck: deck, center: center, span: span, overview: overview)
+            }.allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
+struct ArrangementSectionRail: View, Equatable {
+    let sections: [ArrangementSection]
+    let center: Double
+    let span: Double
+    let overview: Bool
+
+    func regions(width: Double) -> [ArrangementColourRegion] {
+        ArrangementColourRegion.visible(
+            sections, left: center - span / 2, span: span, width: width, height: overview ? 3 : 2)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            if geometry.size.height >= 12 {
+                Canvas { context, size in
+                    for region in regions(width: size.width) {
+                        context.fill(Path(region.rect), with: .color(region.colour.opacity(overview ? 0.65 : 0.4)))
+                    }
+                }.frame(height: overview ? 3 : 2)
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+@MainActor struct ArrangementWaveformHints: View {
+    let model: ReplicaModel
+    let deck: DeckID
+    let center: Double
+    let span: Double
+    var overview = false
     @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
+
+    var body: some View {
+        if mixingHints, let timeline = model.arrangementCueTimeline(deck: deck) {
+            ArrangementHintMarkers(region: timeline.region, next: timeline.next,
+                                   center: center, span: span, overview: overview)
+        }
+    }
+}
+
+private struct ArrangementHintMarkers: View {
+    private enum Symbol: Hashable { case region, next }
+
+    let region: ArrangementCue?
+    let next: ArrangementCue?
+    let center: Double
+    let span: Double
+    let overview: Bool
+
     var body: some View {
         Canvas { context, size in
-            guard span > 0, size.width > 0, size.height >= 12,
-                model.pendingNativeSelection[deck] == nil
-            else { return }
+            guard span > 0, size.width > 0, size.height >= 12 else { return }
             let left = center - span / 2
             func x(_ frame: Double) -> Double { (frame - left) / span * size.width }
-            for section in model.sectionColourRanges(deck: deck, track: track)
-            where section.end > left && section.start < left + span
-            {
-                let start = max(0, x(section.start))
-                let end = min(size.width, x(section.end))
-                let colour = Color(arrangementHex: section.colourHex)
-                let rail = CGRect(x: start, y: 0, width: max(0, end - start), height: overview ? 3 : 2)
-                context.fill(Path(rail), with: .color(colour.opacity(overview ? 0.65 : 0.4)))
-            }
-            guard mixingHints, let timeline = model.arrangementCueTimeline(deck: deck) else { return }
             func ribbon(_ cue: ArrangementCue, y: Double, height: Double) {
                 guard let end = cue.end, end > left, cue.frame < left + span else { return }
                 let start = max(0, x(cue.frame))
@@ -167,16 +212,14 @@ struct ArrangementCueBadge: View {
                     line, with: .color(cue.kind.cueColour.opacity(0.6)),
                     style: StrokeStyle(lineWidth: 1, dash: cue.estimated ? [3, 3] : []))
             }
-            if let region = timeline.region {
+            if let region {
                 ribbon(region, y: size.height - 8, height: 6)
-                if !overview, size.width >= 32 {
-                    context.draw(
-                        Text(Image(systemName: region.kind.symbol)).font(.system(size: 10))
-                            .foregroundColor(region.kind.cueColour),
-                        at: .init(x: min(size.width - 10, max(10, x(region.frame) + 8)), y: size.height - 16))
+                if !overview, size.width >= 32, let symbol = context.resolveSymbol(id: Symbol.region) {
+                    context.draw(symbol, at: .init(x: min(size.width - 10, max(10, x(region.frame) + 8)),
+                                                   y: size.height - 16))
                 }
             }
-            guard let next = timeline.next else { return }
+            guard let next else { return }
             let px = x(next.frame)
             guard px >= 2, px <= size.width - 2 else { return }
             ribbon(next, y: size.height - 8, height: 6)
@@ -192,9 +235,21 @@ struct ArrangementCueBadge: View {
             context.stroke(
                 boundary, with: .color(colour),
                 style: StrokeStyle(lineWidth: 1, dash: next.estimated || next.heldByLoop ? [3, 4] : []))
-            guard !overview, size.width >= 32, size.height >= 64 else { return }
-            let symbol = Text(Image(systemName: next.kind.symbol)).font(.system(size: 11)).foregroundColor(colour)
+            guard !overview, size.width >= 32, size.height >= 64,
+                let symbol = context.resolveSymbol(id: Symbol.next)
+            else { return }
             context.draw(symbol, at: .init(x: min(size.width - 10, max(10, px)), y: 11))
+        } symbols: {
+            if !overview {
+                if let region {
+                    Text(Image(systemName: region.kind.symbol)).font(.system(size: 10))
+                        .foregroundColor(region.kind.cueColour).tag(Symbol.region)
+                }
+                if let next {
+                    Text(Image(systemName: next.kind.symbol)).font(.system(size: 11))
+                        .foregroundColor(next.kind.cueColour.opacity(next.emphasis)).tag(Symbol.next)
+                }
+            }
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }

@@ -95,6 +95,34 @@ import Testing
     #expect(abs(frames.timing.maximumIntervalSeconds - 0.10) < 1e-9)
 }
 
+@Test @MainActor func displayTimingSeparatesOneAndTwoScrollingWaveforms() {
+    let frames = PerformanceDisplayFrames()
+    let a = WaveformDisplayClock()
+    let b = WaveformDisplayClock()
+    let panel = DisplayFrameProbe()
+    frames.add(panel)
+    a.start(on: frames) { (0, 48_000, 0) }
+    frames.deliverFrame(at: 1)
+    frames.deliverFrame(at: 1.02)
+    b.start(on: frames) { (0, 48_000, 0) }
+    frames.deliverFrame(at: 4)
+    frames.deliverFrame(at: 4.06)
+    b.stop()
+    frames.deliverFrame(at: 7)
+    frames.deliverFrame(at: 7.02)
+    a.stop()
+    frames.deliverFrame(at: 10)
+    frames.deliverFrame(at: 11)
+
+    let timing = frames.waveformTiming
+    #expect(timing.single.intervals == 2)
+    #expect(abs(timing.single.totalIntervalSeconds - 0.04) < 1e-9)
+    #expect(timing.multiple.intervals == 1)
+    #expect(timing.multiple.intervalsAtLeast50Milliseconds == 1)
+    #expect(abs(timing.multiple.totalIntervalSeconds - 0.06) < 1e-9)
+    #expect(frames.timing.intervals == 7)
+}
+
 @Test @MainActor func frameDeliverySkipsClientsRemovedDuringTheTickAndDoesNotRetainThem() throws {
     let frames = PerformanceDisplayFrames()
     let first = DisplayFrameProbe()
