@@ -242,6 +242,12 @@ In a separate replay, the archived worker accepted all 16 resolved different-tra
 
 For B03 on the A10X, compare the warning during a committed drag towards a queued or playing deck. Check whether releasing the contact can replace the track and interrupt the mix. The paired B03 check remains open. Logs and input hashes are in `TestBuilds/r994-load-protection-368/`. [Native worker replay](../../tools/fidelity/arm_resolved_library_selection.py) · [Build 368](../testing/builds/368.json)
 
+#### Build 382 Music load protection
+
+The Mac replay attempted to load a different Music track while Deck A played and Deck B waited for a synced start. Both decks refused the load before the app opened the replacement source. Deck A kept its track and playhead. Deck B kept its track, playhead and scheduled beat. A second Play cancelled Deck B's start. The next load opened the replacement once and left Deck A audible.
+
+All 16 focused host tests passed. They also checked that the opening waveform appears before the full Music file prepares and that opening a track on Deck B preserves Deck A's audio. The 18 archived TDJ1 contact cases and 32 resolved selection cases matched the earlier replay. The contact replay uses an injected listener. The resolved worker stops the old voice when it receives a different track. The original warning and the real listener's decision still require the A10X check. B03 remains open. Evidence is in `TestBuilds/r994-build-382-load-protection/`. [Build 382 record](../testing/builds/382.json)
+
 ### Recommendation tempo while mixing
 
 The iPad recommendations used the shared master BPM when the reference deck was playing with Sync on. The pane still displayed that track's source BPM. The header now updates with the list and shows its ranking tempo. With a stopped or unsynced reference, it shows the source BPM.
