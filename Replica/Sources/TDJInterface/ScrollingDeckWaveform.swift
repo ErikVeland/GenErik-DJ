@@ -18,6 +18,26 @@ struct ScrollingWaveformTile {
     }
 }
 
+enum DeckWaveformPosition {
+    case following(generation: UInt64, initialFrame: Double)
+    case parked(center: Double, playhead: Double, leadIn: Double?)
+
+    var playingGeneration: UInt64? {
+        if case .following(let generation, _) = self { return generation }
+        return nil
+    }
+
+    func resolve(liveFrame: Double?) -> (center: Double, playhead: Double, leadIn: Double?) {
+        switch self {
+        case .following(_, let initialFrame):
+            let frame = liveFrame ?? initialFrame
+            return (frame, frame, nil)
+        case .parked(let center, let playhead, let leadIn):
+            return (center, playhead, leadIn)
+        }
+    }
+}
+
 #if os(iOS)
 import SwiftUI
 
@@ -31,15 +51,15 @@ import SwiftUI
     let band: BandWaveform?
     let sections: [ArrangementSection]
     let loop: WaveformLoopBounds?
-    let generation: UInt64
-    let initialFrame: Double
+    let position: DeckWaveformPosition
     let size: CGSize
     @Environment(\.isSceneCaptured) private var isSceneCaptured
     @Environment(\.performanceDisplayFrames) private var displayFrames
     @StateObject private var clock = WaveformDisplayClock()
 
     var body: some View {
-        let center = clock.frame ?? initialFrame
+        let frames = position.resolve(liveFrame: clock.frame)
+        let center = frames.center
         let span = max(1, visibleSeconds * track.analysis.sampleRate)
         let tile = ScrollingWaveformTile(playhead: center, viewportSpan: span)
         let tileGrid = grid.flatMap { grid in
@@ -60,10 +80,19 @@ import SwiftUI
                 }
             }
             Rectangle().fill(PerformancePalette.red).frame(width: 2)
+                .offset(x: (frames.playhead - center) / span * size.width)
+            if let leadIn = frames.leadIn {
+                Rectangle().fill(Color(white: 0.8)).frame(width: 1)
+                    .offset(x: (leadIn - center) / span * size.width)
+            }
             ArrangementWaveformOverlay(model: model, deck: deck, track: track, center: center, span: span)
             PerformanceOverlay(model: model, deck: deck, span: span, center: center)
         }.frame(width: size.width, height: size.height).clipped()
-            .onAppear {
+            .onChange(of: position.playingGeneration, initial: true) { _, generation in
+                guard let generation else {
+                    clock.stop()
+                    return
+                }
                 let core = model.playback.core
                 let frames = displayFrames ?? PerformanceDisplayFrames(isCaptured: isSceneCaptured)
                 clock.start(on: frames) { [deck, generation] in

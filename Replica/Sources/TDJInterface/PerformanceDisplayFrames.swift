@@ -141,7 +141,7 @@ extension EnvironmentValues {
     func start(
         on frames: PerformanceDisplayFrames, read: @escaping () -> (frame: Double, framesPerSecond: Double, jumpRevision: UInt64)?
     ) {
-        stop()
+        disconnect()
         self.frames = frames
         self.read = read
         let sample = read()
@@ -173,6 +173,11 @@ extension EnvironmentValues {
     }
 
     func stop() {
+        disconnect()
+        if frame != nil { frame = nil }
+    }
+
+    private func disconnect() {
         frames?.remove(self)
         frames = nil
         previousTime = nil

@@ -142,6 +142,29 @@ import Testing
     #expect(other.timestamps == [1, 1.005, 1.01])
 }
 
+@Test @MainActor func retainedWaveformClockClearsPausedPositionBeforeResuming() {
+    let display = PerformanceDisplayFrames()
+    let clock = WaveformDisplayClock()
+    var frame = 100.0
+    var reads = 0
+    let read = { () -> (Double, Double, UInt64)? in
+        reads += 1
+        return (frame, 48_000, 0)
+    }
+    clock.start(on: display, read: read)
+    #expect(clock.frame == 100)
+
+    clock.stop()
+    display.deliverFrame(at: 1)
+    #expect(clock.frame == nil)
+    #expect(reads == 1)
+
+    frame = 300
+    clock.start(on: display, read: read)
+    #expect(clock.frame == 300)
+    #expect(reads == 2)
+}
+
 @Test func sharedDisplayFrameCadenceUsesTheExistingCaptureLimit() {
     let live = WaveformDisplayCadence.range(isCaptured: false)
     let captured = WaveformDisplayCadence.range(isCaptured: true)

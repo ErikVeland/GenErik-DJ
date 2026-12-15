@@ -6,7 +6,23 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 185.29,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-15",
+      "request": "R1073",
+      "report": "Erik signed off the FX drawers on the A10X."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1074",
+      "report": "Erik reported better playback performance with uneven frame motion and stutter. The A10X report shows 832 callback intervals in 29.77 seconds, including 126 intervals of at least 50 ms. The longest was 108 ms."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1075",
+      "report": "Erik reported that the Deck B waveform briefly disappeared on Play and blipped on Pause."
+    }
+  ],
   "log": "TestBuilds/ipad/build-379.log",
   "build": 379,
   "app": "TestBuilds/ipad/379/GenErikDJ.app",

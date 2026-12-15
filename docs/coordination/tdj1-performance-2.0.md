@@ -49,6 +49,14 @@ Swift Observation accounted for 10,749 of 19,774 running main-thread samples by 
 
 Build 379 adds display callback intervals, the longest gap and the number of gaps of 50 ms or more to the performance report. It excludes idle and inactive intervals. Repeat the FX check and the drawers-closed playback check on the A10X. [Build 379 record](../testing/builds/379.json)
 
+### Build 379 playback and waveform feedback
+
+Erik signed off the FX drawers. Playback felt better overall, with uneven frame motion and stutter. He reported that deck B's waveform briefly disappeared on Play and blipped on Pause. [Build 379 feedback](../testing/builds/379.json)
+
+The A10X delivered 832 display callback intervals over 29.77 seconds, about 28 callbacks per second. Of those intervals, 126 lasted at least 50 ms. The longest was 108 ms, and the device stayed in serious thermal state. The report shows 2,813 audio callbacks with zero audio deadline misses, timestamp gaps, render failures or missing source frames. These counters measure callback delivery. The build 378 trace measures display surface swaps.
+
+The iPad switches between a stationary waveform and a scrolling waveform at Play and Pause. The replacement starts with up to 128 waveform bins while it retrieves the prepared index. Past those bins, a prepared track can draw an empty section during the handoff. Keep the same waveform view and index for the loaded track and start or stop its display clock with transport. The original report is in `TestBuilds/r1075-waveform-transport/`.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

@@ -25,6 +25,20 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     #expect(ready.count == 800)
 }
 
+@Test func waveformPositionKeepsTheParkedCursorAndLeadInIndependentOfTheLiveClock() {
+    let queued = DeckWaveformPosition.parked(center: 4_000, playhead: 4_100, leadIn: 3_500)
+    let parked = queued.resolve(liveFrame: 9_000)
+    #expect(queued.playingGeneration == nil)
+    #expect(parked.center == 4_000 && parked.playhead == 4_100 && parked.leadIn == 3_500)
+
+    let playing = DeckWaveformPosition.following(generation: 2, initialFrame: 4_100)
+    let start = playing.resolve(liveFrame: nil)
+    let live = playing.resolve(liveFrame: 4_500)
+    #expect(playing.playingGeneration == 2)
+    #expect(start.center == 4_100 && start.playhead == 4_100 && start.leadIn == nil)
+    #expect(live.center == 4_500 && live.playhead == 4_500 && live.leadIn == nil)
+}
+
 @Test func waveformDrawingNeverReusesAnotherSourcesIndexOrStartsBlank() {
     let first = displayAnalysis(count: 400)
     let prepared = (WaveformIndexKey(first), WaveformRangeIndex(first.waveform))

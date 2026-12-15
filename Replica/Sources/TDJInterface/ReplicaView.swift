@@ -2132,29 +2132,24 @@ enum RecordingOutputIndicator {
         let bands = band?.0 == track.id ? band?.1 : snapshotBands[track.id]
         let sections = sectionColours ? model.sectionColourRanges(deck: deck, track: track) : []
         let span = visibleSeconds * track.analysis.sampleRate
-        let center = model.viewport[deck] ?? 0
         Group {
             #if os(iOS)
-            if UIDevice.current.userInterfaceIdiom == .pad, scenePhase == .active,
-                let playback, playback.phase == .playing, !playback.touchActive,
-                !model.previewing.contains(deck), !model.editing.contains(deck), !model.frozen.contains(deck),
-                !model.playback.hasPendingTouch(deck), !model.playback.hasPendingTouchRelease(deck)
-            {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                let position = waveformPosition(playback)
                 GeometryReader { geometry in
                     if geometry.size.height > 0, geometry.size.width > 0 {
                         ScrollingDeckWaveform(
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
                             grid: timing?.fixed, map: timing?.adaptive, band: bands, sections: sections,
-                            loop: loop,
-                            generation: playback.generation, initialFrame: playback.waveformPlayheadFrame, size: geometry.size
-                        ).id(playback.generation)
+                            loop: loop, position: position, size: geometry.size
+                        ).id(model.loadIdentity(deck))
                     }
                 }
             } else {
-                stationary(playback, timing, bands, sections, loop, center, span)
+                stationary(playback, timing, bands, sections, loop, model.viewport[deck] ?? 0, span)
             }
             #else
-            stationary(playback, timing, bands, sections, loop, center, span)
+            stationary(playback, timing, bands, sections, loop, model.viewport[deck] ?? 0, span)
             #endif
         }.task(id: [track.id, model.nativeWaveformCacheReady[deck]?.uuidString ?? ""]) {
             let id = track.id
@@ -2164,6 +2159,18 @@ enum RecordingOutputIndicator {
             else { return }
             band = (id, loaded)
         }
+    }
+
+    private func waveformPosition(_ playback: DeckPlaybackSnapshot?) -> DeckWaveformPosition {
+        if scenePhase == .active, let playback, playback.phase == .playing, !playback.touchActive,
+            !model.previewing.contains(deck), !model.editing.contains(deck), !model.frozen.contains(deck),
+            !model.playback.hasPendingTouch(deck), !model.playback.hasPendingTouchRelease(deck)
+        {
+            return .following(generation: playback.generation, initialFrame: playback.waveformPlayheadFrame)
+        }
+        return .parked(center: model.viewport[deck] ?? 0,
+                       playhead: model.displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame ?? 0,
+                       leadIn: playback?.leadInSourceFrame)
     }
 
     private func stationary(_ playback: DeckPlaybackSnapshot?, _ timing: BeatTiming?, _ bands: BandWaveform?,

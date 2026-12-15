@@ -1,10 +1,10 @@
 # Current work
 
-**2.0 work order.** The paired two-deck mix passed on the A10X. The sustained mix exposed slow Music loads, frame stutters and missed FX touches. Build 378 averaged 25 display updates per second with both FX drawers closed. [A10X trace](tdj1-performance-2.0.md#build-378-fx-and-playback-feedback) · [Vendor workflow and release gates](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md)
+**2.0 work order.** The paired two-deck mix passed on the A10X. Erik signed off the FX drawers on build 379. The current check is the Deck B waveform through Play and Pause. Uneven playback pacing remains a blocker. [A10X report](tdj1-performance-2.0.md#build-379-playback-and-waveform-feedback) · [Vendor workflow and release gates](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md)
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 379** is installed and launched on the A10X. It clips the FX drawer above the preview waveform, limits the active menu to visible rows and adds display callback timing to the performance report. [Build record](../testing/builds/379.json)
+**Build 379.** Erik signed off the FX drawers on the A10X. The display report measured about 28 callbacks per second with uneven gaps. [Build record](../testing/builds/379.json)
 
 **Build 378** is installed and launched on the A10X. It reveals the deck when the opening Music waveform is ready and reuses a matching saved preview during loading. The Music load retest is open. [Build record](../testing/builds/378.json)
 
