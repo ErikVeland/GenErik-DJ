@@ -4,7 +4,7 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 380** is signed for the A10X. It uses one waveform view and prepared index for the loaded track through Play and Pause. [Build record](../testing/builds/380.json)
+**Build 380** is installed and launched on the A10X. Erik will check that deck B's waveform stays visible through Play and Pause while deck A plays. [Build record](../testing/builds/380.json)
 
 **Build 379.** Erik signed off the FX drawers on the A10X. The display report measured about 28 callbacks per second with uneven gaps. [Build record](../testing/builds/379.json)
 
