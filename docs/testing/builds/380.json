@@ -1,0 +1,28 @@
+{
+  "notes": "Keep the iPad waveform and its prepared index visible through Play and Pause.",
+  "sourceCommit": "fa8110dfed888f6945afba099109af0be946d966",
+  "sourceSHA256": "4931fdda00da1666ea75339e70cd6dfd7198cc7f6b0b1c63a23ce00d9146ecc1",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 145.11,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-380.log",
+  "build": 380,
+  "app": "TestBuilds/ipad/380/GenErikDJ.app",
+  "appSHA256": "a560c691800aec37c4f6836efd0f4267d31861a816c35f1620094f7d9fa7ecfa",
+  "state": "ready",
+  "createdUTC": "2026-12-15T01:12:17.558720+00:00",
+  "requestIDs": [
+    "R1075"
+  ],
+  "verification": "All nine focused Mac tests passed. They cover clock stop and restart, parked and queued positions, waveform index continuity, fixed and adaptive grid alignment, loop edges and live Hot Cue response. The iPad Play and Pause check remains open.",
+  "acceptance": "Keep deck A playing. On deck B, start and pause a prepared track away from its opening. Repeat with a loop active. Check that the waveform stays visible and that its markers follow the selected position. Listen for a click or dropout. Share a performance report after 30 seconds of playback with both FX drawers closed.",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/380/GenErikDJ.app.dSYM",
+    "sha256": "959adbff44931a9f624ced6ca36b226c56d2302583e3e3a0b7742561b92e9b73",
+    "uuids": {
+      "arm64": "D89AA109-38A7-3E24-B84A-0BA23DBE3FE1"
+    }
+  }
+}
