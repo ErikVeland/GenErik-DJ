@@ -436,6 +436,14 @@ The build 366 Mac replay interrupted the four-channel output while two file-back
 
 All 34 focused Mac cases passed. The 64 archived interruption decisions also passed. They confirm that TDJ1 restarts an active, stopped output after session activation succeeds. GenErik still observes iPadOS resume permission and requires Play after a changed output. The logs are in `TestBuilds/r994-build-366-output-recovery/`. A05 and S01 still need the physical interruption and reconnect on the A10X. [Build record](../testing/builds/366.json) · [Archive decision](../../tools/fidelity/arm_output_interruption.py)
 
+#### Build 382 output and recording recovery
+
+The build 382 source passed 37 simulated interruption and recording cases across six Mac tests. In the streamed runs with an active Delay tail, the first 512 resumed frames on all four output channels and the finished recording matched the uninterrupted control. The route tests also kept output stopped when the Z1 changed until the next Play. The archive reproduced all 64 TDJ1 interruption decisions.
+
+Two disposable recorder processes exited after writing 8,192 stereo frames at 44.1 and 48 kHz. Each take began with 1,024 silent frames, followed by audio that peaked about 104 dB below full scale. The recording browser recovered every frame. Each recovered AIFF matched the normally closed take at the same rate byte for byte. Repeated recovery left one playable copy per take and preserved both originals.
+
+The Mac run used simulated output notifications. A05, S01 and S04 still need physical interruption, reconnect and recording recovery on the A10X. The tests, recovered files and checksums are in `TestBuilds/r994-build-382-recovery/`. [Build 382 record](../testing/builds/382.json)
+
 ### Recover a recording after an app stop
 
 A disposable Mac recorder process exited before it closed an AIFF. The file contained 8,192 complete stereo frames, while its header reported zero. Build 367 hid the file in Recordings. The recovery check opened the result as a playable 48 kHz AIFF and compared all 49,152 PCM bytes with the interrupted file. Every byte matched.
