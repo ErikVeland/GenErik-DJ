@@ -23,6 +23,12 @@ The hash-verified TDJ1 1.6.8.67 reference completed 438 crossfader checks, 96 Z1
 
 The two-minute Mac run read 89.5 MiB through a 64 MiB stream cache. It recorded all 5,760,000 frames without drops, missed source frames or audio and control deadline misses. The first one-minute run stayed within the cache and failed that coverage check. Audio and recording checks passed in both runs.
 
+### Build 382 full transition replay
+
+The offline Mac replay used the application source from signed build 382 and the same generated 20-minute incoming track and Z1 reports as build 377. Deck B reached its synced entry at output frame 96,000. Deck A's master stayed sample-identical to its control while Deck B loaded and recalled three different Hot Cues. A newer cue replaced a pending recall with all 127 standard command slots full. The cold stripe jump landed on bar 8 with continuous cue audio.
+
+After a six-second centre blend, the recorder saved all 477,568 frames with zero drops and listed both tracks. The AIFF matched the build 377 take byte for byte. The probe, recording and receipt are in `TestBuilds/r994-build-382-full-mix/`. The A10X frame pacing, visual Pause response and first Play delay still need physical checks. [Build 382 record](../testing/builds/382.json)
+
 ### Build 377 five-minute rehearsal
 
 The Mac Debug validator ran build 377 source with two streamed decks, six FX slots, full-source analysis and library search. It read 221.4 MiB through the 64 MiB stream cache. All 28,126 audio callbacks and 15,000 control batches met their deadlines. The longest callback took 1.48 ms, and the longest control completion took 0.53 ms.

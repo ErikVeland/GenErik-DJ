@@ -4,6 +4,12 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 16 December build 382 source benchmark
+
+Checkout `e9dd8838` matches the application inputs for signed build 382 source `cd303403`. All 37 frozen Mac tests and six review tests passed. All 12 archived reference probe groups completed. The full two-deck replay saved 477,568 audio frames without drops. Its AIFF matched the build 377 take byte for byte. [Build 382 replay](tdj1-performance-2.0.md#build-382-full-transition-replay)
+
+The current review records **16 matches, 7 differences and 17 unverified cases**. The matched cases account for 39.40 points. The upper bound remains 80.40% if every unverified case matches. The Z1 framing, outside-loop Hot Cue and saved-position relaunch differences repeat on the current Mac source against the retained TDJ1 evidence. The 5,996-entry NML imported and the ten sampled entries agreed. P05 still needs the original 5,999-entry reference. Keep the automated result, reviewed result and evidence hashes in `TestBuilds/r994-build-382-rubric/`. [Build 382 record](../testing/builds/382.json)
+
 ### Check the collection used for P05
 
 The GenErik DJ iPad inbox retained a real TDJ1 NML17 collection with 5,996 entries. Its SHA-256 starts with `c5fce062`. The build 375 production reader imported and reopened every entry from a disposable Mac workspace. An independent XML comparison found no differences in native identity, duration, tempo, keys, grid positions or raw entry fields. The archive kept the exact input bytes. This check covers the collection and its stored preparation. It does not verify matched audio.
