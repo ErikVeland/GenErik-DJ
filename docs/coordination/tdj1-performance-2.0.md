@@ -147,7 +147,7 @@ On 14 December the local executable matched the frozen SHA-256. Its ARM replay p
 
 The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. A generated 5,999-entry XML and gzip both passed on build 362 source. P05 needs the original file.
 
-The next physical check is the five-minute sustained mix with build 377, the real library and the original Z1. Use the recording and performance report to identify the first reproducible interruption, missed control or waveform problem. [A10X handover](completion-programme.md#remaining-device-coverage)
+The next physical check is the Music load handoff on build 378. Keep deck A playing while loading a prepared and an uncached track on deck B. Repeat the sustained mix and use the recording and performance report to locate interruptions, missed controls or waveform problems. [A10X handover](completion-programme.md#remaining-device-coverage)
 
 Spend up to 60 minutes on the first investigation of a difference. End it with a paired reproduction or the specific evidence gap. Extend only for a reproducible performance blocker with a named next test. Complete the mix and sustained pass before widening the rate and format matrix. For B04, match TDJ1 by retaining saved loop bounds and leaving the loop off after relaunch. This supersedes R579's active-loop restore requirement for default 2.0.
 
