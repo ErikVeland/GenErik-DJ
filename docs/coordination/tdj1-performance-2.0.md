@@ -8,7 +8,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | --- | --- | --- |
 | Complete two-deck Z1 mix | Erik reported a clean paired mix with build 377 and TDJ1 1.6.8.67 on the same A10X and original Z1. | Run the sustained mix. |
 | Performance gestures and waveform | The Inspector Norse Hot Cue freeze did not recur with a loop active on build 377. Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. | Check live touch response and waveform motion during the sustained mix. |
-| Sustained set | Build 377's A10X report showed clean audio counters. Erik reported slow track loads, waveform stutters and missed FX touches. | Check the loading handoff first, then repeat the same mix. |
+| Sustained set | The build 377 A10X report had clean audio counters. Erik signed off the FX drawers on build 379. The build 381 retest still slowed when both decks played. | Compare one and two scrolling decks on build 382. Repeat the sustained mix once frame pacing and visual Pause feedback pass. |
 | Frozen 40-case rubric | Build 375 source has 16 matches, 7 differences and 17 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 375 rubric](fidelity-1.5.1.md#14-december-build-375-source-benchmark)
@@ -90,7 +90,7 @@ The recorded frame pacing is poor. The trace does not establish the added cost o
 
 Reuse the waveform tile for the aligned section rail. Each frame moves the same rail with the waveform until the tile changes. The rail Canvas is two points high in the scrolling deck. The hint Canvas receives the cue data and draws prepared symbols at the current positions.
 
-The performance report now records display callback timing separately for one scrolling waveform and for multiple scrolling waveforms. It excludes callback intervals across those transitions from the separate counts. Compare both conditions on the same A10X with the same tracks and both FX drawers closed. Check that the bars, colours and markers stay aligned through Play, Pause and loop wraps.
+The build 382 report records display callback timing separately for one scrolling waveform and for multiple scrolling waveforms. It excludes callback intervals across those transitions from the separate counts. Compare both conditions on the same A10X with the same tracks and both FX drawers closed. Check that the bars, colours and markers stay aligned through Play, Pause and loop wraps. [Build 382 record](../testing/builds/382.json)
 
 ### Build 359 host mix
 

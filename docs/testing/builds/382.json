@@ -1,0 +1,28 @@
+{
+  "notes": "Reuse the scrolling section rails and cue symbols. Measure display timing for one and multiple scrolling waveforms.",
+  "sourceCommit": "cd30340308a2bab4644ed7831c191bd5239e8a61",
+  "sourceSHA256": "e9942b6a8c96382e4843dde23a54c3fc9ccc6d85d88a272fc5e916288a65e5bc",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 160.5,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-382.log",
+  "build": 382,
+  "requestIDs": [
+    "R1074"
+  ],
+  "verification": "All 17 focused Mac tests passed on the committed source. They cover separate display timing, tile changes, bar alignment, loop edges and waveform response to a live Hot Cue. The A10X frame pacing and visual Pause checks remain open.",
+  "acceptance": "With both FX drawers closed, play Deck A by itself for 30 seconds. Start Deck B and play both decks for 30 seconds. Pause Deck B and check that its waveform remains visible and stops promptly. Check section colours, bar alignment and markers through a loop wrap. Share the performance report from Settings, then About.",
+  "app": "TestBuilds/ipad/382/GenErikDJ.app",
+  "appSHA256": "a464ff6cbf3d3c97bf70861a399cad6413ee511bdc7e662c76dd8a35624d1faf",
+  "state": "ready",
+  "createdUTC": "2026-12-15T14:29:15.932587+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/382/GenErikDJ.app.dSYM",
+    "sha256": "7eceb5add5b81495fee727c34ffc3864b047495599e61807109358ec90b903f8",
+    "uuids": {
+      "arm64": "02E8A463-40D0-38E5-ABB8-98CE71858EF8"
+    }
+  }
+}
