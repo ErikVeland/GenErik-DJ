@@ -61,7 +61,9 @@ The iPad switches between a stationary waveform and a scrolling waveform at Play
 
 Erik verified that Deck B's waveform stays visible through Play and Pause while Deck A plays on the A10X. He reported continued stutter and a further drop in frame rate. On Pause, the audio stopped while the display lagged. The build has no measured frame rate or Pause timing. [Build 380 feedback](../testing/builds/380.json)
 
-The next candidate updates waveform setup only when the track, transport, loop or grid state changes. The display clock continues to advance the scrolling waveform. The wide-deck Loop button uses the loop state directly. The overview, scrolling overlay and time row share each deck's arrangement cue result until its inputs change. The time row reads the playhead once per update.
+Build 381 keeps waveform setup stable while the display clock advances the scrolling waveform. Changes to transport, loops and the grid still update waveform setup. The wide-deck Loop button uses the loop state directly. The overview, scrolling overlay and time row share each deck's arrangement cue result until its inputs change. The time row reads the playhead once per update. [Build 381 record](../testing/builds/381.json)
+
+All 11 selected Mac tests passed. A test advanced both decks through 119 playback updates with zero waveform setup invalidations. Pause invalidated the stopped deck's waveform setup while the other deck kept following playback. Measure the effect on frame pacing and visual Pause response on the A10X.
 
 ### Build 359 host mix
 

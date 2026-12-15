@@ -1,0 +1,31 @@
+{
+  "notes": "Reduce UI updates during playback so frame motion and Pause feedback can stay responsive.",
+  "sourceCommit": "b3db7a7559970a02ec626f21283b0868ae7d269d",
+  "sourceSHA256": "ba94e09bf7b39e499be255f234522adbd97d72f513ea6c2292f9c566bee6748a",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 156.58,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-381.log",
+  "build": 381,
+  "requestIDs": [
+    "R1074"
+  ],
+  "verification": "All 11 focused Mac tests passed. Over 119 playback updates, both deck positions advanced without invalidating the waveform setup. Pausing one deck invalidated its waveform setup while the other deck kept following playback. The A10X frame pacing and visual Pause checks remain open.",
+  "acceptance": "Play both decks with both FX drawers closed for at least 30 seconds. Keep Deck A playing and use Play and Pause on Deck B. Check for uneven motion, delayed visual feedback and any loss of waveform visibility. Share the performance report from Settings, then About.",
+  "app": "TestBuilds/ipad/381/GenErikDJ.app",
+  "appSHA256": "1b7bdbaba1f238ad656b7642b3c834005a20f1d7f736e0839149f8b8d22361d4",
+  "state": "testing",
+  "createdUTC": "2026-12-15T01:35:35.216506+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/381/GenErikDJ.app.dSYM",
+    "sha256": "0ebffd957180d7f99234171644c12192d603dffbf2b503b4df1a01ee60840448",
+    "uuids": {
+      "arm64": "020B9A69-C6AE-3131-A206-95464E876F0C"
+    }
+  },
+  "installedUTC": "2026-12-15T01:36:07.406114+00:00",
+  "launchedUTC": "2026-12-15T01:36:07.865764+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
