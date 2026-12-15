@@ -6,9 +6,9 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 
 | Workflow | Current evidence | Next check |
 | --- | --- | --- |
-| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. Build 377 source passed the combined Mac transition, Hot Cue, stripe jump and recording replay with original Z1 input reports. Build 377 is installed on the A10X. | Compare build 377 with TDJ1 1.6.8.67 on the same A10X and original Z1. Include a cold load with deck A playing. |
-| Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 368 source passed three distinct live pad recalls and replaced a pending cold recall during an active loop. | Retest the reported Hot Cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
-| Sustained set | Build 377 source passed two minutes of Mac playback beyond the stream cache with recording, six FX slots, full-source analysis and library search. Build 375 source passed the five-minute workload. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
+| Complete two-deck Z1 mix | Erik reported a clean paired mix with build 377 and TDJ1 1.6.8.67 on the same A10X and original Z1. | Run the sustained mix. |
+| Performance gestures and waveform | The Inspector Norse Hot Cue freeze did not recur with a loop active on build 377. Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. | Check live touch response and waveform motion during the sustained mix. |
+| Sustained set | Build 377 source passed two minutes of Mac playback beyond the stream cache with recording, six FX slots, full-source analysis and library search. Build 375 source passed the five-minute workload. | Run the first five-minute A10X mix and collect its recording and performance report. |
 | Frozen 40-case rubric | Build 375 source has 16 matches, 7 differences and 17 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 375 rubric](fidelity-1.5.1.md#14-december-build-375-source-benchmark)
@@ -19,13 +19,13 @@ The Mac replay used build 377 application source, the original Z1 report format 
 
 All three Hot Cues reached distinct positions. A newer cue replaced a pending recall with all 127 standard command slots full. The cold stripe jump landed on bar 8 with continuous cue audio. The recorder saved all 477,568 frames with zero drops. The AIFF matched the earlier build 373 replay byte for byte and both tracks appeared in the text and XML tracklists.
 
-The hash-verified TDJ1 1.6.8.67 reference completed 438 crossfader checks, 96 Z1 Cue sequences and 64 synced Play cases. These routines provide reference points for the mix. The paired A10X and original Z1 pass remains open. Use its first repeatable audio interruption, missed control or waveform problem to select the next fix. Logs are in `TestBuilds/r994-build-377-full-mix/`. [A10X mix](completion-programme.md#r994-two-deck-transition-against-tdj1)
+The hash-verified TDJ1 1.6.8.67 reference completed 438 crossfader checks, 96 Z1 Cue sequences and 64 synced Play cases. Logs are in `TestBuilds/r994-build-377-full-mix/`. Erik then reported a clean paired mix on the A10X and original Z1. [A10X mix](completion-programme.md#r994-two-deck-transition-against-tdj1)
 
 The two-minute Mac run read 89.5 MiB through a 64 MiB stream cache. It recorded all 5,760,000 frames without drops, missed source frames or audio and control deadline misses. The first one-minute run stayed within the cache and failed that coverage check. Audio and recording checks passed in both runs.
 
 ### Build 359 host mix
 
-The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce. The A10X paired run is the next check.
+The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.
 
 The scoped Mac replays also passed all seven cold-load and recording cases and 12 Z1 interruption cases. The recording check needed access to macOS Core Audio outside the sandbox. The package test command stopped during compilation after these replays passed. Retain both attempts in `TestBuilds/r994-build-359-performance/`.
 
@@ -41,7 +41,7 @@ W04 still needs the paired physical gesture check. W05 still needs measured fram
 
 The Mac replay used build 362 source, original Z1 reports and a 20-minute test track. After the cold load, headphone cue, synced entry and centre blend, it closed the fader to deck A and used the same pad press and release handlers as the on-screen buttons on deck B. B had an active loop before each press. All three pads produced distinct audio. The inside pad kept the loop. Both outside pads, including a cold cue 11 minutes into the file, exited the loop and reached their saved positions.
 
-The master matched the uninterrupted deck A control sample for sample through the pad recalls. In the test signal, the checked headphone callbacks had continuous output while B changed position or waited for the destination. A second press also replaced a pending cold recall. The following 12 callbacks stayed on the later cue's loop. The Mac handler returned within 0.30 ms in the three individual recalls. This measures the host model entry points. Physical event delivery, display and audio output still need the Inspector Norse retest on the A10X.
+The master matched the uninterrupted deck A control sample for sample through the pad recalls. In the test signal, the checked headphone callbacks had continuous output while B changed position or waited for the destination. A second press also replaced a pending cold recall. The following 12 callbacks stayed on the later cue's loop. The Mac handler returned within 0.30 ms in the three individual recalls. This measures the host model entry points. Erik's later build 377 retest did not reproduce the freeze on the A10X.
 
 All 48 live seek cases ran against the hash-verified original executable. With an active loop, TDJ1 starts a cue outside the bounds at Loop In. GenErik uses the saved position and leaves the old loop under R1048. Keep this difference open under T05. The original source behaviour explains the repeated Loop In destination. The cause of the reported freeze remains unconfirmed. The replay and its output are in `TestBuilds/r994-live-hotcue-mix/`. [Archive behaviour](fidelity-1.5.1.md#playing-hotcue-inside-an-active-loop) · [Build 355 report](../testing/builds/355.json) · [Build 362](../testing/builds/362.json)
 
@@ -55,7 +55,7 @@ The second pad reached its saved position and kept the loop. The following 12 ca
 
 The build 368 Mac replay completed the two-deck transition with a 20-minute cold track. All three live pads reached their saved positions. With an active loop and all 127 standard renderer slots full, the second pad took over from a pending cold recall. Deck A's master stayed sample-identical to its control. Deck B stayed audible in the headphones and stayed on the latest pad through the following 12 callbacks.
 
-The paired input test sent the same 28 reports in serial and as one read in both Z1 framings. TDJ1 retained all 28 fader positions and six button edges in the legacy read. In the length-prefixed read it retained one fader position and zero edges. GenErik preserved the report sequence in both framings, published once for the whole read and matched its serial master and headphone PCM. Three focused Swift tests passed across seven cases, including the surviving EQ finger with the queue full. A03 records the confirmed input difference. Verify actual Z1 delivery, touch timing and the Inspector Norse retest on the A10X. [Archived reader](../../tools/fidelity/arm_z1_input_batch.py) · [Build 368](../testing/builds/368.json)
+The paired input test sent the same 28 reports in serial and as one read in both Z1 framings. TDJ1 retained all 28 fader positions and six button edges in the legacy read. In the length-prefixed read it retained one fader position and zero edges. GenErik preserved the report sequence in both framings, published once for the whole read and matched its serial master and headphone PCM. Three focused Swift tests passed across seven cases, including the surviving EQ finger with the queue full. A03 records the confirmed input difference. Physical Z1 delivery and touch timing under this load remain open. [Archived reader](../../tools/fidelity/arm_z1_input_batch.py) · [Build 368](../testing/builds/368.json)
 
 ### Build 370 overlapping releases
 
@@ -77,7 +77,7 @@ The Mac clock replay fed two playing decks at 48 kHz through 256- and 512-frame 
 
 The transport now reports when a live pad commits a jump. On the next display tick, that deck uses the new source position directly. All 16 nearby cues matched the reported position on their first displayed tick and had no additional lag after one second. The other deck scrolled without a hold in all 16 far-cue controls. The complete Z1 transition saved all 477,568 audio frames with zero drops. Its AIFF was byte-for-byte identical to the build 373 replay.
 
-All 16 focused tests passed on the Mac after a branch switch interrupted the first compile. The replay tests the clock input to the waveform. Actual frame presentation and the Inspector Norse freeze still need the paired A10X check. Evidence is in `TestBuilds/r994-waveform-cadence-374/`. [Signed build](../testing/builds/375.json)
+All 16 focused tests passed on the Mac after a branch switch interrupted the first compile. The replay tests the clock input to the waveform. Measured frame presentation on the A10X remains open. Evidence is in `TestBuilds/r994-waveform-cadence-374/`. [Signed build](../testing/builds/375.json)
 
 ### Recording field and scrolling loop from the build 368 mix
 
@@ -131,7 +131,7 @@ On 14 December the local executable matched the frozen SHA-256. Its ARM replay p
 
 The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. A generated 5,999-entry XML and gzip both passed on build 362 source. P05 needs the original file.
 
-The next physical check is the complete Z1 transition. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on build 377. [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
+The next physical check is the five-minute sustained mix with build 377, the real library and the original Z1. Use the recording and performance report to identify the first reproducible interruption, missed control or waveform problem. [A10X handover](completion-programme.md#remaining-device-coverage)
 
 Spend up to 60 minutes on the first investigation of a difference. End it with a paired reproduction or the specific evidence gap. Extend only for a reproducible performance blocker with a named next test. Complete the mix and sustained pass before widening the rate and format matrix. For B04, match TDJ1 by retaining saved loop bounds and leaving the loop off after relaunch. This supersedes R579's active-loop restore requirement for default 2.0.
 

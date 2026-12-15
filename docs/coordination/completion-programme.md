@@ -35,11 +35,11 @@ All seven focused cold-load variants and the Z1 channel-label check passed. The 
 
 ### R994 two-deck transition against TDJ1
 
-On 14 December, CoreDevice confirmed TDJ1 `1.6.8.67` on the A10X iPad Pro with iPadOS `17.7.11`. GenErik DJ build 368 replaced build 359 and iPadOS accepted the launch. On 15 December, Erik recorded a test mix with loops and Hot Cues. He reported poor contrast in the recording location field and changing edges on the green loop box. The paired TDJ1 comparison and specific Inspector Norse Hot Cue retest remain open. [Build 368 installation and feedback](../testing/builds/368.json)
+On 15 December, Erik reported a clean paired mix on the A10X with the original Z1. He ran the same two-deck mix with build 377 and TDJ1 1.6.8.67. Inspector Norse stayed responsive on build 377 when Erik pressed a Hot Cue during playback with a loop active. [Build 377 feedback](../testing/builds/377.json)
 
-Build 376 replaced build 368 on 15 December and iPadOS accepted its launch. It includes the nearby Hot Cue waveform fix from build 375 and addresses the two visual issues from the recorded mix. [Build 376 handover](../testing/builds/376.json)
+CoreDevice confirmed TDJ1 1.6.8.67 on the A10X with iPadOS 17.7.11 on 14 December. The earlier build 368 mix flagged recording field contrast and changing loop edges. Erik verified both visual fixes on build 376. [Build 368 feedback](../testing/builds/368.json) · [Build 376 result](../testing/builds/376.json)
 
-Use build 377 for the current paired run. Erik verified silent recording discard and the brighter loop boundaries on this build. The complete Mac transition replay passed. [Build record](../testing/builds/377.json) · [Mac replay](tdj1-performance-2.0.md#build-377-full-transition-replay)
+Use the paired transition below to retest a fix that affects live mixing. [Build 377 Mac replay](tdj1-performance-2.0.md#build-377-full-transition-replay)
 
 Use the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo.
 
@@ -55,14 +55,20 @@ If a fault repeats, record the app, build, track, bar and action. Fix the first 
 
 Use the result of the ordinary mix before attaching Instruments. If Inspector Norse freezes, note the cue number, loop state and whether the master and headphones keep playing. Leave the app open for capture. During a separate repeat, start Instruments Time Profiler before pressing the recorded cue. Use the app's process and keep the original trace. If capture or export fails, keep the failure output with the build and the observed audio state.
 
-The device crash list had no GenErik DJ report dated after 5 December. It contains no stack for the reported Inspector Norse freeze. The Mac check matched build 371's signed binary and debug symbols and mapped both Hot Cue handlers to Swift source lines. Build 368's app binary resolves the pad handler. Build 375's signed archive also contains matching debug symbols. A device trace is still needed to locate a recurring freeze. [Build 371 symbols](../testing/builds/371.json) · [Build 375 symbols](../testing/builds/375.json)
+The device crash list contained no stack for the original freeze. The Mac check mapped both Hot Cue handlers to source lines using build 371's matching debug symbols. Build 377 has matching symbols for a trace if the freeze returns. [Build 371 symbols](../testing/builds/371.json) · [Build 377 symbols](../testing/builds/377.json)
 
 ### Remaining device coverage
 
-- Resume R50 on the current signed source. Use the original Z1 and real library for a sustained two-deck rehearsal. Include FX, recording, browsing, repeated loads and output recovery.
-- Record listening, touch, frame motion and thermal results against that build. Apply the [existing acceptance gates](release-gates.md). The two-deck baseline holds when Erik confirms clean audio and responsive touch through the combined workload.
-- After the set, save the report from **Settings → About → Share performance report**. Keep the recording and tracklist with it. The report records audio deadlines, stream continuity, recording drops, memory and thermal state. Use the physical comparison for displayed frames and touch response.
-- Compare beat jumps, pane resizing, simultaneous controls and the load swipe in two-deck mode. Use the [TDJ1 fidelity checks](fidelity-1.5.1.md) for wider gesture coverage.
+Resume R50 and A04 with a five-minute first pass on build 377. Use the real library, original Z1 and headphones. [A10X acceptance gates](release-gates.md)
+
+1. Start recording a two-deck mix.
+2. Browse and load several tracks while the other deck plays.
+3. Use Sync, FX, loops and Hot Cues through several transitions.
+4. Check the master and headphone cue for dropouts, and watch for stalled waveforms or missed touches.
+5. Stop recording and keep the take and tracklist.
+6. Share **Settings → About → Share performance report** with the result.
+
+If a problem occurs, note the track, action and elapsed time. Use the report to check audio deadlines, stream continuity, recording drops, memory and thermal state. Compare an observed difference with the same action in TDJ1. Test the controlled Z1 reconnect separately after the uninterrupted run. [Recovery checks](tdj1-performance-2.0.md#two-deck-recovery-with-a-buffered-delay-tail)
 
 ## Deferred work
 

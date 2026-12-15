@@ -16,6 +16,16 @@
       "date": "2026-12-15",
       "request": "R1071",
       "report": "Erik verified on the A10X that the brighter loop boundaries on the scrolling waveform were much easier to see."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R994",
+      "report": "Erik ran the same two-deck mix in build 377 and TDJ1 on the A10X with the original Z1. Both mixes ran cleanly."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1046",
+      "report": "The Inspector Norse freeze did not recur on build 377 when Erik pressed a Hot Cue during playback with a loop active."
     }
   ],
   "log": "TestBuilds/ipad/build-377.log",
