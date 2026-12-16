@@ -444,6 +444,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 try await submitLoad(
                     asset: asset, track: track, deck: deck, synced: synced, sourceFrame: sourceFrame,
                     loop: loop, armLoop: armLoop, recalledKeylock: recalledKeylock, fluxEnabled: fluxEnabled,
+                    openingFrames: opening?.analysis.waveformDecodedFrames,
                     committed: committed)
                 return
             } catch TransportError.sourceCold where attempt < 2 { try Task.checkCancellation() }
@@ -452,9 +453,11 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private func submitLoad(
         asset: PCMAsset, track: Track, deck: DeckID, synced: Bool, sourceFrame: Double,
         loop: Range<Double>?, armLoop: Bool, recalledKeylock: Bool?, fluxEnabled: Bool,
+        openingFrames: Int64?,
         committed: @escaping (UInt64) -> Void
     ) async throws {
-        guard core.snapshot()?[deck].phase.active != true else { throw TransportError.protectedDeck }
+        let snapshot = core.snapshot()
+        guard snapshot?[deck].phase.active != true else { throw TransportError.protectedDeck }
         let keylock = recalledKeylock ?? requestedKeylock(deck)
         let sourceFrame = recalledKeylock == nil ? sourceFrame : min(sourceFrame, Double(asset.frames).nextDown)
         let loop = loop.flatMap { $0.upperBound <= Double(asset.frames) ? $0 : nil }
@@ -472,7 +475,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         var preloadSpeed = 1.0
         if synced, let grid {
-            let master = max(core.snapshot()?.masterBPM ?? grid.bpm, grid.bpm)
+            let master = max(snapshot?.masterBPM ?? grid.bpm, grid.bpm)
             preloadSpeed = master / grid.bpm
             if let map {
                 for (start, end) in zip(map.anchors, map.anchors.dropFirst()) {
@@ -482,11 +485,14 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             }
             if keylock { preloadSpeed = min(8, preloadSpeed) }
         }
-        ownedTicket = try await asset.prepareSource(
-            .init(
-                position: sourceFrame, speed: preloadSpeed, loopStart: activeLoop?.lowerBound ?? 0,
-                loopEnd: activeLoop?.upperBound ?? 0, keylock: keylock, reserveContinuing: fluxEnabled && activeLoop != nil),
-            generation: generation)
+        let target = PCMSourceTarget(
+            position: sourceFrame, speed: preloadSpeed, loopStart: activeLoop?.lowerBound ?? 0,
+            loopEnd: activeLoop?.upperBound ?? 0, keylock: keylock, reserveContinuing: fluxEnabled && activeLoop != nil)
+        if let openingFrames, sourceFrame == 0, activeLoop == nil, snapshot?[deck.opposite].phase == .playing {
+            ownedTicket = try await asset.prepareOpeningSource(target, generation: generation, decodedFrames: openingFrames)
+        } else {
+            ownedTicket = try await asset.prepareSource(target, generation: generation)
+        }
         let deadline = ContinuousClock.now + .seconds(2)
         while true {
             try Task.checkCancellation()

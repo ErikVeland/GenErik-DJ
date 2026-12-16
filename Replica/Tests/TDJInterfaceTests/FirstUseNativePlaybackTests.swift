@@ -1,4 +1,5 @@
 import AVFoundation
+import CTDJTransport
 import Foundation
 @testable import TDJCore
 import Testing
@@ -242,7 +243,8 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test @MainActor func secondDeckSelectionKeepsPlayingDeckAudioUnchanged() async throws {
+@Test(arguments: [true, false]) @MainActor
+func secondDeckSelectionKeepsPlayingDeckAudioUnchanged(prepared: Bool) async throws {
     let (model, provider, root) = try await directNativeModel()
     let (control, controlProvider, controlRoot) = try await directNativeModel()
     defer {
@@ -255,15 +257,34 @@ import Testing
     await control.flushWrites()
     _ = try #require(model.track(.a), "Before B: \(model.status); failures: \(model.musicLibraryFailures)")
     _ = try #require(control.track(.a), "Control: \(control.status); failures: \(control.musicLibraryFailures)")
+    model.playback.updateOutputDevice([AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1")])
+    for core in [model.playback.core, control.playback.core] {
+        try core.setMixer(.crossfader, value: 0)
+        try core.setMixer(.monitor, value: 1)
+        try core.setMixer(.cueBlend, value: 0)
+    }
     model.pressPlay(deck: .a)
     control.pressPlay(deck: .a)
     await model.flushTransportRequests()
     await control.flushTransportRequests()
     let generation = model.playback.generations[.a]
+    let exportsBeforeIncomingLoad = provider.exports
     let gate = AsyncStream<Void>.makeStream()
     provider.openingGate = gate.stream
     defer { gate.continuation.finish() }
-    model.loadNativeMusic(provider.item, deck: .b)
+    let item = prepared ? provider.item : MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "incoming"), title: provider.item.title,
+        artist: provider.item.artist, assetURL: provider.item.assetURL, availability: .available)
+    var submittedBytes: UInt64?
+    model.playback.loadCheckpoint = { checkpoint in
+        guard case .submitted(let generation) = checkpoint else { return }
+        let asset = try #require(model.playback.core.asset(generation: generation))
+        var telemetry = tdj_stream_telemetry()
+        tdj_asset_stream_telemetry(asset.pointer, &telemetry)
+        submittedBytes = telemetry.bytes_read
+    }
+    model.loadNativeMusic(item, deck: .b)
+    model.toggleHeadphoneCue(deck: .b)
     #expect(model.pendingNativeSelection[.b]?.title == "Direct first use")
     #expect(model.playback.core.snapshot()?.a.phase == .playing, "Status: \(model.status)")
     #expect(model.playback.generations[.a] == generation)
@@ -273,8 +294,29 @@ import Testing
     #expect(actual.right == expected.right)
     #expect(actual.left.contains { $0 != 0 })
     gate.continuation.finish()
-    await model.flushWrites()
+    await model.flushNativeMusicLoads()
+    model.playback.loadCheckpoint = nil
+    let bytes = try #require(submittedBytes)
+    let openingBytes = 2 * UInt64(TDJ_STREAM_BLOCK_FRAMES) * 8
+    #expect(bytes == openingBytes, "Music load submitted after \(bytes) PCM bytes")
     #expect(model.pendingNativeSelection.isEmpty)
+    #expect(model.playback.core.snapshot()?.b.phase == .ready)
+    #expect(model.playback.core.snapshot()?.b.mixer.cue == true)
+    #expect(provider.exports == exportsBeforeIncomingLoad)
+
+    model.pressPlay(deck: .b)
+    await model.flushTransportRequests()
+    #expect(model.playback.core.snapshot()?.b.phase == .playing)
+    let incoming = model.playback.core.renderBusesOffline(frames: 4096)
+    let master = control.playback.core.renderBusesOffline(frames: 4096)
+    #expect(incoming.left == master.left)
+    #expect(incoming.right == master.right)
+    #expect(incoming.cueLeft.contains { $0 != 0 } || incoming.cueRight.contains { $0 != 0 })
+    let incomingGeneration = try #require(model.playback.generations[.b])
+    let asset = try #require(model.playback.core.asset(generation: incomingGeneration))
+    var telemetry = tdj_stream_telemetry()
+    tdj_asset_stream_telemetry(asset.pointer, &telemetry)
+    #expect(telemetry.source_read_misses == 0 && telemetry.missing_output_frames == 0)
     await model.finishForShutdown()
     await control.finishForShutdown()
 }

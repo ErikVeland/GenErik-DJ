@@ -226,6 +226,14 @@ The app now returns to the deck when it retrieves a complete saved waveform for 
 
 The host check held the audio source until the preview appeared. It passed for completed and cancelled loads. Separate checks passed for first-use Play and sample-identical output from Deck A during a Deck B selection. Logs are in `TestBuilds/r1087-music-waveform-preview/`.
 
+#### Get the incoming Music deck ready for Cue and Play
+
+Build 392 waited for the two-second PCM reserve before it sent a Music load to the renderer. This wait occurred after the decoder had already provided audio for the opening waveform and fingerprint. The host replay counted 11 blocks before submission for a first-time and a repeat load while Deck A played.
+
+When the other deck plays, a local Music load at the start of the file can now use the whole PCM blocks already decoded for the opening. The renderer still checks coverage for the current rate and callback size. The read-ahead worker fills the longer reserve after admission. A10X timing remains open.
+
+Both 44.1 kHz host cases submitted after two blocks, down from 11. Deck B played in the headphones with the crossfader closed. Deck A's master matched the uninterrupted control sample for sample, and Deck B reported zero missing output frames in the checked audio. Seven focused cases passed. Logs are in `TestBuilds/r1088-music-cue-ready/`.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

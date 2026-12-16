@@ -132,6 +132,10 @@ public struct PCMSourceTarget: Equatable, Sendable {
 }
 
 extension PCMAsset {
+    private enum Reserve {
+        case full, optional, opening(UInt64), warming
+    }
+
     public var isStreamed: Bool { streamingWorker != nil }
 
     @MainActor public func prepareSource(_ target: PCMSourceTarget, generation: UInt64) async throws -> UInt64 {
@@ -141,10 +145,28 @@ extension PCMAsset {
         _ targets: [PCMSourceTarget], generation: UInt64, requireReserve: Bool = true,
         whileWaiting: @MainActor () throws -> Void = {}
     ) async throws -> UInt64 {
+        try await prepareSources(
+            targets, generation: generation, reserve: requireReserve ? .full : .optional, whileWaiting: whileWaiting)
+    }
+
+    /**
+     * Uses whole blocks from the decoded opening as the initial read-ahead.
+     */
+    @MainActor package func prepareOpeningSource(
+        _ target: PCMSourceTarget, generation: UInt64, decodedFrames: Int64
+    ) async throws -> UInt64 {
+        let blockFrames = UInt64(TDJ_STREAM_BLOCK_FRAMES)
+        let openingFrames = min(frames, UInt64(max(0, decodedFrames))) / blockFrames * blockFrames
+        return try await prepareSources([target], generation: generation, reserve: .opening(openingFrames))
+    }
+
+    @MainActor private func prepareSources(
+        _ targets: [PCMSourceTarget], generation: UInt64, reserve: Reserve,
+        whileWaiting: @MainActor () throws -> Void = {}
+    ) async throws -> UInt64 {
         guard let worker = streamingWorker else { return 0 }
         try Task.checkCancellation()
-        let ticket = try sourceRequest(
-            targets, generation: generation, requireReserve: requireReserve, optionalOnly: false)
+        let ticket = try sourceRequest(targets, generation: generation, reserve: reserve)
         var delivered = false
         defer { if !delivered { tdj_asset_release_preparation(pointer, ticket) } }
         worker.wake()
@@ -162,18 +184,18 @@ extension PCMAsset {
     }
     @MainActor public func requestOptionalWarming(_ targets: [PCMSourceTarget], generation: UInt64) throws -> UInt64 {
         guard let worker = streamingWorker, !targets.isEmpty else { return 0 }
-        let ticket = try sourceRequest(targets, generation: generation, requireReserve: false, optionalOnly: true)
+        let ticket = try sourceRequest(targets, generation: generation, reserve: .warming)
         worker.wake()
         return ticket
     }
     @MainActor private func sourceRequest(
-        _ targets: [PCMSourceTarget], generation: UInt64, requireReserve: Bool, optionalOnly: Bool
+        _ targets: [PCMSourceTarget], generation: UInt64, reserve: Reserve
     ) throws -> UInt64 {
         nextSourceRequest &+= 1
         var request = tdj_stream_request()
         request.request_id = nextSourceRequest
         request.deck_generation = generation
-        func append(_ target: PCMSourceTarget, reserve: Bool, optional: Bool) throws {
+        func append(_ target: PCMSourceTarget, reserve: Bool, optional: Bool, openingFrames: UInt64 = 0) throws {
             var native = target.native
             var part = tdj_stream_request()
             let status =
@@ -182,6 +204,9 @@ extension PCMAsset {
                 : tdj_asset_plan_minimum(pointer, &native, nextSourceRequest, generation, &part)
             if status < 0, optional { return }
             try PCMStreamingError.check(status)
+            if openingFrames > 0 {
+                part.ranges.0.end = max(part.ranges.0.end, openingFrames)
+            }
             let offset = Int(request.count)
             let count = Int(part.count)
             if offset + count > Int(TDJ_STREAM_MAX_RANGES) {
@@ -203,13 +228,16 @@ extension PCMAsset {
             request.count += part.count
         }
         for target in targets {
-            if optionalOnly {
-                try append(target, reserve: false, optional: true)
-            } else if requireReserve {
+            switch reserve {
+            case .full:
                 try append(target, reserve: true, optional: false)
-            } else {
+            case .optional:
                 try append(target, reserve: false, optional: false)
                 try append(target, reserve: true, optional: true)
+            case .opening(let frames):
+                try append(target, reserve: false, optional: false, openingFrames: frames)
+            case .warming:
+                try append(target, reserve: false, optional: true)
             }
         }
         guard request.count > 0 else { throw PCMStreamingError.invalid }
