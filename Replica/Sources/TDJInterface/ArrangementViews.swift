@@ -3,10 +3,8 @@ import TDJCore
 
 extension Color {
     init(arrangementHex: UInt32) {
-        let hex = ArrangementSection.displayColour(for: arrangementHex)
-        self.init(
-            red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255,
-            blue: Double(hex & 255) / 255)
+        let value = WaveformLayerColour(sectionHex: arrangementHex)
+        self.init(red: value.red, green: value.green, blue: value.blue)
     }
 }
 

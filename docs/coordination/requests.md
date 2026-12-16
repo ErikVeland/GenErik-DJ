@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1081 | A10X single-deck pacing. | Remove the shorter repeating stutter on build 386. | Erik reported a shorter stall every bar. The device report recorded 35 gaps of at least 50 ms in 7.66 seconds with A alone. Prepare the waveform raster ahead of the playhead, then retest the same track and zoom. |
 | R1080 | Build 386 installed on the A10X. | Remove the regular single-deck freeze reported on build 385. | Build 386 restores the earlier SwiftUI drawing path. Host timing, Pause/resume and Hot Cue checks passed. Verify the same track and zoom on the A10X. [Build record](../testing/builds/386.json) |
 | R1079 | A10X performance candidate. | Reduce the work each playing deck gives the UI during a full mix. | Build 385 exposed a periodic freeze with the retained waveform tile. Build 386 restores the earlier tile drawing path and includes the stable arrangement values and batched viewport publication. [Device evidence](tdj1-performance-2.0.md#build-385-single-deck-stall) |
 | R1078 | A10X playback pacing. | Update the time readout and deck controls when their displayed values change. | Build 384 uses stable values for elapsed time, remaining time, tempo, the arrangement ending cue and the dock Loop button. Compare early Deck A, late Deck A and both decks on the A10X. [Build record](../testing/builds/384.json) |

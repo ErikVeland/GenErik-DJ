@@ -16,10 +16,14 @@ enum PerformancePalette {
     static let text = Color(white: 0.9)
     static let secondaryText = Color(white: 0.6)
     /// Waveform layers, outermost first: low body, mid band, high core.
-    static let waveLow = Color(red: 0.2, green: 0.36, blue: 0.62)
-    static let waveMid = Color(red: 0.55, green: 0.89, blue: 0.91)
-    static let waveHigh = Color(red: 0.9, green: 0.98, blue: 1)
+    static let waveLow = waveformColour(.low)
+    static let waveMid = waveformColour(.mid)
+    static let waveHigh = waveformColour(.high)
     static let beatLine = Color(white: 0.42)
+
+    private static func waveformColour(_ value: WaveformLayerColour) -> Color {
+        Color(red: value.red, green: value.green, blue: value.blue)
+    }
 }
 
 /// A raised graphite panel with a soft top highlight and dark lower edge.

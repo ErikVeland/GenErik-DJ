@@ -1068,19 +1068,7 @@ struct WaveformView: View, Equatable {
     }
     /// A filled shape mirrored about the centre line, one vertex per device pixel, anti-aliased.
     static func mirrored(_ heights: [Double], scale: Double, middle: Double) -> Path {
-        var path = Path()
-        guard !heights.isEmpty else { return path }
-        var points: [CGPoint] = []
-        points.reserveCapacity(2 * heights.count)
-        for x in heights.indices {
-            points.append(CGPoint(x: Double(x) / scale, y: middle - heights[x]))
-        }
-        for x in heights.indices.reversed() {
-            points.append(CGPoint(x: Double(x) / scale, y: middle + heights[x]))
-        }
-        path.addLines(points)
-        path.closeSubpath()
-        return path
+        Path(WaveformSilhouette.path(heights, scale: scale, middle: middle))
     }
     /// Keep the three audio layers distinct within each section colour.
     static func draw(
@@ -1095,7 +1083,7 @@ struct WaveformView: View, Equatable {
         for region in regions {
             var coloured = context
             coloured.clip(to: Path(region.rect))
-            for (path, opacity) in zip(paths, [0.62, 0.83, 1.0]) {
+            for (path, opacity) in zip(paths, WaveformLayerColour.sectionOpacity) {
                 coloured.fill(path, with: .color(region.colour.opacity(opacity)))
             }
         }
@@ -1107,10 +1095,9 @@ struct WaveformView: View, Equatable {
         let paths = [bands.low, bands.mid, bands.high].map { mirrored($0, scale: scale, middle: size.height / 2) }
         draw(
             paths,
-            fallback: [
-                PerformancePalette.waveLow.opacity(0.92), PerformancePalette.waveMid.opacity(0.95),
-                PerformancePalette.waveHigh.opacity(0.9),
-            ], regions: regions, in: &context, size: size)
+            fallback: zip([PerformancePalette.waveLow, PerformancePalette.waveMid, PerformancePalette.waveHigh],
+                          WaveformLayerColour.bandOpacity).map { colour, opacity in colour.opacity(opacity) },
+            regions: regions, in: &context, size: size)
     }
     /// Use the same section colours while the detailed band waveform prepares.
     static func draw(
@@ -1118,11 +1105,8 @@ struct WaveformView: View, Equatable {
         regions: [ArrangementColourRegion]
     ) {
         let count = max(0, Int(size.width * scale))
-        let paths = [\WaveformLayers.Column.peak, \WaveformLayers.Column.body, \WaveformLayers.Column.core].map {
-            keyPath in
-            var heights = [Double](repeating: 0, count: count)
-            for column in layers.columns where column.x < count { heights[column.x] = column[keyPath: keyPath] }
-            return mirrored(heights, scale: scale, middle: size.height / 2)
+        let paths = WaveformSilhouette.heights(layers, count: count).map {
+            mirrored($0, scale: scale, middle: size.height / 2)
         }
         draw(
             paths, fallback: [PerformancePalette.waveLow, PerformancePalette.waveMid, PerformancePalette.waveHigh],

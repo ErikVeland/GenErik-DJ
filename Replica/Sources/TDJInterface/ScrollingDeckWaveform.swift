@@ -2,15 +2,25 @@ import TDJCore
 
 struct ScrollingWaveformTile {
     static let widthMultiplier = 1.5
+    let index: Double
     let anchor: Double
     let span: Double
     private let viewportSpan: Double
 
     init(playhead: Double, viewportSpan: Double) {
-        self.viewportSpan = max(1, viewportSpan)
-        let step = self.viewportSpan / 2
-        anchor = (playhead / step).rounded() * step
-        span = self.viewportSpan * Self.widthMultiplier
+        let viewportSpan = max(1, viewportSpan)
+        self.init(index: (playhead / (viewportSpan / 2)).rounded(), viewportSpan: viewportSpan)
+    }
+
+    private init(index: Double, viewportSpan: Double) {
+        self.index = index
+        self.viewportSpan = viewportSpan
+        anchor = index * (viewportSpan / 2)
+        span = viewportSpan * Self.widthMultiplier
+    }
+
+    var preparationWindow: [Self] {
+        [self, .init(index: index + 1, viewportSpan: viewportSpan), .init(index: index - 1, viewportSpan: viewportSpan)]
     }
 
     func offset(at playhead: Double, width: Double) -> Double {
@@ -67,11 +77,10 @@ import SwiftUI
             WaveformLayers.beatLinesFitTile(grid: grid, adaptiveMap: map, span: tile.span) ? grid : nil
         }
         ZStack {
-            WaveformView(track: track, grid: tileGrid, centerFrame: tile.anchor,
-                         visibleSeconds: tile.span / track.analysis.sampleRate,
-                         adaptiveMap: tileGrid == nil ? nil : map, band: band,
-                         sections: showsSectionColours ? sections : [])
-                .equatable().frame(width: tileWidth, height: size.height)
+            ScrollingWaveformArtwork(track: track, grid: tileGrid, map: tileGrid == nil ? nil : map,
+                                     band: band, sections: showsSectionColours ? sections : [], tile: tile,
+                                     size: CGSize(width: tileWidth, height: size.height))
+                .frame(width: tileWidth, height: size.height)
                 .overlay { WaveformLoopOverlay(loop: loop, span: tile.span, center: tile.anchor) }
                 .offset(x: tileOffset)
             if tileGrid == nil, let grid {
@@ -110,6 +119,64 @@ import SwiftUI
                 }
             }
             .onDisappear { clock.stop() }
+    }
+}
+
+@MainActor private struct ScrollingWaveformArtwork: View {
+    let track: Track
+    let grid: BeatGrid?
+    let map: BeatGridMap?
+    let band: BandWaveform?
+    let sections: [ArrangementSection]
+    let tile: ScrollingWaveformTile
+    let size: CGSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
+    @State private var cache = WaveformRasterWindow()
+
+    var body: some View {
+        let analysis = track.analysis
+        let usableBand = band.flatMap { $0.frameCount == analysis.frameCount ? $0 : nil }
+        let configuration = WaveformRasterWindow.Configuration(
+            analysis: WaveformIndexKey(analysis), decodedFrames: analysis.waveformDecodedFrames,
+            bandMaximum: usableBand?.maximum, sections: sections, size: size, scale: max(1, displayScale), span: tile.span)
+        let request = WaveformRasterWindow.Request(configuration: configuration, index: tile.index)
+        ZStack {
+            if let image = cache.image(for: tile, configuration: configuration), snapshotIndexes.isEmpty {
+                ZStack {
+                    Image(decorative: image, scale: configuration.scale, orientation: .up).resizable()
+                    if let grid {
+                        Canvas { context, bounds in
+                            WaveformView.drawBeats(WaveformLayers.beatLines(
+                                grid: grid, adaptiveMap: map, left: tile.anchor - tile.span / 2, span: tile.span,
+                                width: 1), in: &context, size: bounds)
+                        }
+                    }
+                }
+            } else {
+                WaveformView(track: track, grid: grid, centerFrame: tile.anchor,
+                             visibleSeconds: tile.span / analysis.sampleRate, adaptiveMap: map,
+                             band: band, sections: sections).equatable()
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+            .task(id: request, priority: .utility) {
+                guard snapshotIndexes.isEmpty else { return }
+                let window = tile.preparationWindow
+                cache.retain(window, configuration: configuration)
+                let index = await WaveformIndexes.shared.load(analysis)
+                let source = WaveformRasterSource(index: index, framesPerBin: analysis.waveformFramesPerBin,
+                                                  band: usableBand, decodedFrames: analysis.waveformDecodedFrames,
+                                                  sections: sections)
+                for candidate in window {
+                    guard !Task.isCancelled else { return }
+                    if cache.image(for: candidate, configuration: configuration) != nil { continue }
+                    let bitmap = await WaveformRasterWorker.shared.render(
+                        source, left: candidate.anchor - candidate.span / 2,
+                        span: candidate.span, size: size, scale: configuration.scale)
+                    guard !Task.isCancelled else { return }
+                    if let bitmap { cache.store(bitmap, for: candidate, configuration: configuration) }
+                }
+            }
     }
 }
 #endif

@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 @testable import TDJCore
 import Testing
 
@@ -10,6 +11,53 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
         frameCount: 48000 * 1200, channelCount: 2, waveformFramesPerBin: 480,
         waveform: Array(repeating: WaveformBin(minimum: -level, maximum: level, rms: level / 2), count: count),
         bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+}
+
+@Test func waveformRasterKeepsPreparedNeighboursAcrossATileChange() throws {
+    let analysis = displayAnalysis(count: 240)
+    let size = CGSize(width: 128, height: 80)
+    let tile = ScrollingWaveformTile(playhead: 48_000, viewportSpan: 96_000)
+    let configuration = WaveformRasterWindow.Configuration(
+        analysis: WaveformIndexKey(analysis), decodedFrames: nil, bandMaximum: nil,
+        sections: [], size: size, scale: 2, span: tile.span)
+    let source = WaveformRasterSource(index: WaveformRangeIndex(analysis.waveform), framesPerBin: 480,
+                                     band: nil, decodedFrames: nil, sections: [])
+    var cache = WaveformRasterWindow()
+    let window = tile.preparationWindow
+    cache.retain(window, configuration: configuration)
+    for frame in window {
+        let bitmap = try #require(source.rasterise(left: frame.anchor - frame.span / 2,
+                                                   span: frame.span, size: size, scale: 2))
+        cache.store(bitmap, for: frame, configuration: configuration)
+    }
+    let forward = ScrollingWaveformTile(playhead: 72_001, viewportSpan: 96_000)
+    let backward = ScrollingWaveformTile(playhead: 23_999, viewportSpan: 96_000)
+    #expect(cache.image(for: forward, configuration: configuration) != nil)
+    let stale = try #require(cache.image(for: backward, configuration: configuration))
+    cache.retain(forward.preparationWindow, configuration: configuration)
+    cache.store(stale, for: backward, configuration: configuration)
+    #expect(cache.image(for: forward, configuration: configuration) != nil)
+    #expect(cache.image(for: tile, configuration: configuration) != nil)
+    #expect(cache.image(for: backward, configuration: configuration) == nil)
+}
+
+@Test func waveformRasterKeepsSectionBoundaryAndHeadroom() throws {
+    let analysis = displayAnalysis(count: 240)
+    let source = WaveformRasterSource(
+        index: WaveformRangeIndex(analysis.waveform), framesPerBin: 480, band: nil, decodedFrames: nil,
+        sections: [.init(start: 0, end: 48_000, behaviour: .dropping)])
+    let image = try #require(source.rasterise(left: 0, span: 96_000, size: CGSize(width: 128, height: 80), scale: 2))
+    let data = try #require(image.dataProvider?.data)
+    let bytes = try #require(CFDataGetBytePtr(data))
+    func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+        let start = y * image.bytesPerRow + x * 4
+        return Array(UnsafeBufferPointer(start: bytes.advanced(by: start), count: 4))
+    }
+    #expect(image.width == 256 && image.height == 160)
+    #expect(pixel(127, 56) != pixel(128, 56))
+    #expect(pixel(127, 56) == pixel(32, 56))
+    #expect(pixel(128, 56) == pixel(220, 56))
+    #expect(pixel(32, 10)[3] == 0)
 }
 
 @Test func growingWaveformKeepsItsLastDrawingUntilTheReplacementIsReady() {

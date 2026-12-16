@@ -164,6 +164,10 @@ Erik reported an approximately 200 ms freeze every 1.5 bars with one track playi
 
 The retained tile controller replaced its hosted SwiftUI view and forced layout on each tile change. Build 386 restores the earlier SwiftUI waveform path and keeps the stable arrangement data, batched viewport publication and deck readout changes. The host timing, Pause/resume and live Hot Cue checks passed. The next A10X check is the same single track at the same zoom. Device evidence is in `TestBuilds/r1079-retained-live-waveforms/build-385/`. [Build 386 record](../testing/builds/386.json)
 
+#### Build 386 shorter single-deck stall
+
+Erik reported a shorter stutter every bar. Build 386 recorded 35 gaps of at least 50 ms in 7.66 seconds with A alone. The longest gap was 116 ms, down from 344 ms in the earlier run. The longest measured callback workload was 0.14 ms. The 8,440 audio callbacks had zero deadline overruns, timestamp gaps, render failures or missing output frames. This report does not show which drawing work coincided with each gap. Device evidence is in `TestBuilds/r1081-waveform-raster/build-386/`. [Build 386 record](../testing/builds/386.json)
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

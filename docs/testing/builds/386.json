@@ -9,7 +9,13 @@
   "requestIDs": ["R1080", "R1074"],
   "verification": "The restored waveform and display clock match the build 384 source. Three focused host checks passed for one- and two-deck timing, Pause/resume and live Hot Cue. The signed app installed and launched on the A10X. The periodic freeze still needs the same-track device check.",
   "acceptance": "Play the same track on a single deck at the same zoom. Check that the waveform and controls stay responsive across the positions that froze on build 385. Use the app report to compare callback gaps and audio counters.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1081",
+      "report": "Erik reported that the longer freeze was replaced by a shorter stutter every bar. With A playing alone, the device report measured 35 gaps of at least 50 ms over 7.66 seconds. The maximum gap was 116 ms and the maximum display callback work was 0.14 ms. Audio counters recorded zero deadline overruns, timestamp gaps, render failures and missing output frames."
+    }
+  ],
   "log": "TestBuilds/ipad/build-386.log",
   "build": 386,
   "app": "TestBuilds/ipad/386/GenErikDJ.app",

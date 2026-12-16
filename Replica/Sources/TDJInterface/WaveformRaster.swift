@@ -1,0 +1,170 @@
+import CoreGraphics
+import TDJCore
+
+enum WaveformSilhouette {
+    static func path(_ heights: [Double], scale: Double, middle: Double) -> CGPath {
+        let path = CGMutablePath()
+        guard !heights.isEmpty else { return path }
+        var points: [CGPoint] = []
+        points.reserveCapacity(2 * heights.count)
+        for x in heights.indices {
+            points.append(CGPoint(x: Double(x) / scale, y: middle - heights[x]))
+        }
+        for x in heights.indices.reversed() {
+            points.append(CGPoint(x: Double(x) / scale, y: middle + heights[x]))
+        }
+        path.addLines(between: points)
+        path.closeSubpath()
+        return path
+    }
+
+    static func heights(_ layers: WaveformLayers, count: Int) -> [[Double]] {
+        [\WaveformLayers.Column.peak, \WaveformLayers.Column.body, \WaveformLayers.Column.core].map { value in
+            var heights = [Double](repeating: 0, count: count)
+            for column in layers.columns where column.x < count { heights[column.x] = column[keyPath: value] }
+            return heights
+        }
+    }
+}
+
+struct WaveformLayerColour: Sendable {
+    let red: Double
+    let green: Double
+    let blue: Double
+
+    static let low = Self(red: 0.2, green: 0.36, blue: 0.62)
+    static let mid = Self(red: 0.55, green: 0.89, blue: 0.91)
+    static let high = Self(red: 0.9, green: 0.98, blue: 1)
+    static let bandOpacity = [0.92, 0.95, 0.9]
+    static let sectionOpacity = [0.62, 0.83, 1.0]
+
+    init(red: Double, green: Double, blue: Double) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
+
+    init(sectionHex: UInt32) {
+        let hex = ArrangementSection.displayColour(for: sectionHex)
+        self.init(red: Double((hex >> 16) & 255) / 255,
+                  green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+
+    func fill(in context: CGContext, alpha: Double) {
+        context.setFillColor(red: red, green: green, blue: blue, alpha: alpha)
+    }
+}
+
+struct WaveformRasterWindow {
+    struct Configuration: Equatable {
+        let analysis: WaveformIndexKey
+        let decodedFrames: Int64?
+        let bandMaximum: BandWaveform.Bin?
+        let sections: [ArrangementSection]
+        let size: CGSize
+        let scale: Double
+        let span: Double
+    }
+
+    struct Request: Equatable {
+        let configuration: Configuration
+        let index: Double
+    }
+
+    private var configuration: Configuration?
+    private var images: [Double: CGImage] = [:]
+    private var retainedIndices: Set<Double> = []
+
+    func image(for tile: ScrollingWaveformTile, configuration: Configuration) -> CGImage? {
+        guard configuration == self.configuration else { return nil }
+        return images[tile.index]
+    }
+
+    mutating func retain(_ tiles: [ScrollingWaveformTile], configuration: Configuration) {
+        if self.configuration != configuration { images.removeAll(keepingCapacity: true) }
+        self.configuration = configuration
+        retainedIndices = Set(tiles.map(\.index))
+        images = images.filter { retainedIndices.contains($0.key) }
+    }
+
+    mutating func store(_ image: CGImage, for tile: ScrollingWaveformTile, configuration: Configuration) {
+        guard self.configuration == configuration, retainedIndices.contains(tile.index) else { return }
+        images[tile.index] = image
+    }
+}
+
+actor WaveformRasterWorker {
+    static let shared = WaveformRasterWorker()
+
+    func render(_ source: WaveformRasterSource, left: Double, span: Double, size: CGSize, scale: Double) -> CGImage? {
+        source.rasterise(left: left, span: span, size: size, scale: scale)
+    }
+}
+
+struct WaveformRasterSource: Sendable {
+    let index: WaveformRangeIndex
+    let framesPerBin: Int
+    let band: BandWaveform?
+    let decodedFrames: Int64?
+    let sections: [ArrangementSection]
+
+    func rasterise(left: Double, span: Double, size: CGSize, scale: Double) -> CGImage? {
+        guard !Task.isCancelled, left.isFinite, span.isFinite, span > 0, scale.isFinite, scale > 0,
+            size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+            size.width * scale <= 8192, size.height * scale <= 8192
+        else { return nil }
+        let width = max(1, Int(size.width * scale))
+        let height = max(1, Int(size.height * scale))
+        guard width * height <= 3_000_000, let colourSpace = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: colourSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.scaleBy(x: Double(width) / size.width, y: Double(height) / size.height)
+        let bounds = CGRect(origin: .zero, size: size)
+        if let decodedFrames {
+            let x = min(size.width, max(0, (Double(decodedFrames) - left) / span * size.width))
+            context.setFillColor(gray: 0.5, alpha: 0.10)
+            context.fill(CGRect(x: x, y: 0, width: size.width - x, height: size.height))
+        }
+
+        let heights: [[Double]]
+        if let band {
+            let columns = BandWaveformColumns(band, left: left, span: span, pixelWidth: width, height: size.height)
+            heights = [columns.low, columns.mid, columns.high]
+        } else {
+            let columns = WaveformLayers(index: index, framesPerBin: framesPerBin, left: left, span: span,
+                                        width: width, height: size.height)
+            heights = WaveformSilhouette.heights(columns, count: width)
+        }
+        guard !Task.isCancelled else { return nil }
+        let paths = heights.map { WaveformSilhouette.path($0, scale: scale, middle: size.height / 2) }
+        let regions = sections.compactMap { section -> (CGRect, WaveformLayerColour)? in
+            let start = max(0, (section.start - left) / span * size.width)
+            let end = min(size.width, (section.end - left) / span * size.width)
+            guard end > start else { return nil }
+            return (CGRect(x: start, y: 0, width: end - start, height: size.height), .init(sectionHex: section.colourHex))
+        }
+        context.saveGState()
+        context.addRect(bounds)
+        for (rect, _) in regions { context.addRect(rect) }
+        context.clip(using: .evenOdd)
+        for (i, colour) in [WaveformLayerColour.low, .mid, .high].enumerated() {
+            colour.fill(in: context, alpha: band == nil ? 1 : WaveformLayerColour.bandOpacity[i])
+            context.addPath(paths[i])
+            context.fillPath()
+        }
+        context.restoreGState()
+        for (rect, colour) in regions {
+            guard !Task.isCancelled else { return nil }
+            context.saveGState()
+            context.clip(to: rect)
+            for (path, opacity) in zip(paths, WaveformLayerColour.sectionOpacity) {
+                colour.fill(in: context, alpha: opacity)
+                context.addPath(path)
+                context.fillPath()
+            }
+            context.restoreGState()
+        }
+        return context.makeImage()
+    }
+}
