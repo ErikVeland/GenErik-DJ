@@ -1,0 +1,29 @@
+{
+  "notes": "R1083 limits temporary waveform drawing while lining up and starting Deck B.",
+  "sourceCommit": "38dad0e1cd37de536269e7146a3e649418bff2de",
+  "sourceSHA256": "24eeb37dd03bfbea7d845d8e9f830ea9f82b0b9dbb0c82b4658e245e7f7b6cef",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 121.17,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": ["R1083", "R1074"],
+  "verification": "Host sampling and alignment checks passed. The two-deck host replay matched 122,880 audio samples and all playhead positions and reduced the 95th-percentile contour preparation time from 2.75 ms to 1.26 ms. The signed app installed and iPadOS accepted launch on the A10X.",
+  "acceptance": "Line up and start Deck B while Deck A plays during a normal mix. Check the transition for large stalls and both decks for recurring microstutters.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-389.log",
+  "build": 389,
+  "app": "TestBuilds/ipad/389/GenErikDJ.app",
+  "appSHA256": "dacd0b8e3ba7c7b5c7dd84a857b6d3ba7b82a0fd600ab07a29de3d62aa07f2b6",
+  "state": "testing",
+  "createdUTC": "2026-12-16T08:05:55.061567+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/389/GenErikDJ.app.dSYM",
+    "sha256": "806b83e031d2e4a7b76a9b70fbf48bf3d488891325e4180266f9f3b372d574e7",
+    "uuids": {
+      "arm64": "77F9323D-B3A7-3E93-B254-2C229BE5BF85"
+    }
+  },
+  "installedUTC": "2026-12-16T08:06:10.387856+00:00",
+  "launchedUTC": "2026-12-16T08:06:10.790270+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
