@@ -22,6 +22,10 @@ Feedback is ordinary conversation. No form is required. The build number is in *
 - The reverb qualification workflow is manual-only. Routine pushes must not start the old Mac/simulator validation pipeline.
 - Install when Erik hands over for the next test. After launch, stop device actions immediately. For work specific to a controller Erik cannot test, keep verification off the iPad.
 
+## Performance investigations
+
+Group related changes to a measured playback path into one candidate. Before handover, replay the same waveform motion and two-deck audio workload on the host. Use one normal mix on the A10X to assess the candidate and collect the app's playback phase report. Use staged Play cues only when the normal mix cannot answer a specific question.
+
 ## Operator commands
 
 Build, install and hand back:

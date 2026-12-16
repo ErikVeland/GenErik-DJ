@@ -192,6 +192,38 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     #expect(display.time(in: scale) == .init(elapsed: 1, remaining: 1))
 }
 
+@Test @MainActor func arrangementReadoutsIgnoreUnchangedCountdownAndMarkerGeometry() {
+    let display = DeckControlDisplay()
+    let arrangement = TrackArrangement(sections: [], landmarks: [], musicalEnd: 192_000, rhythmicEnd: nil)
+    var timeline = arrangement.cueTimeline(
+        frame: 0, fileEnd: 192_000, sampleRate: 48_000, timing: nil, reliableGrid: false, rate: 1)
+    timeline.next?.beatsAway = 7.9
+    timeline.next?.beatAligned = true
+    timeline.next?.secondsAway = 3.95
+
+    func update() {
+        display.updateArrangementHeader(.init(timeline: timeline, colour: nil), markers: .init(timeline))
+    }
+    update()
+    let headerChanges = DisplayChangeCounter()
+    let markerChanges = DisplayChangeCounter()
+    withObservationTracking { _ = display.arrangementHeader } onChange: { headerChanges.changed() }
+    withObservationTracking { _ = display.waveformHints } onChange: { markerChanges.changed() }
+
+    timeline.next?.beatsAway = 7.5
+    timeline.next?.secondsAway = 3.75
+    update()
+    #expect(headerChanges.value == 0 && markerChanges.value == 0)
+
+    timeline.next?.beatsAway = 3
+    update()
+    #expect(headerChanges.value == 1 && markerChanges.value == 0)
+
+    timeline.next?.frame = 92_000
+    update()
+    #expect(markerChanges.value == 1)
+}
+
 @Test @MainActor func iPadQueuedPlayFeedbackFollowsTheAudioClock() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -1,0 +1,33 @@
+{
+  "notes": "R1079 retains waveform artwork between tile changes and narrows arrangement and viewport updates during a mix.",
+  "sourceCommit": "43129b40d05a8aa8b31f7e9f9b11bc571759cc47",
+  "sourceSHA256": "f6976d800654cdd59bb7a05ebe2e2ee2f6de58db81cd49bada1213bc45891653",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 155.66,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": [
+    "R1079",
+    "R1078",
+    "R1074"
+  ],
+  "verification": "The host clock check delivered 1,201 positions across nine waveform tiles and applied a jump on the same tick. The native Hot Cue replay, arrangement observation check, 20 beat-grid cases and 11 section rail cases passed. The first 90-second audio rehearsal logged one late host control timer wake with zero audio errors. The isolated repeat passed with all 4,320,256 frames saved, zero audio or control deadline misses and no silent frame inside the take. Build 385 installed and launched on the A10X. Device frame pacing and touch are pending.",
+  "acceptance": "Run one normal two-deck mix on the A10X. Include ordinary loading, loops and Hot Cues. Compare sustained motion and touch response, and retain the app's playback phase report.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-385.log",
+  "build": 385,
+  "app": "TestBuilds/ipad/385/GenErikDJ.app",
+  "appSHA256": "35e2be226742b0e3ff3553cd7ecf63ff9f0e64cc6001d64782e8f6195ff2e8de",
+  "state": "testing",
+  "createdUTC": "2026-12-16T06:38:35.714655+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/385/GenErikDJ.app.dSYM",
+    "sha256": "2ac47734d3aded502e9259e4d727f2618e7f578cca808be59da16fbcf1fad073",
+    "uuids": {
+      "arm64": "B273A3FB-CBED-32AF-AAF6-2EA6F8C24D0D"
+    }
+  },
+  "installedUTC": "2026-12-16T06:44:55.372695+00:00",
+  "launchedUTC": "2026-12-16T06:44:55.716270+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

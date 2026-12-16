@@ -148,6 +148,16 @@ Time Profiler captured 110.35 seconds, with app CPU samples from 0.47 to 110.34 
 
 The trace points to main-thread view updates as a contributor to the added two-deck stutter. The next scoped change is to update the time row and deck controls only when their displayed values change, then repeat the phased test. The cause of the earlier A-only drop and the contribution of each view remain open. The first trace also needs a longer uninterrupted two-deck window for sustained acceptance. Evidence is in `TestBuilds/r1077-waveform-timing/build-383/`. [Build 383 record](../testing/builds/383.json)
 
+#### Build 385 retained waveform artwork
+
+The iPad display link now moves the waveform tile through Core Animation. The tile includes the loop outline and section rail. It changes artwork when the playhead crosses a tile boundary or the drawing inputs change. Arrangement labels and marker inputs update when their displayed values change. A model refresh publishes both viewport positions together.
+
+The focused host check delivered 1,201 positions over ten seconds at 120 ticks per second. The waveform needed nine tiles, including the initial tile. A seek reached its exact frame on the same tick. All 20 fixed and adaptive beat cases and 11 section-edge cases matched direct viewport geometry. A normal two-deck mix on the A10X remains the frame-pacing and touch check. [Build 385 record](../testing/builds/385.json)
+
+The native two-deck Hot Cue replay kept the other deck's waveform on its own clock. The arrangement check kept both observers quiet while the countdown text and marker position stayed the same. It also confirmed that a new countdown label and a moved marker update independently.
+
+The first 90-second host recording had zero audio overruns or drops and one late control timer wake. The timer fired 70.45 ms late and its control work took 0.09 ms. The isolated repeat met all deadlines and saved all 4,320,256 captured frames, with no silent frames inside the take and two tracks in each tracklist. Both runs and the recording receipt are in `TestBuilds/r1079-retained-live-waveforms/`. Build 385 was then installed on the A10X.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

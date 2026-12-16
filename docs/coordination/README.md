@@ -4,7 +4,9 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 384** is installed on the A10X. The time, tempo, ending cue and dock Loop button use stable display values. The matched playback retest is pending. [Build record](../testing/builds/384.json)
+**Build 385** is installed on the A10X. Core Animation moves the retained waveform tile between artwork changes. The host alignment checks and isolated two-deck recording rehearsal passed. The device check is one normal mix with the app's playback phase report. [Build record](../testing/builds/385.json)
+
+**Build 384** moved time, tempo, ending cue and the dock Loop button onto stable display values. Build 385 includes those changes. [Build record](../testing/builds/384.json)
 
 **Build 383.** The A10X report measured 51.8 callbacks per second early with A alone, 27.1 just before B and 22.8 with both decks playing. Matched CPU samples show more main-thread view work with both decks. The earlier A-only slowdown remains open. [Trace results](tdj1-performance-2.0.md#build-383-a10x-one-deck-and-two-deck-comparison) · [Build record](../testing/builds/383.json)
 
