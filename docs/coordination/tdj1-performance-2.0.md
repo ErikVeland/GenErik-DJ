@@ -162,7 +162,7 @@ The first 90-second host recording had zero audio overruns or drops and one late
 
 Erik reported an approximately 200 ms freeze every 1.5 bars with one track playing. On Deck A the report measured 1,064 callback intervals over 12.90 seconds. Twenty intervals lasted at least 50 ms and the longest lasted 344 ms. The largest measured display callback workload was 10.19 ms. The report logged zero audio deadline overruns, timestamp gaps and missing output frames. The report has no tile-boundary timestamps. [Build 385 record](../testing/builds/385.json)
 
-The retained tile controller replaced its hosted SwiftUI view and forced layout on each tile change. The recovery restores the earlier SwiftUI waveform path and keeps the stable arrangement data, batched viewport publication and deck readout changes. The next A10X check is the same single track at the same zoom. Device evidence is in `TestBuilds/r1079-retained-live-waveforms/build-385/`.
+The retained tile controller replaced its hosted SwiftUI view and forced layout on each tile change. Build 386 restores the earlier SwiftUI waveform path and keeps the stable arrangement data, batched viewport publication and deck readout changes. The host timing, Pause/resume and live Hot Cue checks passed. The next A10X check is the same single track at the same zoom. Device evidence is in `TestBuilds/r1079-retained-live-waveforms/build-385/`. [Build 386 record](../testing/builds/386.json)
 
 ### Build 359 host mix
 

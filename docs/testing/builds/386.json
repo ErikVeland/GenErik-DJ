@@ -1,0 +1,29 @@
+{
+  "notes": "R1080 restores the earlier waveform drawing path and keeps the arrangement and deck display improvements.",
+  "sourceCommit": "4fbe3084ab67247d78f952ddc30319939f9124ec",
+  "sourceSHA256": "cf2df586d23d123d81167bb12428bc7e3ed523d86bf6eeb2f64ff14daaf93d2a",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 113.83,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": ["R1080", "R1074"],
+  "verification": "The restored waveform and display clock match the build 384 source. Three focused host checks passed for one- and two-deck timing, Pause/resume and live Hot Cue. The signed app installed and launched on the A10X. The periodic freeze still needs the same-track device check.",
+  "acceptance": "Play the same track on a single deck at the same zoom. Check that the waveform and controls stay responsive across the positions that froze on build 385. Use the app report to compare callback gaps and audio counters.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-386.log",
+  "build": 386,
+  "app": "TestBuilds/ipad/386/GenErikDJ.app",
+  "appSHA256": "c588f03075ddd81a7b0d638ff13c14cd6bd6526cc0ce6930103b2fb0dd201a2c",
+  "state": "testing",
+  "createdUTC": "2026-12-16T07:26:17.435734+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/386/GenErikDJ.app.dSYM",
+    "sha256": "d474c0bda2cbdf30f65f76c72ddf382d820b88683e561fa1e6ad51d7ea2a57eb",
+    "uuids": {
+      "arm64": "2090DB1F-FFB4-3154-AECD-4801F10412B2"
+    }
+  },
+  "installedUTC": "2026-12-16T07:26:32.740589+00:00",
+  "launchedUTC": "2026-12-16T07:26:33.086155+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

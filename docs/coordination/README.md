@@ -4,7 +4,7 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 385** is installed on the A10X. Core Animation moves the retained waveform tile between artwork changes. The host alignment checks and isolated two-deck recording rehearsal passed. The device check is one normal mix with the app's playback phase report. [Build record](../testing/builds/385.json)
+**Build 386** is installed on the A10X. It restores the earlier waveform drawing path after Erik reported a recurring single-deck freeze on build 385. It includes the stable arrangement and deck display updates. The same-track device check is pending. [Build record](../testing/builds/386.json)
 
 **Build 384** moved time, tempo, ending cue and the dock Loop button onto stable display values. Build 385 includes those changes. [Build record](../testing/builds/384.json)
 
