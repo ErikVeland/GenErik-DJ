@@ -1,6 +1,6 @@
 import AVFoundation
 import Foundation
-import TDJCore
+@testable import TDJCore
 import Testing
 
 @testable import TDJInterface
@@ -290,8 +290,11 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     let store = try WorkspaceStore(root: root)
     let analysis = try await AnalysisWorker.shared.waveformOnly(url: source)
     var track = try Track(title: "Saved waveform", artist: "Fixture", mediaFilename: "clock.native", analysis: analysis)
+    let opening = try await NativePlaybackOpening.open(url: source, sourceIdentity: provider.item.source.id)
     track.nativeLibraryOnly = true
     track.musicLibrarySources = [provider.item.source]
+    track.nativePlaybackIdentity = opening.analysis.contentSHA256
+    track.nativeAudioFingerprint = opening.audioFingerprint
     var library = LibrarySnapshot()
     library.tracks = [track]
     try store.save(library)
@@ -300,17 +303,20 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     let gate = AsyncStream<Void>.makeStream()
     provider.openingGate = gate.stream
     defer { gate.continuation.finish() }
+    model.showLibrary()
     model.loadNativeMusic(provider.item, deck: .b)
     await model.flushNativeWaveformPreviews()
     let preview = try #require(model.pendingNativeWaveforms[.b])
     #expect(!preview.analysis.waveform.isEmpty)
     #expect(model.loaded[.b] == nil)
     #expect(model.preparingTrack.contains(.b))
+    #expect(!model.browserVisible)
     if cancelLoad {
         model.stopAudio()
         #expect(model.pendingNativeWaveforms.isEmpty)
         gate.continuation.finish()
     } else {
+        model.showLibrary()
         let reference = try #require(preview.analysis.waveformReference)
         try FileManager.default.removeItem(at: store.waveformDirectory.appendingPathComponent(reference))
         gate.continuation.finish()
@@ -319,6 +325,7 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
         #expect(model.pendingNativeWaveforms.isEmpty)
         let keptWaveform = model.track(.b)?.analysis.waveform == preview.analysis.waveform
         #expect(keptWaveform)
+        #expect(model.browserVisible)
     }
     await model.finishForShutdown()
 }

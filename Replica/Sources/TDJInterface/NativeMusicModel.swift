@@ -662,6 +662,11 @@ extension ReplicaModel {
                     state.loadOwners[deck] == token
                 else { return }
                 pendingNativeWaveforms[deck] = hydrated
+                if selection.isOnDevice, hydrated.hasRegisteredNativePlayback,
+                    hydrated.analysis.waveformDecodedFrames == nil, !hydrated.analysis.waveform.isEmpty
+                {
+                    revealDeck(for: libraryPresentation)
+                }
             }
         }
         if !recalling { status = "Preparing track…" }

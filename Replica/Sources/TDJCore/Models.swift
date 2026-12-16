@@ -202,6 +202,9 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
     public var nativePlaybackIdentity: String? = nil
     var nativeAudioFingerprint: String? = nil
     public var nativeSourceNeedsAnalysis: Bool? = nil
+    package var hasRegisteredNativePlayback: Bool {
+        nativeLibraryOnly == true && nativePlaybackIdentity != nil && nativeAudioFingerprint != nil
+    }
     public var bpm: Double? { grid?.bpm ?? analysis.bpm }
     public var key: MusicalKey? { keyDecision.key }
     public var adaptiveMap: BeatGridMap? {

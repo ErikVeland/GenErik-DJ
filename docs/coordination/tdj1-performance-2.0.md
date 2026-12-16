@@ -218,6 +218,14 @@ Erik put individual frame drops aside and prioritised the feel of waveform throw
 
 GenErik uses the current playing position when it accepts the first drag move. It measures movement from the original finger position and uses the last tracked move on lift. Focused host checks cover motion before the first move, a rapid reversal, the final release and precise stopped placement. The physical feel remains open.
 
+#### Show the saved Music waveform during audio opening
+
+Erik reported that loading from Music was the largest slowdown in the build 377 mix. Build 378 returned to the deck after the opening waveform was ready. The browser still covered a saved waveform while the audio source opened.
+
+The app now returns to the deck when it retrieves a complete saved waveform for a previously opened, on-device Music track. The waveform is a preview while audio opens. A Play press can queue during this wait and playback starts after the usual audio checks. Reopening the browser during the wait keeps it open. The practical load time on the A10X remains open.
+
+The host check held the audio source until the preview appeared. It passed for completed and cancelled loads. Separate checks passed for first-use Play and sample-identical output from Deck A during a Deck B selection. Logs are in `TestBuilds/r1087-music-waveform-preview/`.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.
