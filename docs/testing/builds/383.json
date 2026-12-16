@@ -1,0 +1,29 @@
+{
+  "notes": "R1077 measures display timing by playing deck and checks waveform updates during each phase.",
+  "sourceCommit": "c9b27a41a24224cc4cb7df6090c0cbfb9a0657a7",
+  "sourceSHA256": "4492a2f21509cb50ecec102ac8895036667970fb27d973dcef14a95e34f227a5",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 224.98,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": ["R1077", "R1074"],
+  "verification": "The focused host check measured one-deck and two-deck phases with the real transport. It verified callback timing when a waveform client was absent and after scene suspension. The signed build installed and launched on the A10X. The physical comparison is pending.",
+  "acceptance": "Start with two loaded, stopped decks and both large waveforms visible. Keep both FX drawers closed. Play Deck A for 30 seconds, then play both decks for at least 30 seconds. Use Time Profiler and the app report to compare callback gaps, waveform updates and CPU work during each phase.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-383.log",
+  "build": 383,
+  "app": "TestBuilds/ipad/383/GenErikDJ.app",
+  "appSHA256": "87fa79e3cbf34638f83c36856388e2a7137b805ff4bc1beb06feebe69b8b67a0",
+  "state": "testing",
+  "createdUTC": "2026-12-16T04:52:10.797508+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/383/GenErikDJ.app.dSYM",
+    "sha256": "47e4299ac6ad91271ff19acb8b4b3c8387e856c180564a34f56ed0e89bd7725b",
+    "uuids": {
+      "arm64": "A7DBF207-623E-3FE8-8BFF-93773E49F35C"
+    }
+  },
+  "installedUTC": "2026-12-16T04:52:27.923882+00:00",
+  "launchedUTC": "2026-12-16T04:52:28.322489+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
