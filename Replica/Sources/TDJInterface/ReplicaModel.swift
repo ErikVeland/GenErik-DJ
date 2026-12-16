@@ -556,6 +556,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             controlDisplay.update(playbackSnapshot, pendingPlay: playback.deferredPlayDecks) { deck in
                 playback.hasPendingTouch(deck) || playback.hasPendingTouchRelease(deck)
             }
+            updateDeckReadouts(playbackSnapshot)
             let wasPlaying = DeckID.allCases.contains {
                 oldValue?[$0].phase.active == true || oldValue?[$0].touchActive == true
             }
@@ -1205,6 +1206,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         try self.playback.setMixer(.filterY, value: mixerPreferences.filterResonanceB, deck: .b)
         playbackSnapshot = self.playback.core.snapshot()
         controlDisplay.update(playbackSnapshot)
+        updateDeckReadouts(playbackSnapshot)
         try loadEffects()
         #if os(iOS)
             loadS4EffectGroup()

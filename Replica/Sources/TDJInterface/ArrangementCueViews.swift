@@ -20,10 +20,11 @@ struct ArrangementCueCache {
 }
 
 extension ReplicaModel {
-    func arrangementCueTimeline(deck: DeckID) -> ArrangementCueTimeline? {
-        guard pendingNativeSelection[deck] == nil, let track = track(deck),
-            let arrangement = sectionPresentation(deck: deck, track: track) ?? arrangements[track.id]
+    func arrangementCueTimeline(deck: DeckID, track loadedTrack: Track? = nil) -> ArrangementCueTimeline? {
+        guard pendingNativeSelection[deck] == nil, let track = loadedTrack ?? track(deck),
+            let savedArrangement = arrangements[track.id]
         else { return nil }
+        let arrangement = sectionPresentation(deck: deck, track: track) ?? savedArrangement
         let state = playbackSnapshot?[deck]
         let slip = state?.fluxEnabled ?? false
         let input = ArrangementCueInput(
@@ -76,15 +77,39 @@ extension ArrangementCueKind {
  * Keeps the next musical change readable without a scrolling sentence or extra control.
  */
 struct ArrangementCueBadge: View {
-    let cue: ArrangementCue
-    var showsBeatMarks = true
+    struct Presentation: Equatable {
+        let kind: ArrangementCueKind
+        let label: String
+        let distance: String
+        let estimated: Bool
+        let heldByLoop: Bool
+        let emphasis: Double
+        let remainingBeatMarks: Int?
+
+        init(cue: ArrangementCue, showsBeatMarks: Bool = true) {
+            kind = cue.kind
+            label = cue.label
+            distance = cue.distance
+            estimated = cue.estimated
+            heldByLoop = cue.heldByLoop
+            emphasis = cue.emphasis
+            remainingBeatMarks = showsBeatMarks ? cue.remainingBeatMarks : nil
+        }
+    }
+
+    let presentation: Presentation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(cue: ArrangementCue) { presentation = .init(cue: cue) }
+    init(presentation: Presentation) { self.presentation = presentation }
+
     var body: some View {
+        let cue = presentation
         HStack(spacing: 4) {
             Image(systemName: cue.heldByLoop ? "repeat" : cue.kind.symbol)
                 .foregroundStyle(cue.kind.cueColour.opacity(cue.emphasis))
             Text(cue.label).lineLimit(1)
-            if showsBeatMarks, let remaining = cue.remainingBeatMarks, !reduceMotion {
+            if let remaining = cue.remainingBeatMarks, !reduceMotion {
                 if cue.estimated { Text("≈").foregroundStyle(.secondary) }
                 HStack(spacing: 2) {
                     ForEach(0..<4) { index in
@@ -100,6 +125,26 @@ struct ArrangementCueBadge: View {
     }
 }
 
+struct ArrangementEndingPresentation {
+    enum State: Equatable {
+        case reverse, tail, ended
+        case cue(slip: Bool)
+    }
+
+    let state: State
+    var badge: ArrangementCueBadge.Presentation? = nil
+
+    init(_ timeline: ArrangementCueTimeline) {
+        if timeline.reverse { state = .reverse }
+        else if timeline.tail { state = .tail }
+        else if timeline.ended { state = .ended }
+        else {
+            state = .cue(slip: timeline.slip)
+            badge = .init(cue: timeline.ending, showsBeatMarks: false)
+        }
+    }
+}
+
 /**
  * Uses the existing time row for a quiet ending cue. Transport state remains explicit.
  */
@@ -108,16 +153,20 @@ struct ArrangementCueBadge: View {
     let deck: DeckID
     @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     var body: some View {
-        if let timeline = model.arrangementCueTimeline(deck: deck) {
+        let display = model.controlDisplay[deck]
+        if model.pendingNativeSelection[deck] == nil, let ending = display.endingState {
             Group {
-                if timeline.reverse {
+                switch ending {
+                case .reverse:
                     Label("Reverse", systemImage: "backward.fill")
-                } else if timeline.tail || timeline.ended {
-                    Label(timeline.tail ? "Tail" : "Ended", systemImage: "flag.checkered")
-                } else if mixingHints || timeline.slip {
-                    HStack(spacing: 4) {
-                        if timeline.slip { Image(systemName: "arrow.uturn.forward").accessibilityLabel("Slip") }
-                        if mixingHints { ArrangementCueBadge(cue: timeline.ending, showsBeatMarks: false) }
+                case .tail, .ended:
+                    Label(ending == .tail ? "Tail" : "Ended", systemImage: "flag.checkered")
+                case .cue(let slip):
+                    if mixingHints || slip {
+                        HStack(spacing: 4) {
+                            if slip { Image(systemName: "arrow.uturn.forward").accessibilityLabel("Slip") }
+                            if mixingHints, let badge = display.endingBadge { ArrangementCueBadge(presentation: badge) }
+                        }
                     }
                 }
             }.font(.system(size: 10, weight: .medium, design: .monospaced)).lineLimit(1)

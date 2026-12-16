@@ -51,7 +51,7 @@ import TDJCore
             } label: {
                 Image(systemName: "repeat")
             }.foregroundStyle(
-                model.playbackSnapshot?[deck].loopEnabled == true
+                model.controlDisplay[deck].loopEnabled
                     ? PerformancePalette.syncGreen : PerformancePalette.text
             ).disabled(model.track(deck) == nil).accessibilityLabel("Loop on deck \(deck.rawValue.uppercased())")
                 .dockTarget(buttons[2], originX: geometry.workArea.width)

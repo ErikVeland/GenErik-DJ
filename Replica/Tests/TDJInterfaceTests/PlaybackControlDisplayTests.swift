@@ -112,13 +112,22 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let playback = try PlaybackController(offline: true)
-    let asset = try PCMAsset(interleavedStereo: Array(repeating: 0.1, count: 96000), sampleRate: 48000)
+    let asset = try PCMAsset(interleavedStereo: Array(repeating: 0.1, count: 288000), sampleRate: 48000)
     let generation = try playback.core.load(asset, deck: deck, grid: nil, synced: false)
     #expect(playback.core.processControlsWhileIdle())
     try playback.core.play(deck: deck, generation: generation)
     _ = playback.core.renderOffline(frames: 128)
     let initial = try #require(playback.core.snapshot())
     let model = try ReplicaModel(root: root, playback: playback)
+    let analysis = AudioAnalysis(
+        implementation: "test", configurationID: "readout", contentSHA256: "readout", sampleRate: 48000,
+        frameCount: 144000, channelCount: 2, waveformFramesPerBin: 480, waveform: [], bpm: nil,
+        beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    let track = try Track(title: "Readout fixture", artist: "Fixture", mediaFilename: "readout.wav", analysis: analysis)
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    model.adoptLibrary(library)
+    model.loaded[deck] = track.id
     model.playbackSnapshot = initial
     if editing { model.editing.insert(deck) }
     let view = DeckView(model: model, deck: deck, panels: DeckPanelPresentation())
@@ -145,8 +154,40 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     let advanced = try #require(playback.core.snapshot())
     #expect(advanced[deck].sourceFrame > initial[deck].sourceFrame)
     model.playbackSnapshot = advanced
-    #expect(layoutChanges.value == 0 && timeChanges.value == 1)
+    #expect(layoutChanges.value == 0 && timeChanges.value == 0)
     #expect(playButtonChanges.value == 0)
+
+    try playback.core.seek(frame: 72_000, deck: deck, generation: generation)
+    _ = playback.core.renderOffline(frames: 128)
+    model.playbackSnapshot = try #require(playback.core.snapshot())
+    #expect(model.deckTimeValues(deck) == .init(elapsed: 1, remaining: 2))
+    #expect(timeChanges.value == 1 && playButtonChanges.value == 0)
+}
+
+@Test @MainActor func deckReadoutPublishesOnlyNewTimeAndTempoText() {
+    let display = DeckControlDisplay()
+    var scale = DeckTimeScale()
+    scale.sampleRate = 100
+    scale.duration = 2.25
+    display.updateTime(frame: 0, scale: scale)
+    display.updateTempo(120.01)
+    let timeChanges = DisplayChangeCounter()
+    let tempoChanges = DisplayChangeCounter()
+    withObservationTracking { _ = display.time(in: scale) } onChange: { timeChanges.changed() }
+    withObservationTracking { _ = display.tempoText } onChange: { tempoChanges.changed() }
+
+    display.updateTime(frame: 24, scale: scale)
+    display.updateTempo(120.04)
+    #expect(timeChanges.value == 0 && tempoChanges.value == 0)
+    var changedScale = scale
+    changedScale.duration = 3.25
+    #expect(display.time(in: changedScale) == .init(elapsed: 0, remaining: 4))
+
+    display.updateTime(frame: 25, scale: scale)
+    display.updateTempo(120.06)
+    #expect(display.time(in: scale) == .init(elapsed: 0, remaining: 2))
+    #expect(display.tempoText == "120.1")
+    #expect(timeChanges.value == 1 && tempoChanges.value == 1)
 }
 
 @Test @MainActor func iPadQueuedPlayFeedbackFollowsTheAudioClock() throws {

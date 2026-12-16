@@ -861,7 +861,9 @@ private struct DeckPanelHorizontalBounds: Shape {
     let deck: DeckID
     var editing = false
     var body: some View {
-        let (elapsedTime, remainingTime) = displayTimes
+        let time = model.deckTimeValues(deck)
+        let elapsedTime = time.elapsedText
+        let remainingTime = time.remainingText
         Group {
             if editing {
                 HStack(spacing: 6) {
@@ -884,18 +886,6 @@ private struct DeckPanelHorizontalBounds: Shape {
                 }.allowsHitTesting(false)
             }
         }
-    }
-    private var displayTimes: (elapsed: String, remaining: String) {
-        let selection = model.pendingNativeSelection[deck]
-        let track = selection == nil ? model.track(deck) : nil
-        let frame = selection == nil
-            ? model.displayedStripePlayhead(deck) ?? model.playbackSnapshot?[deck].sourceFrame ?? 0
-            : 0
-        let seconds = frame / (track?.analysis.sampleRate ?? 1)
-        let elapsed = max(0, Int(seconds))
-        let remaining = max(0, Int(ceil((selection?.duration ?? track?.analysis.duration ?? 0) - seconds)))
-        return (String(format: "%d:%02d", elapsed / 60, elapsed % 60),
-                String(format: "−%d:%02d", remaining / 60, remaining % 60))
     }
 }
 
@@ -2223,13 +2213,9 @@ enum RecordingOutputIndicator {
 
     }
     private var track: Track? { model.track(deck) }
-    private var playback: DeckPlaybackSnapshot? { model.playbackSnapshot?[deck] }
-    private var editing: Bool { model.editing.contains(deck) }
     private var remainingTime: String {
-        guard let track else { return "—:—" }
-        let remaining = max(
-            0, Int(ceil(track.analysis.duration - (playback?.sourceFrame ?? 0) / track.analysis.sampleRate)))
-        return String(format: "−%d:%02d", remaining / 60, remaining % 60)
+        guard track != nil else { return "—:—" }
+        return model.deckTimeValues(deck, usesStripe: false).remainingText
     }
 }
 
@@ -2272,12 +2258,10 @@ enum RecordingOutputIndicator {
     @Bindable var model: ReplicaModel
     let deck: DeckID
     var body: some View {
-        let bpm = model.editing.contains(deck) ? model.gridInspectionBPM(deck) : model.grid(deck).map {
-            let state = model.playbackSnapshot?[deck]
-            let sourceBPM = state?.adaptiveMap?.bpm(atFrame: state?.sourceFrame ?? 0) ?? $0.bpm
-            return sourceBPM * model.controlDisplay[deck].speed
-        }
-        Text(bpm.map { String(format: "%.1f", $0) } ?? "—").monospacedDigit()
+        let text = model.editing.contains(deck)
+            ? model.gridInspectionBPM(deck).map { String(format: "%.1f", $0) } ?? "—"
+            : model.controlDisplay[deck].tempoText
+        Text(text).monospacedDigit()
     }
 }
 
