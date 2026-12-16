@@ -63,7 +63,7 @@ Build 394 records Music selection, Play and the first Deck B cue signal sent to 
 
 ## Saturday 19 December live set
 
-Use build 395 as the live candidate. It installed and launched on the A10X. Its signature and package checks passed, and its profile covers the set. Use the original iPad Traktor DJ 1.6.8.67 as the live fallback. Build 394 is the GenErik DJ rollback archive. [Build record](../testing/builds/395.json)
+Use build 395 for the set. The tag `saturday-rc-395` identifies its signed source on `feature/r994-release-2.0-rc6`. Build 395 installed and launched on the A10X. Its signature and package checks passed, and its profile covers the set. Keep the build freeze in place until the rave. Use the original iPad Traktor DJ 1.6.8.67 as the live fallback. Keep the saved, signed build 394 for GenErik DJ rollback. [Build 395 record](../testing/builds/395.json) · [Build 394 record](../testing/builds/394.json)
 
 The five-minute Mac playback and recording rehearsal passed on build 394 source. It completed 28,126 audio callbacks and 15,000 control batches with zero deadline misses. The recorder saved all 14,400,000 frames with zero drops or silent gaps inside the take. The full transition replay preserved Deck A's output through the load and three Hot Cue recalls. Its recording matched build 382 byte for byte. Evidence is in `TestBuilds/r1090-saturday-394/`. [Build record](../testing/builds/394.json)
 

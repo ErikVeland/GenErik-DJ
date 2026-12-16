@@ -31,6 +31,9 @@
   "liveCandidate": {
     "setDate": "2026-12-19",
     "request": "R1091",
+    "sourceTag": "saturday-rc-395",
+    "releaseBranch": "feature/r994-release-2.0-rc6",
+    "buildFreeze": "Keep the signed candidate fixed until the Saturday rave.",
     "rollbackAppBuild": 394,
     "provisioningExpiryUTC": "2027-12-12",
     "remainingVerification": "Physical throw feel and sustained Z1 playback on the A10X.",
