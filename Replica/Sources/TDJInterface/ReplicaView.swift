@@ -2129,15 +2129,19 @@ enum RecordingOutputIndicator {
     }
 
     private func waveformPosition(_ transport: WaveformTransportDisplay?) -> DeckWaveformPosition {
-        if scenePhase == .active, let transport, transport.followsPlayback,
-            !model.previewing.contains(deck), !model.editing.contains(deck), !model.frozen.contains(deck)
-        {
+        let canFollow = scenePhase == .active
+            && !model.previewing.contains(deck) && !model.editing.contains(deck) && !model.frozen.contains(deck)
+        if canFollow, let transport, transport.followsPlayback {
             return .following(generation: transport.generation, initialFrame: model.controlDisplay[deck].waveformStartFrame)
         }
         let playback = model.waveformPlayback(deck)
-        return .parked(center: model.viewport[deck] ?? 0,
-                       playhead: model.displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame ?? 0,
-                       leadIn: playback?.leadInSourceFrame)
+        let center = model.viewport[deck] ?? 0
+        let playhead = model.displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame ?? 0
+        let leadIn = playback?.leadInSourceFrame
+        if canFollow, let transport, transport.awaitsPlayback {
+            return .queued(generation: transport.generation, center: center, playhead: playhead, leadIn: leadIn)
+        }
+        return .parked(center: center, playhead: playhead, leadIn: leadIn)
     }
 
     private func stationary(_ playback: DeckPlaybackSnapshot?, _ timing: BeatTiming?, _ bands: BandWaveform?,

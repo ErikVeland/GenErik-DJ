@@ -87,6 +87,9 @@ struct WaveformRasterStripLayout {
     var bitmapPixels: Int { pixels + 2 }
     var bitmapSpan: Double { span + 2 * span / Double(pixels) }
     var bitmapSize: CGSize { CGSize(width: width + 2 * width / Double(pixels), height: height) }
+    var contentsRect: CGRect {
+        CGRect(x: 1 / Double(bitmapPixels), y: 0, width: Double(pixels) / Double(bitmapPixels), height: 1)
+    }
 
     func left(of tile: ScrollingWaveformTile) -> Double { tile.anchor - span / 2 - span / Double(pixels) }
 }

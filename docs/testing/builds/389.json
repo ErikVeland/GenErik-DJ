@@ -9,7 +9,13 @@
   "requestIDs": ["R1083", "R1074"],
   "verification": "Host sampling and alignment checks passed. The two-deck host replay matched 122,880 audio samples and all playhead positions and reduced the 95th-percentile contour preparation time from 2.75 ms to 1.26 ms. The signed app installed and iPadOS accepted launch on the A10X.",
   "acceptance": "Line up and start Deck B while Deck A plays during a normal mix. Check the transition for large stalls and both decks for recurring microstutters.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1084",
+      "report": "Erik reported better cueing and starting on Deck B, with a stutter at the first synced start and microstutters while both decks played. The longest two-deck phase delivered 3,039 display intervals in 26.01 seconds, with a longest gap of 29 ms. One shorter two-deck phase had a 129 ms gap about half a second after entry. The audio engine logged zero deadline overruns, timestamp gaps, render failures and missing output frames."
+    }
+  ],
   "log": "TestBuilds/ipad/build-389.log",
   "build": 389,
   "app": "TestBuilds/ipad/389/GenErikDJ.app",

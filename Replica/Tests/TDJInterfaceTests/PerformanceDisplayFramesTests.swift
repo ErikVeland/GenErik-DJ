@@ -171,6 +171,38 @@ import Testing
     #expect(display.playbackTiming.last?.arrivals.intervals == 1)
 }
 
+@Test @MainActor func queuedSyncWaveformStartsBeforeTheNextPlaybackMonitorRefresh() throws {
+    let core = try SampleTransport(sampleRate: 8_000)
+    core.setBeatLockEnabled(true)
+    let asset = try PCMAsset(interleavedStereo: Array(repeating: 0.1, count: 256_000), sampleRate: 8_000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8_000)
+    let a = try core.load(asset, deck: .a, grid: grid)
+    let b = try core.load(asset, deck: .b, grid: grid)
+    try core.play(deck: .a, generation: a)
+    _ = core.renderOffline(frames: 4_000)
+    try core.play(deck: .b, generation: b)
+    core.processControlsWhileIdle()
+    let queued = try #require(core.snapshot())
+    #expect(queued.b.phase == .queued)
+
+    let position = DeckWaveformPosition.queued(generation: b, center: 0, playhead: 0, leadIn: nil)
+    let display = PerformanceDisplayFrames()
+    let waveform = WaveformDisplayClock()
+    display.observePlayback(queued)
+    waveform.start(on: display, deck: .b) { core.waveformDisplayPosition(deck: .b, generation: b) }
+    _ = core.renderOffline(frames: 12_000)
+    display.deliverFrame(at: 1)
+    #expect(waveform.frame == nil)
+    #expect(position.resolve(liveFrame: waveform.frame).playhead == 0)
+
+    _ = core.renderOffline(frames: 1)
+    display.deliverFrame(at: 1 + 1.0 / 120)
+    let started = try #require(core.snapshot())
+    #expect(started.b.lastStartOutputFrame == 16_000)
+    #expect(position.resolve(liveFrame: waveform.frame).playhead == 1)
+    #expect(display.playbackTiming.last?.playingDecks == [.a])
+}
+
 @Test @MainActor func frameDeliverySkipsClientsRemovedDuringTheTickAndDoesNotRetainThem() throws {
     let frames = PerformanceDisplayFrames()
     let first = DisplayFrameProbe()

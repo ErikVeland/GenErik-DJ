@@ -2,6 +2,7 @@ import TDJCore
 
 struct ScrollingWaveformTile {
     static let widthMultiplier = 1.5
+    static let presentationSlotCount = 5
     let index: Double
     let anchor: Double
     let span: Double
@@ -25,6 +26,12 @@ struct ScrollingWaveformTile {
 
     var presentationWindow: [Self] { (-2...2).map(strip) }
 
+    var presentationSlot: Int {
+        let count = Self.presentationSlotCount
+        let slot = Int(index.truncatingRemainder(dividingBy: Double(count)))
+        return (slot + count) % count
+    }
+
     var preparationWindow: [Self] { [0, 1, -1, 2, -2].map(strip) }
 
     private func strip(at offset: Int) -> Self {
@@ -38,11 +45,14 @@ struct ScrollingWaveformTile {
 
 enum DeckWaveformPosition {
     case following(generation: UInt64, initialFrame: Double)
+    case queued(generation: UInt64, center: Double, playhead: Double, leadIn: Double?)
     case parked(center: Double, playhead: Double, leadIn: Double?)
 
     var playingGeneration: UInt64? {
-        if case .following(let generation, _) = self { return generation }
-        return nil
+        switch self {
+        case .following(let generation, _), .queued(let generation, _, _, _): generation
+        case .parked: nil
+        }
     }
 
     func resolve(liveFrame: Double?) -> (center: Double, playhead: Double, leadIn: Double?) {
@@ -50,6 +60,9 @@ enum DeckWaveformPosition {
         case .following(_, let initialFrame):
             let frame = liveFrame ?? initialFrame
             return (frame, frame, nil)
+        case .queued(_, let center, let playhead, let leadIn):
+            if let liveFrame { return (liveFrame, liveFrame, nil) }
+            return (center, playhead, leadIn)
         case .parked(let center, let playhead, let leadIn):
             return (center, playhead, leadIn)
         }
@@ -58,6 +71,7 @@ enum DeckWaveformPosition {
 
 #if os(iOS)
 import SwiftUI
+import UIKit
 
 @MainActor struct ScrollingDeckWaveform: View {
     let model: ReplicaModel
@@ -160,14 +174,7 @@ import SwiftUI
         let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: configuration.scale)
         ZStack {
             if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: configuration) {
-                ForEach(tile.presentationWindow, id: \.index) { candidate in
-                    if let image = cache.image(for: candidate, configuration: configuration) {
-                        Image(decorative: image, scale: configuration.scale, orientation: .up).resizable()
-                            .frame(width: strip.bitmapSize.width, height: size.height)
-                            .frame(width: strip.width, height: size.height).clipped()
-                            .offset(x: (candidate.index - tile.index) * strip.width)
-                    }
-                }
+                WaveformRasterSurface(tile: tile, layout: strip, size: size, configuration: configuration, cache: cache)
                 if let grid {
                     Canvas { context, bounds in
                         WaveformView.drawBeats(WaveformLayers.beatLines(
@@ -200,6 +207,53 @@ import SwiftUI
                     if let bitmap { cache.store(bitmap, for: candidate, configuration: configuration) }
                 }
             }
+    }
+}
+
+@MainActor private struct WaveformRasterSurface: UIViewRepresentable {
+    let tile: ScrollingWaveformTile
+    let layout: WaveformRasterStripLayout
+    let size: CGSize
+    let configuration: WaveformRasterWindow.Configuration
+    let cache: WaveformRasterWindow
+
+    func makeUIView(context: Context) -> Surface { Surface(frame: .zero) }
+
+    func updateUIView(_ view: Surface, context: Context) {
+        let crop = layout.contentsRect
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for candidate in tile.presentationWindow {
+            let frame = CGRect(x: (size.width - layout.width) / 2 + (candidate.index - tile.index) * layout.width,
+                               y: 0, width: layout.width, height: layout.height)
+            view.update(slot: candidate.presentationSlot, frame: frame, crop: crop,
+                        image: cache.image(for: candidate, configuration: configuration))
+        }
+        CATransaction.commit()
+    }
+
+    final class Surface: UIView {
+        private let slots = (0..<ScrollingWaveformTile.presentationSlotCount).map { _ in CALayer() }
+        private var images = [CGImage?](repeating: nil, count: ScrollingWaveformTile.presentationSlotCount)
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            clipsToBounds = false
+            for slot in slots { layer.addSublayer(slot) }
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        func update(slot: Int, frame: CGRect, crop: CGRect, image: CGImage?) {
+            let strip = slots[slot]
+            if strip.frame != frame { strip.frame = frame }
+            if strip.contentsRect != crop { strip.contentsRect = crop }
+            if images[slot] !== image {
+                images[slot] = image
+                strip.contents = image
+            }
+        }
     }
 }
 #endif

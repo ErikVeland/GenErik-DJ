@@ -5,9 +5,12 @@ import TDJCore
 struct WaveformTransportDisplay: Equatable {
     let generation: UInt64
     let phase: PlaybackPhase
-    let followsPlayback: Bool
+    let tracksAudioPosition: Bool
     let adaptiveMap: BeatGridMap?
     let loop: Range<Double>?
+
+    var followsPlayback: Bool { phase == .playing && tracksAudioPosition }
+    var awaitsPlayback: Bool { phase == .queued && tracksAudioPosition }
 }
 
 struct DeckTimeScale: Equatable {
@@ -132,7 +135,7 @@ struct DeckTimeValues: Equatable {
         let waveform = state.map {
             WaveformTransportDisplay(
                 generation: $0.generation, phase: $0.phase,
-                followsPlayback: $0.phase == .playing && !$0.touchActive && !pendingTouch,
+                tracksAudioPosition: $0.phase.active && !$0.touchActive && !pendingTouch,
                 adaptiveMap: $0.adaptiveMap, loop: bounds)
         }
         if waveformTransport != waveform { waveformTransport = waveform }

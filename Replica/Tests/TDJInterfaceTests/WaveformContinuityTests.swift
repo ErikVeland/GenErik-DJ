@@ -25,6 +25,30 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     #expect(narrow.columns == 460 && narrow.scale == 1)
 }
 
+@Test func retainedRasterLayersReuseFourSlotsAndCropOnlyTheBleed() {
+    let first = ScrollingWaveformTile(playhead: -1, viewportSpan: 96_000)
+    let next = ScrollingWaveformTile(playhead: 24_001, viewportSpan: 96_000)
+    let layout = WaveformRasterStripLayout(tile: first, tileSize: CGSize(width: 1596.75, height: 180), scale: 2)
+    let priorSlots = Dictionary(uniqueKeysWithValues: first.presentationWindow.map { ($0.presentationSlot, $0.index) })
+    let nextSlots = Dictionary(uniqueKeysWithValues: next.presentationWindow.map { ($0.presentationSlot, $0.index) })
+
+    #expect(priorSlots.count == 5 && nextSlots.count == 5)
+    #expect(nextSlots.filter { priorSlots[$0.key] == $0.value }.count == 4)
+    #expect(abs(layout.contentsRect.minX * Double(layout.bitmapPixels) - 1) < 1e-9)
+    #expect(abs(layout.contentsRect.width * Double(layout.bitmapPixels) - Double(layout.pixels)) < 1e-9)
+}
+
+@Test func queuedWaveformFollowsItsFirstAudioPositionAndRemovesTheLeadIn() {
+    let queued = DeckWaveformPosition.queued(generation: 7, center: 12_000, playhead: 12_500, leadIn: 11_000)
+    let following = DeckWaveformPosition.following(generation: 7, initialFrame: 14_000)
+    let beforeStart = queued.resolve(liveFrame: nil)
+    let firstLive = queued.resolve(liveFrame: 13_000)
+
+    #expect(queued.playingGeneration == following.playingGeneration)
+    #expect(beforeStart.center == 12_000 && beforeStart.playhead == 12_500 && beforeStart.leadIn == 11_000)
+    #expect(firstLive.center == 13_000 && firstLive.playhead == 13_000 && firstLive.leadIn == nil)
+}
+
 @Test func waveformRasterKeepsPreparedNeighboursAcrossATileChange() throws {
     let analysis = displayAnalysis(count: 240)
     let size = CGSize(width: 128, height: 80)

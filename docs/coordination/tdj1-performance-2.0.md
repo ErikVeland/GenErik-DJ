@@ -194,6 +194,12 @@ When a cold move crosses the prepared window, build 388 draws the temporary wave
 
 The Mac replay drew both waveforms 120 times, including 50 cold moves on B before starting it. Contour preparation for both decks fell from 2.75 ms to 1.26 ms at the 95th percentile. Both runs matched across all 122,880 output samples and all playhead positions. This measures sampling and path construction on the Mac. The A10X transition and sustained scrolling still need verification. [Build 389 record](../testing/builds/389.json)
 
+#### Build 389 synced start and two-deck microstutter
+
+Erik reported better cueing and starting on Deck B. He still saw a stutter when the decks first lined up and microstutters once both were playing. The longest two-deck phase recorded 3,039 callback intervals in 26.01 seconds, or 116.9 per second. Its longest gap was 29.1 ms, and 3,032 intervals had valid positions for both waveforms. A separate, shorter two-deck phase had a 129.3 ms gap about 526 ms after the phase began. Several brief paired phases recorded no complete two-waveform intervals. The report measures display callback delivery and has no timestamp for the Sync press or presentation of the image. The device reported serious thermal pressure. The audio engine logged zero deadline overruns, timestamp gaps, render failures or missing output frames in 14,068 callbacks. Evidence is in `TestBuilds/r1084-dual-deck-presentation/build-389/`. [Build 389 record](../testing/builds/389.json)
+
+Before this change, the waveform started reading the transport after the control monitor published Play. A queued waveform now reads the same display clock as its playing peer. It keeps the parked markers until the engine returns a playing position, then follows that position at the next display tick. The image surface keeps five Core Animation layers. Each strip uses a fixed slot while it is in the window, so a one-strip move updates one image and reuses four. Source samples, beat and section geometry, and the audio scheduling rules retain their current positions.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.
