@@ -224,13 +224,8 @@ extension EnvironmentValues {
     }
 }
 
-@MainActor protocol WaveformPositionSink: AnyObject {
-    func moveWaveform(to frame: Double)
-}
-
 @MainActor final class WaveformDisplayClock: ObservableObject, PerformanceDisplayFrameClient {
     @Published private(set) var frame: Double?
-    private weak var positionSink: (any WaveformPositionSink)?
     private(set) var deliveredDeck: DeckID?
     private var deck: DeckID?
     private var frames: PerformanceDisplayFrames?
@@ -247,7 +242,7 @@ extension EnvironmentValues {
         self.deck = deck
         self.read = read
         let sample = read()
-        deliverPosition(sample?.frame)
+        frame = sample?.frame
         previousJumpRevision = sample?.jumpRevision
         frames.add(self)
     }
@@ -269,28 +264,12 @@ extension EnvironmentValues {
             }
         }
         previousJumpRevision = sample.jumpRevision
-        deliverPosition(next)
-    }
-
-    func attachPositionSink(_ sink: any WaveformPositionSink) {
-        guard positionSink !== sink else { return }
-        positionSink = sink
-        if let frame { sink.moveWaveform(to: frame) }
-    }
-
-    func detachPositionSink(_ sink: any WaveformPositionSink) {
-        if positionSink === sink { positionSink = nil }
+        if frame != next { frame = next }
     }
 
     func stop() {
         disconnect()
-        deliverPosition(nil)
-    }
-
-    private func deliverPosition(_ position: Double?) {
-        guard frame != position else { return }
-        frame = position
-        if let position { positionSink?.moveWaveform(to: position) }
+        if frame != nil { frame = nil }
     }
 
     private func disconnect() {

@@ -158,6 +158,12 @@ The native two-deck Hot Cue replay kept the other deck's waveform on its own clo
 
 The first 90-second host recording had zero audio overruns or drops and one late control timer wake. The timer fired 70.45 ms late and its control work took 0.09 ms. The isolated repeat met all deadlines and saved all 4,320,256 captured frames, with no silent frames inside the take and two tracks in each tracklist. Both runs and the recording receipt are in `TestBuilds/r1079-retained-live-waveforms/`. Build 385 was then installed on the A10X.
 
+#### Build 385 single-deck stall
+
+Erik reported an approximately 200 ms freeze every 1.5 bars with one track playing. On Deck A the report measured 1,064 callback intervals over 12.90 seconds. Twenty intervals lasted at least 50 ms and the longest lasted 344 ms. The largest measured display callback workload was 10.19 ms. The report logged zero audio deadline overruns, timestamp gaps and missing output frames. The report has no tile-boundary timestamps. [Build 385 record](../testing/builds/385.json)
+
+The retained tile controller replaced its hosted SwiftUI view and forced layout on each tile change. The recovery restores the earlier SwiftUI waveform path and keeps the stable arrangement data, batched viewport publication and deck readout changes. The next A10X check is the same single track at the same zoom. Device evidence is in `TestBuilds/r1079-retained-live-waveforms/build-385/`.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

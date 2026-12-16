@@ -13,7 +13,13 @@
   ],
   "verification": "The host clock check delivered 1,201 positions across nine waveform tiles and applied a jump on the same tick. The native Hot Cue replay, arrangement observation check, 20 beat-grid cases and 11 section rail cases passed. The first 90-second audio rehearsal logged one late host control timer wake with zero audio errors. The isolated repeat passed with all 4,320,256 frames saved, zero audio or control deadline misses and no silent frame inside the take. Build 385 installed and launched on the A10X. Device frame pacing and touch are pending.",
   "acceptance": "Run one normal two-deck mix on the A10X. Include ordinary loading, loops and Hot Cues. Compare sustained motion and touch response, and retain the app's playback phase report.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1080",
+      "report": "Erik reported a single-track freeze of about 200 ms every 1.5 bars on the A10X. The saved Deck A phase contained 20 callback gaps of at least 50 ms in 12.90 seconds, with a maximum of 344 ms. The audio report had zero deadline overruns or timestamp gaps."
+    }
+  ],
   "log": "TestBuilds/ipad/build-385.log",
   "build": 385,
   "app": "TestBuilds/ipad/385/GenErikDJ.app",
