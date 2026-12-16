@@ -7,9 +7,20 @@
   "buildSeconds": 224.98,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
   "requestIDs": ["R1077", "R1074"],
-  "verification": "The focused host check measured one-deck and two-deck phases with the real transport. It verified callback timing when a waveform client was absent and after scene suspension. The signed build installed and launched on the A10X. The physical comparison is pending.",
+  "verification": "All five focused host tests passed. The signed build installed and launched on the A10X. The app report captured one-deck and two-deck playback phases and Time Profiler sampled app CPU across both phases.",
   "acceptance": "Start with two loaded, stopped decks and both large waveforms visible. Keep both FX drawers closed. Play Deck A for 30 seconds, then play both decks for at least 30 seconds. Use Time Profiler and the app report to compare callback gaps, waveform updates and CPU work during each phase.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1077",
+      "report": "The A10X measured 51.8 callbacks per second in the first 29.88 seconds with A alone, 27.1 immediately before B, and 22.8 during the first 14.34 seconds with both playing. Both waveforms supplied positions in 325 of 327 intervals in that two-deck phase."
+    },
+    {
+      "date": "2026-12-16",
+      "request": "R1074",
+      "report": "Erik reported less smooth scrolling with both decks. Matched 12.37-second windows had 5,744 main-thread samples immediately before B and 7,440 with both decks. The run logged 8,443 audio callbacks with zero deadline overruns, timestamp gaps, render failures or missing output frames. The early A-only slowdown and sustained two-deck acceptance stay open. Evidence is in TestBuilds/r1077-waveform-timing/build-383/."
+    }
+  ],
   "log": "TestBuilds/ipad/build-383.log",
   "build": 383,
   "app": "TestBuilds/ipad/383/GenErikDJ.app",

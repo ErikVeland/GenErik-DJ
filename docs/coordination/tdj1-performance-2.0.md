@@ -130,6 +130,24 @@ Time Profiler recorded for 75.44 seconds. App CPU samples span 0.26 to 75.44 sec
 
 The app report contains six intervals with one scrolling waveform and zero with multiple waveforms. Five of the six intervals were at least 50 ms and the longest was 698 ms. This is too little data to quantify the slowdown. The report logged 11,284 audio callbacks with zero deadline overruns, timestamp gaps, render failures or missing output frames. It identifies the stereo master route with no listed controller. Evidence is in `TestBuilds/r1074-dual-deck/build-382-time-profiler/`. [Build 382 record](../testing/builds/382.json)
 
+#### Build 383 A10X one-deck and two-deck comparison
+
+Erik started with both tracks loaded and stopped, both large waveforms visible and both FX drawers closed. He confirmed that scrolling looked less smooth with both decks playing. The report now identifies each playback phase from the audio engine and counts callbacks with valid waveform positions for all playing decks.
+
+| Playback phase | Measured time | Callbacks per second | Gaps of at least 50 ms per second |
+| --- | ---: | ---: | ---: |
+| Deck A, first sample window | 29.88 s | 51.8 | 0.07 |
+| Deck A, immediately before B | 14.99 s | 27.1 | 3.67 |
+| Both decks, first interval | 14.34 s | 22.8 | 5.23 |
+| Deck A, after the first two-deck interval | 5.48 s | 26.1 | 4.20 |
+| Both decks, second interval | 5.75 s | 22.4 | 5.56 |
+
+The large drop started with A alone. Starting B then cut callback delivery by another 16% and increased long gaps by 43% against the preceding A-only interval. Both waveforms supplied positions in 325 of 327 intervals in the first two-deck phase. The synchronous display callback work peaked below 0.16 ms in the main comparison phases. The 8,443 audio callbacks had zero deadline overruns, timestamp gaps, render failures or missing output frames. All four thermal readings were serious. The route was stereo master with no listed controller. The table measures callback delivery. Presented frame rate requires a separate measurement.
+
+Time Profiler captured 110.35 seconds, with app CPU samples from 0.47 to 110.34 seconds. In matched 12.37-second windows immediately before and after B started, main-thread samples rose from 5,744 to 7,440. SwiftUI, AttributeGraph and Swift Observation rose from a combined 140 to 185 leaf samples per second. RenderBox fell from 79 to 73. During the 292 ms two-deck gap, sampled app stacks included the deck time readout, performance dock, playback monitor and arrangement views.
+
+The trace points to main-thread view updates as a contributor to the added two-deck stutter. The next scoped change is to update the time row and deck controls only when their displayed values change, then repeat the phased test. The cause of the earlier A-only drop and the contribution of each view remain open. The first trace also needs a longer uninterrupted two-deck window for sustained acceptance. Evidence is in `TestBuilds/r1077-waveform-timing/build-383/`. [Build 383 record](../testing/builds/383.json)
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.
