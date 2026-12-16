@@ -4,6 +4,65 @@ import Testing
 
 @testable import TDJInterface
 
+@Test(arguments: [false, true], [-1.0, 1.0]) @MainActor
+func fastWaveformThrowKeepsScratchAndPeerAudioContinuous(playing: Bool, direction: Double) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44_100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let playback = model.playback
+    let core = playback.core
+    let rate = track.analysis.sampleRate
+    let cuePCM = (0..<Int(track.analysis.frameCount)).flatMap { frame -> [Float] in
+        let signal = Float(sin(Double(frame) * 220 * 2 * .pi / rate)) * 0.25
+        return [signal, signal]
+    }
+    let cue = try PCMAsset(interleavedStereo: cuePCM, sampleRate: rate)
+    let peer = try PCMAsset(interleavedStereo: Array(repeating: 0.2, count: 24_000), sampleRate: rate)
+    let peerID = try core.load(peer, deck: .a, grid: nil, synced: false, keylock: false)
+    try core.play(deck: .a, generation: peerID)
+    try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: cue, synced: false,
+                            sourceFrame: 3 * rate)
+    model.loaded[.b] = track.id
+    if playing { try playback.play(.b) }
+    try core.setMixer(.crossfader, value: 0)
+    try core.setMixer(.cueBlend, value: 0)
+    try core.setMixer(.monitor, value: 1)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    _ = core.renderBusesOffline(frames: 1024)
+    let peerOnly = core.renderBusesOffline(frames: 512)
+    try #require(peerOnly.left.allSatisfy { $0 > 0 })
+    model.refreshPlayback()
+
+    let span = rate * 2
+    let gesture = WaveformGestureSession()
+    let start = ProcessInfo.processInfo.systemUptime
+    func send(_ phase: SurfaceEvent.Phase, displacement: Double, at frame: Int) {
+        gesture.handle(.init(phase: phase, points: [.init(id: 1, x: 0.5 + displacement * direction, y: 0.5)],
+                             ending: phase == .ended ? [1] : [], timestamp: start + Double(frame) / rate),
+                       model: model, deck: .b, span: span)
+    }
+    send(.began, displacement: 0, at: 0)
+    _ = core.renderBusesOffline(frames: 512)
+    let anchor = try #require(core.snapshot()?.b.sourceFrame)
+    for (index, displacement) in [0.03, 0.10, 0.25].enumerated() {
+        let before = try #require(core.snapshot()?.b.sourceFrame)
+        send(.moved, displacement: displacement, at: 512 * (index + 1))
+        let target = anchor - direction * displacement * span
+        #expect(abs(try #require(model.viewport[.b]) - target) < 0.001)
+        #expect(abs(try #require(core.snapshot()?.b.sourceFrame) - before) < 0.001)
+        let audio = core.renderBusesOffline(frames: 512)
+        #expect(audio.left == peerOnly.left && audio.right == peerOnly.right)
+        #expect((audio.cueLeft.map(abs).max() ?? 0) > 0.1)
+        #expect((try #require(core.snapshot()?.b.sourceFrame) - before) * direction < 0)
+    }
+    send(.ended, displacement: 0.32, at: 2048)
+    await playback.flushSourcePreparations()
+    let landing = try #require(core.snapshot()?.b)
+    #expect(abs(landing.sourceFrame - (anchor - direction * 0.25 * span)) < 0.001)
+    #expect(landing.phase == (playing ? .playing : .paused) && !landing.touchActive)
+    #expect(core.renderBusesOffline(frames: 512).left == peerOnly.left)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func slowWaveformMovementFollowsFingerAndStopsWhenHeld() async throws {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
@@ -15,25 +74,30 @@ import Testing
     model.load(trackID: track.id, deck: .a)
     await model.flushWrites()
     model.performance.waveformScratchAudio = true
-    model.viewport[.a] = 96000
+    model.jump(96000, deck: .a, quantized: false)
+    await model.playback.flushSourcePreparations()
+    model.viewport[.a] = 87000
     let session = WaveformGestureSession()
-    func send(_ phase: SurfaceEvent.Phase, _ x: Double) {
+    let time = ProcessInfo.processInfo.systemUptime
+    func send(_ phase: SurfaceEvent.Phase, _ x: Double, _ elapsed: Double) {
         session.handle(
-            .init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)], ending: phase == .ended ? [1] : []), model: model,
+            .init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)], ending: phase == .ended ? [1] : [],
+                  timestamp: time + elapsed), model: model,
             deck: .a, span: 96000)
     }
-    send(.began, 0.5)
-    send(.moved, 0.52)
+    send(.began, 0.5, 0)
+    send(.moved, 0.52, 0.016)
     #expect(abs(try #require(model.viewport[.a]) - 94080) < 0.00001)
     #expect(model.playbackSnapshot?.a.touchActive == true)
-    // Movement below the former per-event cutoff must keep its direction.
-    send(.moved, 0.521)
+    #expect(model.playbackSnapshot?.a.sourceFrame == 96000)
+    _ = model.playback.core.renderOffline(frames: 128)
+    let audible = try #require(model.playback.core.snapshot()?.a.sourceFrame)
+    send(.moved, 0.521, 0.032)
     #expect(try #require(model.playbackSnapshot?.a.performanceRate) < 0)
-    send(.moved, 0.5205)
+    #expect(model.playbackSnapshot?.a.sourceFrame == audible)
+    send(.moved, 0.51, 0.048)
     #expect(try #require(model.playbackSnapshot?.a.performanceRate) > 0)
-    send(.moved, 0.5205)
-    #expect(model.playbackSnapshot?.a.performanceRate == 0)
-    // A held waveform stays at the finger position.
+    // The waveform stays at the finger while the held scratch becomes silent.
     try await Task.sleep(for: .milliseconds(250))
     model.refreshPlayback()
     #expect(model.playbackSnapshot?.a.performanceRate == 0)
@@ -42,8 +106,9 @@ import Testing
     model.refreshPlayback()
     #expect(model.playbackSnapshot?.a.sourceFrame == beforeHold)
     #expect(model.playbackSnapshot?.a.phase == .playing)
-    send(.ended, 0.5205)
+    send(.ended, 0.49, 0.31)
     #expect(model.playbackSnapshot?.a.touchActive == false)
+    #expect(abs(try #require(model.playbackSnapshot?.a.sourceFrame) - 95040) < 0.00001)
     await model.finishForShutdown()
 }
 
@@ -88,14 +153,14 @@ import Testing
     model.refreshPlayback()
     #expect(model.playbackSnapshot?.a.phase == .paused)
     let editedGrid = try #require(model.playbackSnapshot?.a.grid)
-    let restartPosition = beatFix ? atStop : target
+    let restartPosition = beatFix ? atStop : (atStop + target) / 2
     if beatFix {
         #expect(editedGrid.anchorFrame > originalGrid.anchorFrame)
         #expect(editedGrid.bpm == originalGrid.bpm)
         model.toggleGridEditing(deck: .a)
     } else {
         #expect(editedGrid == originalGrid)
-        #expect(abs(try #require(model.viewport[.a]) - target) < 0.0001)
+        #expect(abs(try #require(model.viewport[.a]) - restartPosition) < 0.0001)
     }
     #expect(abs(try #require(model.playbackSnapshot?.a.sourceFrame) - restartPosition) < 0.0001)
     model.pressPlay(deck: .a, vinylStop: false)
@@ -124,7 +189,7 @@ import Testing
     await model.playback.flushSourcePreparations()
     let result = try #require(model.playback.core.snapshot())
     #expect(result.a.phase == .playing && !result.a.touchActive && result.a.synced)
-    let target = (0.8 - 0.49) * span
+    let target = (0.8 - 0.5) * span
     if snap {
         #expect(abs(try #require(result.syncPhaseError(.a))) < 0.001)
         #expect(abs(result.a.sourceFrame - target) > 1)
@@ -135,7 +200,7 @@ import Testing
 }
 
 @Test(arguments: [true, false]) @MainActor
-func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
+func stoppedWaveformDragParksAtLastMoveAndZ1StartsThere(synced: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(streaming: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
@@ -150,16 +215,16 @@ func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
     send(.began, 0.9)
     send(.moved, 0.2)
     send(.ended, 0.19)
-    let target = (0.9 - 0.19) * span
+    let target = (0.9 - 0.2) * span
     let reports = try ([0, 2, 0x12, 0x12] as [UInt8]).map { try performanceZ1Report(buttons: $0) }
     model.receiveZ1Reports(reports, refresh: model.refreshPlayback)
     await model.playback.flushSourcePreparations()
     let state = try #require(model.playback.core.snapshot()?.a)
     #expect(state.phase == .playing && !state.touchActive && state.synced == synced)
     #expect(abs(state.sourceFrame - target) < 0.0001)
-    // The seek lands at 11.36 seconds. Render normal callbacks through the next click at 11.5 seconds.
+    // The seek lands at 11.2 seconds. Render through the next click at 11.5 seconds.
     var peak: Float = 0
-    for _ in 0..<64 {
+    for _ in 0..<128 {
         let audio = model.playback.core.renderOffline(frames: 128)
         peak = max(peak, audio.left.map(abs).max() ?? 0)
     }

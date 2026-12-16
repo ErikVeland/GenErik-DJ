@@ -175,6 +175,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     /// CUE button points, per deck, in source frames.
     public internal(set) var cuePoints: [DeckID: Double] = [:]
     public var viewport: [DeckID: Double] = [:]
+    var waveformDragOwners: [DeckID: ObjectIdentifier] = [:]
     public private(set) var applyingGrids: Set<DeckID> = []
     var adaptiveUndo: [String: [Preparation]] = [:]
     @ObservationIgnored private var gridInspectionMaps: [DeckID: (

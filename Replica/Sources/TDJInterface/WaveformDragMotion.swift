@@ -5,7 +5,7 @@ struct WaveformDragMotion {
     private(set) var frame: Double
     private(set) var velocity = 0.0
     private(set) var lastMovement: TimeInterval
-    private var anchorFrame: Double
+    private(set) var anchorFrame: Double
     private let anchorX: Double
     private var lastTime: TimeInterval
     let span: Double
@@ -32,11 +32,19 @@ struct WaveformDragMotion {
         lastMovement = time
     }
 
-    mutating func finish(x: Double, followsLift: Bool) {
-        if followsLift { frame = position(at: x) }
-    }
-
     private func position(at x: Double) -> Double {
         min(limit, max(0, anchorFrame - (x - anchorX) * span))
+    }
+}
+
+/// Smooths the scratch voice over the original renderer's twelve 128-frame blocks.
+struct WaveformScratchResponse {
+    private static let responseTime = 12.0 * 128 / 44_100
+    private var rate = 0.0
+
+    mutating func move(velocity: Double, elapsed: TimeInterval, sourceFramesPerSecond: Double) -> Double {
+        let target = min(4, max(-4, velocity / sourceFramesPerSecond))
+        rate += (target - rate) * (1 - exp(-elapsed / Self.responseTime))
+        return rate
     }
 }

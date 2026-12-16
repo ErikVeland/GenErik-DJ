@@ -2136,6 +2136,9 @@ enum RecordingOutputIndicator {
         }
         let playback = model.waveformPlayback(deck)
         let center = model.viewport[deck] ?? 0
+        if model.waveformDragOwners[deck] != nil, model.previewing.contains(deck) {
+            return .parked(center: center, playhead: center, leadIn: nil)
+        }
         let playhead = model.displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame ?? 0
         let leadIn = playback?.leadInSourceFrame
         if canFollow, let transport, transport.awaitsPlayback {

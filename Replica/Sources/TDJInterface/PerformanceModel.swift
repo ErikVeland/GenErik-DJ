@@ -240,7 +240,7 @@ extension ReplicaModel {
                 controllerCueContacts[deck] = nil
                 relinquishControllerJogForTouch(deck)
             }
-            if action != .touch || !enabled || !followsPosition || !hasPlaybackMonitor {
+            if action != .touch || !enabled || (!followsPosition && waveformDragOwners[deck] == nil) || !hasPlaybackMonitor {
                 refreshPlayback()
             }
         } catch { status = error.localizedDescription }

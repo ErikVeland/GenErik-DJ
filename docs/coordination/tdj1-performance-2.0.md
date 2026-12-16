@@ -218,6 +218,14 @@ Erik put individual frame drops aside and prioritised the feel of waveform throw
 
 GenErik uses the current playing position when it accepts the first drag move. It measures movement from the original finger position and uses the last tracked move on lift. Focused host checks cover motion before the first move, a rapid reversal, the final release and precise stopped placement. The physical feel remains open.
 
+#### Scratch audio during a waveform throw
+
+R1091 replays the TDJ1 1.6.8.67 ARMv7 UI packets through the ordinary drag controller and scratch renderer. The controller reads the source once, on the first move. All 16 cases send the last tracked position on lift, across both deck states, both directions, two speeds and two lift offsets. Lifts without a movement packet send no scratch request.
+
+The eight render cases use the variable-rate path in `0x1948dc` and `0x188068`. A movement changes the rate of the active scratch voice. Its cursor moves forward or backwards across callbacks as the rate builds. The movement also requests PCM at the indicated position. The playing cases prepare a replacement voice at lift. The stopped cases leave ordinary playback stopped. Evidence is in `TestBuilds/r1091-final-throws/`.
+
+GenErik now keeps one continuous scratch voice during the throw and smooths signed speed changes. The large waveform follows the finger and keeps the playhead centred during the drag. Both deck states use the first-move source and the last tracked position. GenErik retains its exact manual drop, with waveform snapping when enabled on a playing deck. The scratch response uses the archive's timing as a reference. Physical feel and sample-level equivalence remain open.
+
 #### Show the saved Music waveform during audio opening
 
 Erik reported that loading from Music was the largest slowdown in the build 377 mix. Build 378 returned to the deck after the opening waveform was ready. The browser still covered a saved waveform while the audio source opened.

@@ -23,26 +23,23 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     #expect(drag.frame == 12_000)
 }
 
-@Test func firstPlayingMoveUsesTheCurrentSourcePositionAndKeepsItThroughLift() {
+@Test func firstMoveUsesTheCurrentSourcePosition() {
     var drag = WaveformDragMotion(frame: 80_000, x: 0.5, time: 1, span: 20_000, limit: 200_000)
     drag.move(x: 0.5625, time: 1.08, liveAnchor: 84_000)
     #expect(drag.frame == 82_750)
     #expect(abs(drag.velocity + 15_625) < 0.001)
     drag.move(x: 0.25, time: 1.10)
     #expect(drag.frame == 89_000)
-    drag.finish(x: 0.2, followsLift: false)
     #expect(drag.frame == 89_000)
 }
 
-@Test func playingDragUsesLastMoveAndStoppedPlacementUsesTheLift() {
-    var drag = WaveformDragMotion(frame: 80_000, x: 0.25, time: 1, span: 96_000, limit: 200_000)
-    drag.move(x: 0.5, time: 1.01)
-    #expect(abs(drag.velocity + 2_400_000) < 0.001)
-    var stopped = drag
-    drag.finish(x: 0.625, followsLift: false)
-    stopped.finish(x: 0.625, followsLift: true)
-    #expect(drag.frame == 56_000)
-    #expect(stopped.frame == 44_000)
+@Test func scratchAudioBuildsSpeedAndCanReverseWithTheFinger() {
+    var response = WaveformScratchResponse()
+    let first = response.move(velocity: 960_000, elapsed: 0.01, sourceFramesPerSecond: 48_000)
+    let second = response.move(velocity: 960_000, elapsed: 0.01, sourceFramesPerSecond: 48_000)
+    let reverse = response.move(velocity: -960_000, elapsed: 0.02, sourceFramesPerSecond: 48_000)
+    #expect(0 < first && first < second && second < 4)
+    #expect(-4 < reverse && reverse < 0)
 }
 
 @Test func coldWaveformPreviewCapsBandColumnsWithoutChangingSourceAlignment() {

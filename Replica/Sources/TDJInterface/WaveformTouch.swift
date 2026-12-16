@@ -285,6 +285,7 @@ enum GridWaveformTap {
     private var scratchContact: Int?
     private var gestureSpan = TouchGestureValue()
     private var motion: WaveformDragMotion?
+    private var scratchResponse = WaveformScratchResponse()
     private var motionTask: Task<Void, Never>?
     private var directActive = false
     private var beganStopped = false
@@ -408,6 +409,7 @@ enum GridWaveformTap {
         guard directActive else { return }
         directActive = false
         audition = false
+        if model.waveformDragOwners[deck] == ObjectIdentifier(self) { model.waveformDragOwners[deck] = nil }
         if activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
             model.previewing.remove(deck)
             if let frame {
@@ -426,15 +428,17 @@ enum GridWaveformTap {
             model.refreshPlayback()
         } catch { model.status = error.localizedDescription }
     }
-    private func applyMotion(frame: Double, velocity: Double, model: ReplicaModel, deck: DeckID) {
+    private func applyMotion(_ motion: WaveformDragMotion, elapsed: TimeInterval, model: ReplicaModel, deck: DeckID) {
         guard let track = model.track(deck) else { return }
+        model.waveformDragOwners[deck] = ObjectIdentifier(self)
         model.previewing.insert(deck)
         let speed = model.playbackSnapshot?[deck].speed ?? 1
-        let rate =
-            model.performance.waveformScratchAudio
-            ? min(4, max(-4, velocity / (track.analysis.sampleRate * max(0.001, speed)))) : 0
-        model.perform(.touch, deck: deck, value: frame, touchRate: rate, followsPosition: true)
-        model.viewport[deck] = frame
+        let rate = model.performance.waveformScratchAudio ? scratchResponse.move(
+            velocity: motion.velocity, elapsed: elapsed,
+            sourceFramesPerSecond: track.analysis.sampleRate * max(0.001, speed)) : 0
+        // The scratch voice starts at the anchor and changes speed as the finger moves.
+        model.perform(.touch, deck: deck, value: motion.anchorFrame, touchRate: rate, followsPosition: !directActive)
+        model.viewport[deck] = motion.frame
         directActive = true
         audition = true
     }
@@ -459,7 +463,8 @@ enum GridWaveformTap {
                     return
                 }
                 self.motionTask = nil
-                self.applyMotion(frame: motion.frame, velocity: 0, model: model, deck: deck)
+                self.scratchResponse = WaveformScratchResponse()
+                model.perform(.touch, deck: deck, value: motion.anchorFrame, touchRate: 0)
                 return
             }
         }
@@ -579,7 +584,6 @@ enum GridWaveformTap {
         }
         if initial.isEmpty {
             guard event.phase == .began else { return }
-            let catching = directActive
             stopMotion(model: model, deck: deck)
             if event.phase == .began, event.points.count == 1, first.x.isFinite, span.isFinite, span > 0,
                 let preview = model.viewport[deck],
@@ -637,10 +641,10 @@ enum GridWaveformTap {
                 if step >= 1 { fittedLoopSliceFrames = step }
             }
             if !editingAtStart && !frozenAtStart, let track = model.track(deck) {
+                scratchResponse = WaveformScratchResponse()
                 motion = WaveformDragMotion(
                     frame: center, x: first.x, time: touchTime, span: span,
                     limit: Double(track.analysis.frameCount) - 1)
-                if catching { applyMotion(frame: center, velocity: 0, model: model, deck: deck) }
             }
         }
         if editingAtStart {
@@ -810,26 +814,22 @@ enum GridWaveformTap {
                         audition = true
                     }
                 }
-            } else if event.phase == .moved || event.phase == .ended,
-                directActive || moved && abs(dx) > abs(dy) * 0.3
+            } else if event.phase == .moved, first.x != lastScratchX,
+                directActive || moved && abs(dx) > abs(dy) * 0.3, var motion
             {
-                if event.phase == .ended {
-                    motion?.finish(x: first.x, followsLift: beganStopped || !directActive)
-                    directActive = motion != nil
-                } else if first.x != lastScratchX {
-                    // TDJ1 latches the live source on the first move and uses the touch-down X for displacement.
-                    let liveAnchor: Double?
-                    if !beganStopped, !directActive, let generation = model.playback.generations[deck] {
-                        liveAnchor = model.playback.core.waveformPosition(deck: deck, generation: generation)?.frame
-                    } else {
-                        liveAnchor = nil
-                    }
-                    motion?.move(x: first.x, time: touchTime, liveAnchor: liveAnchor)
-                    if let motion {
-                        applyMotion(frame: motion.frame, velocity: motion.velocity, model: model, deck: deck)
-                        monitorHold(model: model, deck: deck)
+                // The first move latches the source on both playing and stopped decks.
+                var anchor: Double?
+                if !directActive, let generation = model.playback.generations[deck] {
+                    anchor = model.playback.core.waveformPosition(deck: deck, generation: generation)?.frame
+                    if anchor == nil, let state = model.playback.core.snapshot()?[deck], state.generation == generation {
+                        anchor = state.waveformFrame
                     }
                 }
+                let elapsed = max(0.001, touchTime - motion.lastMovement)
+                motion.move(x: first.x, time: touchTime, liveAnchor: anchor.map { model.boundedFrame($0, deck: deck) })
+                self.motion = motion
+                applyMotion(motion, elapsed: elapsed, model: model, deck: deck)
+                monitorHold(model: model, deck: deck)
                 lastScratchX = first.x
             }
         }
