@@ -1,0 +1,29 @@
+{
+  "notes": "R1084 reuses waveform image layers and follows queued synced starts on the first display tick.",
+  "sourceCommit": "4d1515fff4a4ff00af9140c3feffbcab736512bb",
+  "sourceSHA256": "051e52aab3eb18033af1e518a82adc4591be6a24fd1c6f25f218bf84a12ba298",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 125.45,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": ["R1084", "R1074"],
+  "verification": "Host checks passed for fixed image slots, shared pixel spacing and cropping the one-pixel border. The transport replay started the queued deck at the expected Beat Lock output frame. The waveform used the first playing position before the next control refresh. The signed app installed and iPadOS accepted launch on the A10X.",
+  "acceptance": "Bring Deck B in with Sync during a normal two-deck mix. Check the moment the tracks first align and the scroll cadence once both are playing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-390.log",
+  "build": 390,
+  "app": "TestBuilds/ipad/390/GenErikDJ.app",
+  "appSHA256": "d182d8bb4e7929e64176a55b0bd7cdd6a9154653a878a8f98ce52061ee336393",
+  "state": "testing",
+  "createdUTC": "2026-12-16T08:21:03.084824+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/390/GenErikDJ.app.dSYM",
+    "sha256": "f509da4ae8ed128b466edf4775d65c2e898a6f94c5699b5970cfeeb5b2456f75",
+    "uuids": {
+      "arm64": "57E21A7B-34C8-3C18-AB8D-82A47505E9E2"
+    }
+  },
+  "installedUTC": "2026-12-16T08:21:18.306330+00:00",
+  "launchedUTC": "2026-12-16T08:21:18.600632+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

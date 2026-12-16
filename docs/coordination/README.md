@@ -4,6 +4,8 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
+**Build 390** is installed on the A10X. A queued waveform follows its first playing position and the renderer reuses the image layers as the decks scroll. The synced start and sustained mix need an A10X retest. [Build record](../testing/builds/390.json)
+
 **Build 389.** Erik reported better cueing and starting on Deck B. The first synced start and steady two-deck playback still stutter. The longest paired stretch delivered 117 display callbacks per second, with gaps up to 29 ms. [Device report](tdj1-performance-2.0.md#build-389-synced-start-and-two-deck-microstutter) · [Build record](../testing/builds/389.json)
 
 **Build 388.** Deck A ran smoothly on its own in the latest test. Erik reported large stutters while lining up and starting Deck B, then smaller stutters with both playing. The app logged 338 ms and 330 ms display callback gaps around the Deck B transition. [Device report](tdj1-performance-2.0.md#build-388-deck-b-transition) · [Build record](../testing/builds/388.json)
