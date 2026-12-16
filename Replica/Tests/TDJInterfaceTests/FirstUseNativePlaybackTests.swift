@@ -1,4 +1,5 @@
 import AVFoundation
+import CTDJAudioSource
 import CTDJTransport
 import Foundation
 @testable import TDJCore
@@ -369,6 +370,99 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
         #expect(keptWaveform)
         #expect(model.browserVisible)
     }
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func musicCueTimingKeepsThePlayPressWhileTheSourceIsHeld() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let url = root.appendingPathComponent("cue.caf")
+    let audioFormat = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+    let tone = try #require(AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: 48_000))
+    tone.frameLength = 48_000
+    try #require(tone.floatChannelData)[0].initialize(repeating: 0, count: 48_000)
+    try #require(tone.floatChannelData)[1].initialize(repeating: 0.25, count: 48_000)
+    do {
+        let file = try AVAudioFile(forWriting: url, settings: audioFormat.settings)
+        try file.write(from: tone)
+        try file.write(from: tone)
+    }
+    let provider = DirectNativeLibrary(url: url)
+    let model = try ReplicaModel(
+        root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let playback = model.playback
+    playback.updateOutputDevice([AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1")])
+    let peer = try PCMAsset(interleavedStereo: Array(repeating: 0.1, count: 96_000), sampleRate: 48_000)
+    let generation = try playback.core.load(peer, deck: .a, grid: nil)
+    try playback.core.play(deck: .a, generation: generation)
+    _ = playback.core.renderOffline(frames: 128)
+    let gate = AsyncStream<Void>.makeStream()
+    provider.openingGate = gate.stream
+    defer { gate.continuation.finish() }
+
+    func latestTiming() throws -> [String: Any] {
+        let data = try JSONEncoder().encode(model.performanceHealth.report)
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try #require((json["musicCueTimings"] as? [[String: Any]])?.last)
+    }
+
+    model.loadNativeMusic(provider.item, deck: .b)
+    model.pressPlay(deck: .b)
+    #expect(model.playWhenReady.contains(.b))
+    let before = try latestTiming()
+    let selected = try #require(before["selectionUptimeNanoseconds"] as? UInt64)
+    let pressed = try #require(before["playPressUptimeNanoseconds"] as? UInt64)
+    #expect(pressed >= selected)
+    #expect(before["outputAtPlayPress"] as? String == "Z1")
+    #expect(before["firstZ1CueRenderUptimeNanoseconds"] == nil)
+
+    gate.continuation.finish()
+    await model.flushNativeMusicLoads()
+    await model.flushTransportRequests()
+    #expect(playback.core.snapshot()?.b.phase == .playing)
+    let after = try latestTiming()
+    #expect(after["playPressUptimeNanoseconds"] as? UInt64 == pressed)
+    #expect(after["firstZ1CueRenderUptimeNanoseconds"] == nil)
+
+    let format = try AudioOutputRoute.masterAndHeadphones.format(sampleRate: 48_000, device: "Z1")
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 128))
+    buffer.frameLength = 128
+    let owner = playback.core.nativeAudioRenderOwnership(metrics: nil)
+    let source = try #require(TDJNativeAudioSource(
+        channels: 4, core: owner.engineHandle, recording: owner.recordingHandle, metrics: nil,
+        traceThreadCPU: false, validationSilence: false, keepAlive: owner))
+    func render() throws {
+        var timestamp = AudioTimeStamp()
+        var silence: ObjCBool = false
+        try #require(source.renderBlock(&silence, &timestamp, buffer.frameLength, buffer.mutableAudioBufferList) == noErr)
+        model.refreshPlayback()
+    }
+
+    try playback.core.setMixer(.crossfader, value: 0)
+    try playback.core.setMixer(.monitor, value: 1)
+    try playback.core.setMixer(.cueBlend, value: 0)
+    try playback.core.setMixer(.cue, value: 1, deck: .a)
+    try playback.core.setMixer(.cue, value: 1, deck: .b)
+    try render()
+    #expect(try latestTiming()["firstZ1CueRenderUptimeNanoseconds"] == nil)
+    try playback.core.setMixer(.cue, value: 0, deck: .b)
+    for _ in 0..<8 { try render() }
+
+    source.setMeasuresZ1Cue(true)
+    try render()
+    let channels = try #require(buffer.floatChannelData)
+    #expect(UnsafeBufferPointer(start: channels[2], count: 128).contains { $0 != 0 })
+    #expect(try latestTiming()["firstZ1CueRenderUptimeNanoseconds"] == nil)
+
+    try playback.core.setMixer(.cue, value: 1, deck: .b)
+    for _ in 0..<8 { try render() }
+    let measured = try latestTiming()
+    let headphone = try #require(measured["firstZ1CueRenderUptimeNanoseconds"] as? UInt64)
+    #expect(headphone >= pressed)
+    #expect(measured["playToZ1CueRenderMilliseconds"] as? Double == Double(headphone - pressed) / 1_000_000)
+    try render()
+    #expect(try latestTiming()["firstZ1CueRenderUptimeNanoseconds"] as? UInt64 == headphone)
     await model.finishForShutdown()
 }
 

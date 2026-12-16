@@ -1770,6 +1770,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
         } else {
             cancelNativeMusicLoad(deck: deck)
+            if deck == .b { performanceHealth.cancelMusicCueLoad() }
         }
         do { if try performance.installTraktorCues(for: track) { savePerformance() } } catch {
             status = error.localizedDescription
@@ -1849,6 +1850,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     fluxEnabled: recallState?.fluxEnabled ?? false,
                     committed: { [weak self = self] generation in
                         guard let self else { return }
+                        if deck == .b, let nativeLoadOwner {
+                            self.performanceHealth.acceptMusicCueLoad(owner: nativeLoadOwner, generation: generation)
+                        }
                         var acceptedTrack = preparedSourceTrack
                         if acceptedTrack.preparation.correctedKey != keyIntent.effective {
                             if let current = self.storedLibrary.track(id: trackID),
@@ -1945,7 +1949,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 if pendingLoadPlay[deck] == (nativeLoadOwner ?? token) {
                     pendingLoadPlay[deck] = nil
                     let source: PlaybackInputSource = pendingControllerPlay.remove(deck) == nil ? .touch : .controller
-                    pressPlay(deck: deck, vinylStop: false, source: source)
+                    pressPlay(deck: deck, vinylStop: false, source: source, replayingLoadPlay: true)
                 }
                 warmCuePositions(deck: deck)
                 prepareWaveform(preparedSourceTrack)
@@ -2065,6 +2069,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     func cancelDeckLoadIntent(deck: DeckID) {
+        if deck == .b { performanceHealth.cancelMusicCueLoad() }
         pendingLoadPlay.removeValue(forKey: deck)
         pendingControllerPlay.remove(deck)
         deckAnalysisTasks[deck]?.cancel()
@@ -2655,7 +2660,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if let error = playback.recordingError { status = error }
         }
         let (snapshot, messages) = playback.snapshotAndMessages()
-        if let snapshot { performanceDisplayFrames?.observePlayback(snapshot) }
+        if let snapshot {
+            performanceDisplayFrames?.observePlayback(snapshot)
+            performanceHealth.observeZ1Cue(snapshot.b)
+        }
         if !storeAccess.hasActivePerformance, snapshot?.anyDeckActive == true || isRecording {
             storeAccess.beginPerformance()
         }
@@ -2760,7 +2768,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         pressPlay(deck: deck, vinylStop: vinylStop, source: .touch)
     }
 
-    func pressPlay(deck: DeckID, vinylStop: Bool? = nil, source: PlaybackInputSource) {
+    func pressPlay(
+        deck: DeckID, vinylStop: Bool? = nil, source: PlaybackInputSource, replayingLoadPlay: Bool = false
+    ) {
+        if deck == .b, !replayingLoadPlay {
+            performanceHealth.recordMusicPlayPress(output: playback.automaticOutputDevice ?? playback.outputRoute.rawValue)
+        }
         controllerPausedJogs[deck] = nil
         cancelCloudSyncForPlayback()
         if source == .controller, storeAccess.controllerLimitReached {
@@ -2771,6 +2784,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if preparingTrack.contains(deck) {
             guard let owner = nativeMusic.loadOwners[deck] ?? loadTokens[deck] else { return }
             if pendingLoadPlay[deck] == owner {
+                if deck == .b { performanceHealth.cancelQueuedMusicPlay() }
                 pendingLoadPlay[deck] = nil
                 pendingControllerPlay.remove(deck)
             } else {

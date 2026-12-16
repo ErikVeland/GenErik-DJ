@@ -1722,6 +1722,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                     validationSilence: validationMode, keepAlive: ownership)
             else { throw TransportError.allocation }
             native.setMainCompressorEnabled(mainCompressorEnabled)
+            native.setMeasuresZ1Cue(originalZ1OutputID != nil)
             guard let source = native.makeNode(format: format) else { throw TransportError.allocation }
             engine.attach(source)
             engine.connect(source, to: engine.mainMixerNode, format: format)

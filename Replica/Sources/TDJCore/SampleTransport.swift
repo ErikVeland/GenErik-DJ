@@ -398,6 +398,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let leadInSourceFrame: Double?
     public let lastStartOutputFrame: UInt64
     public let lastMasterAudioFrame: UInt64?
+    package let firstZ1CueRenderUptimeNanoseconds: UInt64?
     fileprivate init(_ value: tdj_deck_snapshot) {
         recoveryArmed = value.recovery_armed != 0
         recoveryActive = value.recovery_active != 0
@@ -471,6 +472,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         leadInSourceFrame = phase == .queued ? value.lead_in_source_frame : nil
         lastStartOutputFrame = value.last_start_frame
         lastMasterAudioFrame = value.last_master_audio_frame
+        firstZ1CueRenderUptimeNanoseconds = value.first_z1_cue_render_ns == 0 ? nil : value.first_z1_cue_render_ns
     }
 }
 

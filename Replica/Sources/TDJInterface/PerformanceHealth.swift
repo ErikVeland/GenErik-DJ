@@ -1,8 +1,18 @@
 import Darwin
+import CTDJTransport
 import Foundation
 import TDJCore
 
 struct PerformanceHealthReport: Encodable, Sendable {
+    struct MusicCueTiming: Encodable, Sendable {
+        let selectionUptimeNanoseconds: UInt64
+        var playPressUptimeNanoseconds: UInt64?
+        var outputAtPlayPress: String?
+        var firstZ1CueRenderUptimeNanoseconds: UInt64?
+        var selectionToPlayMilliseconds: Double?
+        var playToZ1CueRenderMilliseconds: Double?
+        var selectionToZ1CueRenderMilliseconds: Double?
+    }
     struct Audio: Codable, Sendable {
         let callbacks: UInt64
         let deadlineOverruns: UInt64
@@ -49,6 +59,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
     var maximumMonitorGapSeconds = 0.0
     var firstSample: Sample?
     var samples: [Sample] = []
+    var musicCueTimings: [MusicCueTiming] = []
 
     func write(to url: URL) throws {
         var ordered = self
@@ -81,6 +92,9 @@ struct PerformanceHealthReport: Encodable, Sendable {
     private var lastTick: Double?
     private var nextSample = 0.0
     private var replacement = 0
+    private var musicCueOwner: UUID?
+    private var musicCueGeneration: UInt64?
+    private var musicCueChanged = false
     var filename: String { "performance-\(report.build)-\(report.id).json" }
 
     init(sampleLimit: Int = 720, interval: Double = 30) {
@@ -93,13 +107,64 @@ struct PerformanceHealthReport: Encodable, Sendable {
 
     func resetMonitorClock() { lastTick = nil }
 
+    static func musicCueClock() -> UInt64 { tdj_cue_timing_now_ns() }
+
+    func recordMusicSelection(owner: UUID, at time: UInt64) {
+        musicCueOwner = owner
+        musicCueGeneration = nil
+        if report.musicCueTimings.count == 16 { report.musicCueTimings.removeFirst() }
+        report.musicCueTimings.append(.init(selectionUptimeNanoseconds: time))
+    }
+
+    func acceptMusicCueLoad(owner: UUID, generation: UInt64) {
+        if musicCueOwner == owner { musicCueGeneration = generation }
+    }
+
+    func cancelMusicCueLoad() {
+        musicCueOwner = nil
+        musicCueGeneration = nil
+    }
+
+    func recordMusicPlayPress(output: String) {
+        guard musicCueOwner != nil, let index = report.musicCueTimings.indices.last,
+            report.musicCueTimings[index].playPressUptimeNanoseconds == nil else { return }
+        let now = Self.musicCueClock()
+        let selection = report.musicCueTimings[index].selectionUptimeNanoseconds
+        guard now >= selection else { return }
+        report.musicCueTimings[index].playPressUptimeNanoseconds = now
+        report.musicCueTimings[index].outputAtPlayPress = output
+        report.musicCueTimings[index].selectionToPlayMilliseconds = Double(now - selection) / 1_000_000
+        musicCueChanged = true
+    }
+
+    func cancelQueuedMusicPlay() {
+        guard musicCueOwner != nil, let index = report.musicCueTimings.indices.last else { return }
+        report.musicCueTimings[index].playPressUptimeNanoseconds = nil
+        report.musicCueTimings[index].outputAtPlayPress = nil
+        report.musicCueTimings[index].selectionToPlayMilliseconds = nil
+        musicCueChanged = true
+    }
+
+    func observeZ1Cue(_ deck: DeckPlaybackSnapshot) {
+        guard musicCueGeneration == deck.generation, let now = deck.firstZ1CueRenderUptimeNanoseconds,
+            let index = report.musicCueTimings.indices.last,
+            let pressed = report.musicCueTimings[index].playPressUptimeNanoseconds, now >= pressed else { return }
+        let selection = report.musicCueTimings[index].selectionUptimeNanoseconds
+        report.musicCueTimings[index].firstZ1CueRenderUptimeNanoseconds = now
+        report.musicCueTimings[index].playToZ1CueRenderMilliseconds = Double(now - pressed) / 1_000_000
+        report.musicCueTimings[index].selectionToZ1CueRenderMilliseconds = Double(now - selection) / 1_000_000
+        musicCueChanged = true
+        cancelMusicCueLoad()
+    }
+
     func observe(at uptime: Double, force: Bool = false,
                  capture: (Double) -> PerformanceHealthReport.Sample) -> PerformanceHealthReport? {
         if let lastTick, uptime >= lastTick {
             report.maximumMonitorGapSeconds = max(report.maximumMonitorGapSeconds, uptime - lastTick)
         }
         lastTick = uptime
-        guard force || uptime >= nextSample else { return nil }
+        guard force || musicCueChanged || uptime >= nextSample else { return nil }
+        musicCueChanged = false
         if started == nil { started = uptime }
         nextSample = uptime + interval
         let sample = capture(max(0, uptime - (started ?? uptime)))

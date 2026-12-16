@@ -19,7 +19,7 @@ struct NativeSourceContext {
     tdj_callback_metrics *metrics;
     uint32_t channels;
     bool traceCPU, validationSilence;
-    std::atomic<uint32_t> mainCompressorEnabled{0};
+    std::atomic<uint32_t> mainCompressorEnabled{0}, measuresZ1Cue{0};
     NativeSourceContext(tdj_engine *e, tdj_recording *r, tdj_callback_metrics *m, uint32_t c, bool trace, bool silence)
         : core(e), recording(r), metrics(m), channels(c), traceCPU(trace), validationSilence(silence) {}
 };
@@ -81,7 +81,8 @@ extern "C" __attribute__((noinline)) OSStatus tdj_native_source_render(NativeSou
         const bool rendered = context->validationSilence
             ? tdj_render_recorded_buses(context->core, context->recording, count, left, right, cueLeft, cueRight)
             : tdj_render_device_buses(context->core, context->recording, count, left, right, cueLeft, cueRight,
-                                      context->mainCompressorEnabled.load(std::memory_order_relaxed) != 0);
+                                      context->mainCompressorEnabled.load(std::memory_order_relaxed) != 0,
+                                      split && context->measuresZ1Cue.load(std::memory_order_relaxed) != 0);
         if (!rendered && metrics)
             tdj_callback_metrics_failure(metrics);
         if (context->validationSilence)
@@ -180,6 +181,9 @@ static void reap_source(NativeSourceRetirement *retirement, uint32_t delay_ms) {
 }
 - (void)setMainCompressorEnabled:(BOOL)enabled {
     _context->mainCompressorEnabled.store(enabled != NO, std::memory_order_relaxed);
+}
+- (void)setMeasuresZ1Cue:(BOOL)enabled {
+    _context->measuresZ1Cue.store(enabled != NO, std::memory_order_relaxed);
 }
 - (nullable AVAudioSourceNode *)makeNodeWithFormat:(AVAudioFormat *)format {
     if (_node || format.sampleRate <= 0)

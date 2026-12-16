@@ -18,6 +18,11 @@
       "request": "R1088",
       "report": "Erik selected a Music track and pressed Play on Deck B straight away while Deck A played. The A10X report observed A alone for 2.959 seconds before B entered playback at 23:42:41.684 AEST. Both decks played for 5.470 seconds. Across 2,814 audio callbacks, the report recorded zero deadline overruns, timestamp gaps, render failures or missing output frames. The sample reported stereo master output. The report has no timestamps for the selection, Play press or first headphone audio. The library history corroborated the transition time but had no matching load event. The selection-to-headphones time remains unmeasured.",
       "evidence": "TestBuilds/r1088-music-cue-ready/build-393/performance-393-5619EC92-75DB-41CD-96E7-DBC1123246EE.json"
+    },
+    {
+      "date": "2026-12-16",
+      "request": "R1086",
+      "report": "Erik reported that waveform throws still felt different from TDJ on both playing and stopped tracks. Build 393 was the installed test build. Physical throw parity remains open."
     }
   ],
   "log": "TestBuilds/ipad/build-393.log",

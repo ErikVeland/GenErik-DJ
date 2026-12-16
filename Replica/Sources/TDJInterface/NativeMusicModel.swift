@@ -638,10 +638,12 @@ extension ReplicaModel {
         deck: DeckID, selection: MusicLibraryItem? = nil, libraryPresentation: LibraryLoadPresentation? = nil,
         recalledTrackID: String? = nil, resolve: @escaping @MainActor () async -> MusicLibraryItem?
     ) -> Task<Void, Never>? {
+        let selectedAt = deck == .b && selection?.isOnDevice == true ? PerformanceHealthRecorder.musicCueClock() : nil
         let state = nativeMusic
         let recalling = recalledTrackID != nil
         guard !state.closed else { return nil }
-        guard playback.core.snapshot()?[deck].phase.active != true else {
+        let snapshot = playback.core.snapshot()
+        guard snapshot?[deck].phase.active != true else {
             status = TransportError.protectedDeck.localizedDescription
             return nil
         }
@@ -651,6 +653,9 @@ extension ReplicaModel {
         cancelDeckLoadIntent(deck: deck)
         let token = UUID()
         state.loadOwners[deck] = token
+        if let selectedAt, snapshot?.a.phase == .playing {
+            performanceHealth.recordMusicSelection(owner: token, at: selectedAt)
+        }
         preparingNativeMusic.insert(deck)
         pendingNativeSelection[deck] = selection
         if let selection, let known = preparedTrack(for: selection) {

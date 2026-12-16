@@ -7,6 +7,7 @@
 #include <float.h>
 #include <math.h>
 #include <string.h>
+#include <time.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -85,7 +86,8 @@ typedef struct {
     uint64_t stem_mix;
     uint32_t stem_sends;
     bool stem_split;
-    uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame, waveform_jump_revision;
+    uint64_t generation, last_start, last_master_audio_frame, first_z1_cue_render_ns;
+    uint64_t scratch_keylock_return_frame, waveform_jump_revision;
     uint64_t scratch_resume_at, stopped_report_frame, jump_request_frame, splice_command;
     uint64_t terminal_flux_fade_start, terminal_flux_end;
     uint64_t pad_preview_return_frame;
@@ -143,7 +145,7 @@ typedef struct {
 
 // Atomic fields make the snapshot race-free under the C memory model.
 typedef struct {
-    _Atomic uint64_t generation, last_start, last_master_audio_frame, waveform_jump_revision;
+    _Atomic uint64_t generation, last_start, last_master_audio_frame, first_z1_cue_render_ns, waveform_jump_revision;
     _Atomic int32_t state, synced, keylock, groove_sync;
     _Atomic uint8_t sync_phase;
     _Atomic bool hotcue_hold;
@@ -5668,6 +5670,7 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->last_start, d->last_start);
         atomic_store(&p->waveform_jump_revision, d->waveform_jump_revision);
         atomic_store(&p->last_master_audio_frame, d->last_master_audio_frame);
+        atomic_store(&p->first_z1_cue_render_ns, d->first_z1_cue_render_ns);
         atomic_store(&p->state, d->state);
         atomic_store(&p->synced, d->synced);
         atomic_store(&p->sync_phase, d->sync_phase);
@@ -5847,6 +5850,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&p->last_start, 0);
         atomic_init(&p->waveform_jump_revision, 0);
         atomic_init(&p->last_master_audio_frame, 0);
+        atomic_init(&p->first_z1_cue_render_ns, 0);
         atomic_init(&p->state, 0);
         atomic_init(&p->synced, 0);
         atomic_init(&p->groove_sync, 0);
@@ -8941,38 +8945,44 @@ bool tdj_render(tdj_engine *e, uint32_t count, float *left, float *right) {
     return tdj_render_buses(e, count, left, right, NULL, NULL);
 }
 typedef enum { MAIN_OUTPUT_RAW, MAIN_OUTPUT_BYPASS, MAIN_OUTPUT_COMPRESS } main_output_mode;
+uint64_t tdj_cue_timing_now_ns(void) {
+    struct timespec time;
+    if (clock_gettime(CLOCK_MONOTONIC, &time) != 0)
+        return 0;
+    return (uint64_t)time.tv_sec * 1000000000u + (uint64_t)time.tv_nsec;
+}
 static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
-                                  float *cue_left, float *cue_right, main_output_mode main_output);
+                                  float *cue_left, float *cue_right, main_output_mode main_output, bool measure_z1_cue);
 bool tdj_render_buses(tdj_engine *e, uint32_t count, float *left, float *right, float *cue_left, float *cue_right) {
     return tdj_render_recorded_buses(e, NULL, count, left, right, cue_left, cue_right);
 }
 static bool render_recorded_buses(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
-                                  float *cue_left, float *cue_right, main_output_mode main_output) {
+                                  float *cue_left, float *cue_right, main_output_mode main_output, bool measure_z1_cue) {
 #if defined(__aarch64__) || defined(__arm64__)
     if (!count)
-        return render_buses_internal(e, recording, count, left, right, cue_left, cue_right, main_output);
+        return render_buses_internal(e, recording, count, left, right, cue_left, cue_right, main_output, measure_z1_cue);
     uint64_t saved_fpcr;
     __asm__ volatile("mrs %0, fpcr" : "=r"(saved_fpcr));
     const uint64_t render_fpcr = saved_fpcr | (UINT64_C(1) << 24);
     if (render_fpcr != saved_fpcr)
         __asm__ volatile("msr fpcr, %0" ::"r"(render_fpcr) : "memory");
-    const bool rendered = render_buses_internal(e, recording, count, left, right, cue_left, cue_right, main_output);
+    const bool rendered = render_buses_internal(e, recording, count, left, right, cue_left, cue_right, main_output, measure_z1_cue);
     if (render_fpcr != saved_fpcr)
         __asm__ volatile("msr fpcr, %0" ::"r"(saved_fpcr) : "memory");
     return rendered;
 #else
-    return render_buses_internal(e, recording, count, left, right, cue_left, cue_right, main_output);
+    return render_buses_internal(e, recording, count, left, right, cue_left, cue_right, main_output, measure_z1_cue);
 #endif
 }
 
 bool tdj_render_recorded_buses(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
                                float *cue_left, float *cue_right) {
-    return render_recorded_buses(e, recording, count, left, right, cue_left, cue_right, MAIN_OUTPUT_RAW);
+    return render_recorded_buses(e, recording, count, left, right, cue_left, cue_right, MAIN_OUTPUT_RAW, false);
 }
 bool tdj_render_device_buses(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
-                            float *cue_left, float *cue_right, bool main_compressor_enabled) {
+                            float *cue_left, float *cue_right, bool main_compressor_enabled, bool measure_z1_cue) {
     return render_recorded_buses(e, recording, count, left, right, cue_left, cue_right,
-                                 main_compressor_enabled ? MAIN_OUTPUT_COMPRESS : MAIN_OUTPUT_BYPASS);
+                                 main_compressor_enabled ? MAIN_OUTPUT_COMPRESS : MAIN_OUTPUT_BYPASS, measure_z1_cue);
 }
 
 static uint64_t saved_loop_file_block(const saved_loop_cache *slot, double position, double rate) {
@@ -9025,7 +9035,7 @@ static void update_saved_loop_file_pages(tdj_engine *e, unsigned index) {
 }
 
 static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
-                                  float *cue_left, float *cue_right, main_output_mode main_output) {
+                                  float *cue_left, float *cue_right, main_output_mode main_output, bool measure_z1_cue) {
     if (count && (!left || !right || ((cue_left == NULL) != (cue_right == NULL))))
         return false;
     if (atomic_flag_test_and_set_explicit(&e->render_busy, memory_order_acquire)) {
@@ -9292,11 +9302,12 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     unsigned eof_taper_frames = transport_edge_frames(e);
     uint32_t next_hotcue_segment = 0;
     tdj_recording_block capture = tdj_recording_begin_block(recording, count);
+    bool measuring_b_cue = measure_z1_cue && cue_left && !e->decks[1].first_z1_cue_render_ns;
     for (uint32_t f = 0; f < count; ++f) {
         bool segment_boundary = f == next_hotcue_segment;
         if (segment_boundary)
             next_hotcue_segment += hotcue_segment_frames;
-        double l = 0, r = 0, cl = 0, cr = 0;
+        double l = 0, r = 0, cl = 0, cr = 0, b_cue_peak = 0;
         double bass_samples[2][2], bass_levels[2];
         double duck[TDJ_DECK_COUNT];
         if (pattern_count) {
@@ -10190,6 +10201,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             cl += dl * cue;
             cr += dr * cue;
+            if (measuring_b_cue && i == 1 && d->state == TDJ_PLAYING && !d->touch_active && !preview_lead && cue > 0)
+                b_cue_peak = fmax(fabs(dl), fabs(dr)) * cue;
             audible[i] = level > 1e-7 && (fabs(dl) + fabs(dr)) > 1e-7;
             if (!master_audio_frames[i] && audible[i] && master > 1e-7 && !d->touch_active && !preview_lead)
                 master_audio_frames[i] = e->frame + 1;
@@ -10360,6 +10373,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 preview_next(&aux->preview, &preview, &hl, &hr);
             cue_left[f] = (float)(hl * monitor);
             cue_right[f] = (float)(hr * monitor);
+            if (measuring_b_cue && b_cue_peak * cue_mix * monitor >= 0.0001) {
+                e->decks[1].first_z1_cue_render_ns = tdj_cue_timing_now_ns();
+                measuring_b_cue = false;
+            }
         }
         e->frame++;
         if (e->running && !any_deck_active(e) && !(loop && (loop->armed || loop->recording || loop->playing))) {
@@ -10553,6 +10570,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .generation = atomic_load(&p->generation),
                                 .last_start_frame = atomic_load(&p->last_start),
                                 .last_master_audio_frame = atomic_load(&p->last_master_audio_frame),
+                                .first_z1_cue_render_ns = atomic_load(&p->first_z1_cue_render_ns),
                                 .state = atomic_load(&p->state),
                                 .synced = atomic_load(&p->synced),
                                 .sync_phase = atomic_load(&p->sync_phase),

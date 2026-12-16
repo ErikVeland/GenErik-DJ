@@ -238,7 +238,7 @@ typedef struct {
 } tdj_message;
 
 typedef struct {
-    uint64_t generation, last_start_frame, last_master_audio_frame;
+    uint64_t generation, last_start_frame, last_master_audio_frame, first_z1_cue_render_ns;
     int32_t state, synced, keylock, groove_sync;
     uint8_t sync_phase;
     double source_frame, scratch_report_frame, scratch_reserve_rate, source_bpm, local_bpm, target_beat, source_rate, lead_in_source_frame;
@@ -468,7 +468,8 @@ bool tdj_render_buses(tdj_engine *engine, uint32_t count, float *left, float *ri
 bool tdj_render_recorded_buses(tdj_engine *engine, tdj_recording *recording, uint32_t count, float *left, float *right,
                                float *cue_left, float *cue_right);
 bool tdj_render_device_buses(tdj_engine *engine, tdj_recording *recording, uint32_t count, float *left, float *right,
-                            float *cue_left, float *cue_right, bool main_compressor_enabled);
+                            float *cue_left, float *cue_right, bool main_compressor_enabled, bool measure_z1_cue);
+uint64_t tdj_cue_timing_now_ns(void);
 #ifdef __cplusplus
 }
 #endif

@@ -234,6 +234,14 @@ When the other deck plays, a local Music load at the start of the file can now u
 
 Both 44.1 kHz host cases submitted after two blocks, down from 11. Deck B played in the headphones with the crossfader closed. Deck A's master matched the uninterrupted control sample for sample, and Deck B reported zero missing output frames in the checked audio. Seven focused cases passed. Logs are in `TestBuilds/r1088-music-cue-ready/`.
 
+#### Time the Music load to Z1 headphone cue
+
+Build 393 recorded Deck B entering playback. It had no timestamps for track selection, the Play press or the headphone cue signal. R1089 uses one monotonic clock for all three markers. The report gives selection-to-Play, Play-to-output and total elapsed time in milliseconds.
+
+The last marker is the first Deck B cue signal at or above −80 dBFS that the app renders for channels 3 and 4 of the original Z1. The detector uses the cue, cue-mix and monitor gains. It measures app render time. The Z1 hardware, headphones and the listener add time outside that measurement.
+
+The host check held the Music source open and verified that queued Play kept the original press timestamp. It then routed independent signals from Deck A and Deck B through the native four-channel renderer. Deck A alone and an unmarked output left the timing blank. Deck B's cue signal set the timestamp once. The app writes the result with the next performance report update. Logs are in `TestBuilds/r1089-z1-cue-timing/`.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.
