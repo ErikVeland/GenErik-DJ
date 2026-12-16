@@ -1,0 +1,32 @@
+{
+  "notes": "R1089 times Music selection, the physical Play press and Deck B audio rendered to the original Z1 headphones.",
+  "sourceCommit": "aa6727c1e0ed2d9258ada4ea4999a45714c4f008",
+  "sourceSHA256": "6183a9dd1d5dcd216fc5c22a9d90f65385194c9516d3ed9884808f7db9d9ac6f",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 186.12,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": [
+    "R1089",
+    "R1088"
+  ],
+  "verification": "Six focused host cases passed. The timing check preserved the original Play press through a held Music load, ignored Deck A and a non-Z1 render, and captured Deck B's first Z1 cue contribution once. Eight isolated Z1 route continuity cases passed. The signed app installed and iPadOS accepted launch on the A10X.",
+  "acceptance": "Run a normal mix with the original Z1 audio route. Keep Deck A playing, load a local Music track into Deck B, enable its headphone Cue and press Play. Check the selection-to-Play and Play-to-Z1 render intervals in the saved performance report.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-394.log",
+  "build": 394,
+  "app": "TestBuilds/ipad/394/GenErikDJ.app",
+  "appSHA256": "2fa6edfe13ff7fef4d0268619d2359d610386bd48c65dc67a90aa5815b2ee58c",
+  "state": "testing",
+  "createdUTC": "2026-12-16T13:59:44.294283+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/394/GenErikDJ.app.dSYM",
+    "sha256": "3d45b09ff031a361dc2186514ee1a543399f1d8bc959882f1e22b2c303e3655f",
+    "uuids": {
+      "arm64": "A667307C-882E-3BC7-B5FC-AC2ACD7705B8"
+    }
+  },
+  "installedUTC": "2026-12-16T13:59:59.596669+00:00",
+  "launchedUTC": "2026-12-16T13:59:59.888248+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

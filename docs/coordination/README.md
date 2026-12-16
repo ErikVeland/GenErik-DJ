@@ -4,7 +4,7 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 393** is installed on the A10X. The incoming Music deck can cue and play from the decoded opening while the other deck plays. The host load used two PCM blocks before admission, down from 11. The feel of waveform throws and the time to cue still need a normal mix on the A10X. [Build record](../testing/builds/393.json)
+**Build 394** is installed on the A10X. The performance report now times Music selection, the Play press and Deck B's first cue signal rendered to the original Z1 headphones. The physical timing check is open. Erik also reports different waveform throw feel from TDJ on playing and stopped tracks. [Current build](../testing/builds/394.json) · [Throw feedback](../testing/builds/393.json)
 
 **Build 390.** Erik reported a large stall just before the decks aligned and a difference in the feel of fast waveform drags. The device report measured a 357 ms display callback gap just before both decks entered playback. [Device report](tdj1-performance-2.0.md#build-390-pre-alignment-stall-and-fast-drags) · [Build record](../testing/builds/390.json)
 

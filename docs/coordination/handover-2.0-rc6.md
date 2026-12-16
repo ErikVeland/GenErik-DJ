@@ -1,6 +1,6 @@
 # GenErik DJ 2.0 RC 6
 
-**Build 393**, from app source `8f486061`, is the latest RC 6 test app installed on the A10X. RC 6 started with signed iPad test build 356 and reports version 2.0.0 with developer controls enabled. [Current installation](../testing/builds/393.json) · [Original RC build](../testing/builds/356.json)
+**Build 394**, from app source `aa6727c1`, is the latest RC 6 test app installed on the A10X. RC 6 started with signed iPad test build 356 and reports version 2.0.0 with developer controls enabled. [Current installation](../testing/builds/394.json) · [Original RC build](../testing/builds/356.json)
 
 Erik reported a clean, paired two-deck mix on build 377 and TDJ1 with the original Z1. The Inspector Norse Hot Cue freeze did not recur. Erik signed off the FX drawers on build 379 and Deck B waveform visibility on build 380. Frame pacing with both decks playing, visual Pause feedback and first Play latency remain open. [Physical results](tdj1-performance-2.0.md)
 
@@ -58,6 +58,8 @@ Builds 376 and 377 corrected the recording name field and loop display, discarde
 Build 392 follows TDJ1's first-move anchor for a playing waveform and reveals a prepared local Music waveform while audio opens. The archive and host checks passed. The A10X accepted launch. Throw feel and time to cue need a normal mix on the iPad. [Throw evidence](tdj1-performance-2.0.md#latch-the-waveform-on-the-first-move) · [Music evidence](tdj1-performance-2.0.md#show-the-saved-music-waveform-during-audio-opening)
 
 Build 393 shortens the PCM wait before the incoming Music deck can cue and play. Host checks passed for audible cue on Deck B and continuous master audio on Deck A. The A10X accepted launch. The time saved on the iPad remains open. [Cue and Play evidence](tdj1-performance-2.0.md#get-the-incoming-music-deck-ready-for-cue-and-play)
+
+Build 394 records Music selection, Play and the first Deck B cue signal sent to the original Z1 output bus. The host timing and route continuity checks passed. The A10X accepted launch. The next normal mix can supply the iPad timing. [Timing evidence](tdj1-performance-2.0.md#time-the-music-load-to-z1-headphone-cue)
 
 ## Public release gates
 
