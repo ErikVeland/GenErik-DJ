@@ -1,0 +1,29 @@
+{
+  "notes": "R1085 matches the tracked waveform drag release and reduces playback refresh work during cueing.",
+  "sourceCommit": "785ec6e20b1c9751619f7630633d451a4add7825",
+  "sourceSHA256": "2b2fe601363740d178f14bfe6d008f67eedeea9fb239878a83e1864ee205c598",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 130.84,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": ["R1085", "R1084"],
+  "verification": "The archived TDJ1 touch replay matched release displacement across 48 fast and slow sequences. Host checks passed for rapid reversals, anchored movement and the playing and stopped release positions. Native transport replays kept Deck A sample-exact while Deck B dragged and released in both directions. The signed app installed and iPadOS accepted launch on the A10X.",
+  "acceptance": "Use quick drags in both directions on the large waveform, then cue and bring in Deck B with Sync during a normal mix. Check movement under the finger, release and any stall before alignment.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-391.log",
+  "build": 391,
+  "app": "TestBuilds/ipad/391/GenErikDJ.app",
+  "appSHA256": "5dd6c2bc5fdac38e196404d5e19f11941209441cb21ea617d3f983f985c3c2b2",
+  "state": "testing",
+  "createdUTC": "2026-12-16T08:35:57.889967+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/391/GenErikDJ.app.dSYM",
+    "sha256": "283f151161b22e2ccf7cc31aef7bb38b434f7e565c79b27c68a51a7e769c929d",
+    "uuids": {
+      "arm64": "9965085D-00FA-3ABB-9554-4C20229CE0F3"
+    }
+  },
+  "installedUTC": "2026-12-16T08:36:12.937858+00:00",
+  "launchedUTC": "2026-12-16T08:36:13.232059+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
