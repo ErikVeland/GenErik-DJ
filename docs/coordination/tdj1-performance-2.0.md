@@ -178,6 +178,10 @@ The host check verified lookup in both directions, stale-result rejection, the e
 
 Erik reported a brief stutter every two bars and clarified that the earlier intervals were in beats. The longer Deck A phase delivered 2,138 callback intervals in 17.96 seconds, or 119.0 callbacks per second. The longest gap was 17.46 ms. The report logged zero audio deadline overruns, timestamp gaps or missing output frames. The later Animation Hitches capture has app surfaces only through its first 1.38 seconds and does not cover the reported playback interval. The callback report confirms delivery timing. It leaves the brief visible stutter unexplained. Evidence is in `TestBuilds/r1081-waveform-raster/build-387/` and `TestBuilds/r1082-waveform-presentation/`. [Build 387 record](../testing/builds/387.json)
 
+#### Build 388 keeps waveform strips visible across the window change
+
+Build 387 switched the whole visible image when its tile changed. Build 388 keeps five smaller images around the playhead. Four images stay mounted when the window advances by one strip. The worker prepares another image at the edge. Adjacent images share the same horizontal source sample spacing. Host checks verified position continuity, forward and reverse lookups, section colour alignment and transparent headroom. The signed app installed and launched on the A10X. The same-track playback check remains open. [Build 388 record](../testing/builds/388.json)
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

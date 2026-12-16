@@ -1,0 +1,29 @@
+{
+  "notes": "R1082 keeps adjacent waveform strips mounted while the view scrolls across the preparation window.",
+  "sourceCommit": "4b30e39b728d1797fe9fc0b8605e3e2045482415",
+  "sourceSHA256": "7ace8d24ea28814d127ae595f90e538151b63f1dab53d28184f39651d8e97efa",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 124.92,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": ["R1082", "R1074"],
+  "verification": "Host checks verified that four of five waveform strips keep their screen positions at a window change. Adjacent strips share source sample spacing, and raster checks preserve section colours and headroom. The signed app installed and launched on the A10X. Visible playback still needs the same-track check.",
+  "acceptance": "Play the same track at the same zoom. Check the brief two-bar stutter and visible beat, section and loop alignment.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-388.log",
+  "build": 388,
+  "app": "TestBuilds/ipad/388/GenErikDJ.app",
+  "appSHA256": "cf111c56ce780ca0c76852d1b213a122ce4ae33491529266ea85f09a12e9b656",
+  "state": "testing",
+  "createdUTC": "2026-12-16T07:50:20.681914+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/388/GenErikDJ.app.dSYM",
+    "sha256": "2a5541efd3cb1ab768fb6e54ae181b041135475026b2d60f23da4612a8b8724a",
+    "uuids": {
+      "arm64": "C99F476A-247A-3BDE-A55B-E05DBF11F6D9"
+    }
+  },
+  "installedUTC": "2026-12-16T07:50:35.723234+00:00",
+  "launchedUTC": "2026-12-16T07:50:36.069538+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
