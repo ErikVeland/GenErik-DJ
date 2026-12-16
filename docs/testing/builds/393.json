@@ -1,0 +1,32 @@
+{
+  "notes": "R1088 starts a local Music deck from its decoded opening while the other deck plays.",
+  "sourceCommit": "8f48606189a1800562f904f49e66018d6ec7ad1a",
+  "sourceSHA256": "09d70fde289172b97240a2fc7776d7c9f5e9c7431de5daf33ed98786496e9d2d",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 163.83,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": [
+    "R1088",
+    "R1087"
+  ],
+  "verification": "Seven focused host cases passed. First and repeat Music loads submitted Deck B after two PCM blocks, down from 11. Deck B played in the headphones with the fader closed. Deck A's master matched the uninterrupted control sample for sample. Deck B reported zero missing output frames in the checked audio. iPadOS accepted launch on the A10X.",
+  "acceptance": "Check the wait for Cue and Play when loading the next local Music track into Deck B during a normal mix.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-393.log",
+  "build": 393,
+  "app": "TestBuilds/ipad/393/GenErikDJ.app",
+  "appSHA256": "9325eb0429780da542e114347304ad031f20b2e78db146ff629020aef316363b",
+  "state": "testing",
+  "createdUTC": "2026-12-16T13:03:12.274760+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/393/GenErikDJ.app.dSYM",
+    "sha256": "c7560a1793688440c54abf2046d0ba7c2c454a6718bc05b667007269ba5f5b9a",
+    "uuids": {
+      "arm64": "740A4B89-6CB2-32BE-A7C6-D706C5610873"
+    }
+  },
+  "installedUTC": "2026-12-16T13:03:27.140696+00:00",
+  "launchedUTC": "2026-12-16T13:03:27.482552+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

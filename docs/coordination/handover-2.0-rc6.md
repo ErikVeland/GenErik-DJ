@@ -1,6 +1,6 @@
 # GenErik DJ 2.0 RC 6
 
-**Build 392**, from app source `93cfb54c`, is the latest RC 6 test app installed on the A10X. RC 6 started with signed iPad test build 356 and reports version 2.0.0 with developer controls enabled. [Current installation](../testing/builds/392.json) · [Original RC build](../testing/builds/356.json)
+**Build 393**, from app source `8f486061`, is the latest RC 6 test app installed on the A10X. RC 6 started with signed iPad test build 356 and reports version 2.0.0 with developer controls enabled. [Current installation](../testing/builds/393.json) · [Original RC build](../testing/builds/356.json)
 
 Erik reported a clean, paired two-deck mix on build 377 and TDJ1 with the original Z1. The Inspector Norse Hot Cue freeze did not recur. Erik signed off the FX drawers on build 379 and Deck B waveform visibility on build 380. Frame pacing with both decks playing, visual Pause feedback and first Play latency remain open. [Physical results](tdj1-performance-2.0.md)
 
@@ -56,6 +56,8 @@ Builds 371 to 373 keep cue names, colours and cleared slots through section prep
 Builds 376 and 377 corrected the recording name field and loop display, discarded silent takes and brightened loop edges. Build 378 moved Music waveform presentation ahead of playback preparation. Builds 379 and 380 fixed the FX drawer overlap and the Deck B waveform handoff. Builds 381 and 382 reduce live UI work. The latest report measures display callbacks separately for one and multiple scrolling waveforms. [Current iPad work](tdj1-performance-2.0.md#build-381-one-deck-and-two-deck-playback)
 
 Build 392 follows TDJ1's first-move anchor for a playing waveform and reveals a prepared local Music waveform while audio opens. The archive and host checks passed. The A10X accepted launch. Throw feel and time to cue need a normal mix on the iPad. [Throw evidence](tdj1-performance-2.0.md#latch-the-waveform-on-the-first-move) · [Music evidence](tdj1-performance-2.0.md#show-the-saved-music-waveform-during-audio-opening)
+
+Build 393 shortens the PCM wait before the incoming Music deck can cue and play. Host checks passed for audible cue on Deck B and continuous master audio on Deck A. The A10X accepted launch. The time saved on the iPad remains open. [Cue and Play evidence](tdj1-performance-2.0.md#get-the-incoming-music-deck-ready-for-cue-and-play)
 
 ## Public release gates
 
