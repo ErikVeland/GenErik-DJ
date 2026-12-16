@@ -210,6 +210,8 @@ The TDJ1 1.6.8.67 ARMv7 touch replay varied the time between moves from 10 to 15
 
 Build 391 keeps the touch-down anchor through a rapid reversal and uses the touch timestamp for scratch speed. Lifting an active playing drag releases the last tracked position. A stopped drag places the playhead at the lift position. Ordinary moves submit audio and update the viewport directly. The existing playback monitor publishes transport state, which avoids a second full refresh on every move. The host replay matched 6,144 output samples from Deck A against the uninterrupted control in each drag direction. Build 391 installed and launched on the A10X. The pre-alignment stall and the physical feel remain open. [Build 391 record](../testing/builds/391.json)
 
+Erik tested build 391 and raised stutter and frame drops. The A10X had both GenErik DJ build 391 and TDJ1 1.6.8.67. A read-only USB inventory found 45 reports in GenErik DJ's shared reports folder. The newest was from build 390. No timing is available for the build 391 run. Erik asked to use his hands-on feedback in place of a filmed repeat. The archive replay supplies the release reference. A physical finding for the difference in throws between the two apps is still open. [Build 391 feedback](../testing/builds/391.json)
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

@@ -9,7 +9,13 @@
   "requestIDs": ["R1085", "R1084"],
   "verification": "The archived TDJ1 touch replay matched release displacement across 48 fast and slow sequences. Host checks passed for rapid reversals, anchored movement and the playing and stopped release positions. Native transport replays kept Deck A sample-exact while Deck B dragged and released in both directions. The signed app installed and iPadOS accepted launch on the A10X.",
   "acceptance": "Use quick drags in both directions on the large waveform, then cue and bring in Deck B with Sync during a normal mix. Check movement under the finger, release and any stall before alignment.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1085",
+      "report": "Erik tested build 391 on the A10X and raised stutter and frame drops. A USB inventory of the app's shared PerformanceReports directory found 45 reports, ending at build 390. There is no saved build 391 report to time the pre-alignment stall. The device inventory confirmed GenErik DJ build 391 and TDJ1 1.6.8.67. Erik declined a filmed repeat and asked to use his hands-on feedback. The archived TDJ1 release comparison remains the available gesture reference. Physical throw parity is open."
+    }
+  ],
   "log": "TestBuilds/ipad/build-391.log",
   "build": 391,
   "app": "TestBuilds/ipad/391/GenErikDJ.app",
