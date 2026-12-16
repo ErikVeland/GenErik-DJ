@@ -157,8 +157,7 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     #expect(layoutChanges.value == 0 && timeChanges.value == 0)
     #expect(playButtonChanges.value == 0)
 
-    try playback.core.seek(frame: 72_000, deck: deck, generation: generation)
-    _ = playback.core.renderOffline(frames: 128)
+    for _ in 0..<96 { _ = playback.core.renderOffline(frames: 512) }
     model.playbackSnapshot = try #require(playback.core.snapshot())
     #expect(model.deckTimeValues(deck) == .init(elapsed: 1, remaining: 2))
     #expect(timeChanges.value == 1 && playButtonChanges.value == 0)
@@ -188,6 +187,9 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     #expect(display.time(in: scale) == .init(elapsed: 0, remaining: 2))
     #expect(display.tempoText == "120.1")
     #expect(timeChanges.value == 1 && tempoChanges.value == 1)
+
+    display.updateTime(frame: 175, scale: scale)
+    #expect(display.time(in: scale) == .init(elapsed: 1, remaining: 1))
 }
 
 @Test @MainActor func iPadQueuedPlayFeedbackFollowsTheAudioClock() throws {

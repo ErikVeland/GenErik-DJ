@@ -6,7 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
-| R1078 | A10X playback pacing. | Update the time readout and deck controls when their displayed values change. | Use stable presentation values for elapsed time, remaining time, tempo, the arrangement ending cue and the dock Loop button. Compare early Deck A, late Deck A and both decks on the A10X. |
+| R1078 | A10X playback pacing. | Update the time readout and deck controls when their displayed values change. | Build 384 uses stable values for elapsed time, remaining time, tempo, the arrangement ending cue and the dock Loop button. Compare early Deck A, late Deck A and both decks on the A10X. [Build record](../testing/builds/384.json) |
 | R1077 | A10X measurement verified on build 383. | Measure callback timing with one and both decks playing. | Five focused host tests passed. The A10X recorded both playback phases and valid positions from both waveforms in 325 of 327 intervals in the first two-deck phase. [Trace results](tdj1-performance-2.0.md#build-383-a10x-one-deck-and-two-deck-comparison) |
 | R1076 | A10X Play delay. | Start a loaded deck promptly when the DJ presses Play. | Erik heard Deck A within one second on build 382. The long build 381 start did not recur in this run. Capture the next slow start from the Play press through audible output. [Build 382 trace](tdj1-performance-2.0.md#build-382-a10x-time-profiler) |
 | R1075 | A10X verified on build 380. | Keep the loaded deck's waveform visible through Play and Pause. | Erik confirmed that Deck B's waveform remains visible through Play and Pause while Deck A plays on the A10X. [Build record](../testing/builds/380.json) |

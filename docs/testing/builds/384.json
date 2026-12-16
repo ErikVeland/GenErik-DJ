@@ -1,0 +1,29 @@
+{
+  "notes": "R1078 updates the time, tempo, ending cue and Loop button from stable deck display values.",
+  "sourceCommit": "1c0bc6f190346669fd5ba0a7e2ce0a3e7e3a409d",
+  "sourceSHA256": "3c2d8d957479d6fea69d21680719c02f5ff548de8208aa2aa4ba062ff28aeeb0",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 255.72,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": ["R1078", "R1074"],
+  "verification": "The focused host check verified fractional remaining time, tempo rounding and observation when displayed values change. Eight standalone checks against the production modules verified deck layout, time labels and the Play button across all four decks in both the performance and editing layouts. The signed build installed and launched on the A10X. The phased device retest is pending.",
+  "acceptance": "Load the same tracks as build 383. Start with both decks stopped, both large waveforms visible and both FX drawers closed. Play Deck A alone for at least 45 seconds, then play both decks for at least 35 seconds. Compare early and late A-only callback timing, two-deck timing, and main-thread work. Check the time, tempo and transport indicators during the test.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-384.log",
+  "build": 384,
+  "app": "TestBuilds/ipad/384/GenErikDJ.app",
+  "appSHA256": "5851bf9129942779d894fdb237565f94bd344ef933a958db474c3c56b654f30d",
+  "state": "testing",
+  "createdUTC": "2026-12-16T05:34:04.378865+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/384/GenErikDJ.app.dSYM",
+    "sha256": "458cf103e60866c5f29396aa754e5ee609b89a49471fb99c211c2476d0933288",
+    "uuids": {
+      "arm64": "BF011989-98FA-32D3-AC44-5C4CB829381B"
+    }
+  },
+  "installedUTC": "2026-12-16T05:34:22.389322+00:00",
+  "launchedUTC": "2026-12-16T05:34:22.852523+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
