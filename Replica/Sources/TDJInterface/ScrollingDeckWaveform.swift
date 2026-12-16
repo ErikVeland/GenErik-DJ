@@ -54,8 +54,6 @@ import SwiftUI
     let loop: WaveformLoopBounds?
     let position: DeckWaveformPosition
     let size: CGSize
-    @Environment(\.isSceneCaptured) private var isSceneCaptured
-    @Environment(\.performanceDisplayFrames) private var displayFrames
     @StateObject private var clock = WaveformDisplayClock()
 
     var body: some View {
@@ -102,18 +100,14 @@ import SwiftUI
             PerformanceOverlay(model: model, deck: deck, span: span, center: center)
         }.frame(width: size.width, height: size.height).clipped()
             .onChange(of: position.playingGeneration, initial: true) { _, generation in
-                guard let generation else {
+                guard let generation, let frames = model.performanceDisplayFrames else {
                     clock.stop()
                     return
                 }
                 let core = model.playback.core
-                let frames = displayFrames ?? PerformanceDisplayFrames(isCaptured: isSceneCaptured)
-                clock.start(on: frames) { [deck, generation] in
+                clock.start(on: frames, deck: deck) { [deck, generation] in
                     core.waveformDisplayPosition(deck: deck, generation: generation)
                 }
-            }
-            .onChange(of: isSceneCaptured) { _, captured in
-                if displayFrames == nil { clock.setCaptured(captured) }
             }
             .onDisappear { clock.stop() }
     }

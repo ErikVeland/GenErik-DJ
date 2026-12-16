@@ -1,5 +1,6 @@
 import QuartzCore
 import SwiftUI
+import TDJCore
 
 #if os(iOS)
 import UIKit
@@ -40,6 +41,27 @@ struct ScrollingWaveformTiming: Codable, Sendable {
     }
 }
 
+struct PlaybackDisplayPhaseTiming: Codable, Sendable {
+    let playingDecks: [DeckID]
+    let startedAtUnixSeconds: Double
+    var endedAtUnixSeconds: Double?
+    var arrivals = PerformanceDisplayFrameTiming()
+    var intervalsWithAllWaveforms = 0
+    var longestGapEndedAtUnixSeconds: Double?
+    var totalCallbackWorkSeconds = 0.0
+    var maximumCallbackWorkSeconds = 0.0
+
+    mutating func record(_ interval: Double, allWaveforms: Bool, work: Double) {
+        if interval >= 0.05, interval > arrivals.maximumIntervalSeconds {
+            longestGapEndedAtUnixSeconds = Date().timeIntervalSince1970 - work
+        }
+        arrivals.record(interval)
+        if allWaveforms { intervalsWithAllWaveforms += 1 }
+        totalCallbackWorkSeconds += work
+        maximumCallbackWorkSeconds = max(maximumCallbackWorkSeconds, work)
+    }
+}
+
 @MainActor final class PerformanceDisplayFrames {
     private final class Subscription {
         weak var client: (any PerformanceDisplayFrameClient)?
@@ -47,12 +69,15 @@ struct ScrollingWaveformTiming: Codable, Sendable {
     }
 
     private var subscriptions: [Subscription] = []
-    private var isActive = true
+    private var isActive: Bool
     private var isCaptured: Bool
     private var lastDelivery: Double?
     private var lastWaveformCount = 0
+    private var playingDecks: UInt8 = 0
+    private var lastPlaybackDelivery: (time: Double, waveforms: UInt8)?
     private(set) var timing = PerformanceDisplayFrameTiming()
     private(set) var waveformTiming = ScrollingWaveformTiming()
+    private(set) var playbackTiming: [PlaybackDisplayPhaseTiming] = []
 
     #if os(iOS)
     private var link: CADisplayLink?
@@ -68,7 +93,10 @@ struct ScrollingWaveformTiming: Codable, Sendable {
     }
     #endif
 
-    init(isCaptured: Bool = false) { self.isCaptured = isCaptured }
+    init(isCaptured: Bool = false, isActive: Bool = true) {
+        self.isCaptured = isCaptured
+        self.isActive = isActive
+    }
 
     func add(_ client: any PerformanceDisplayFrameClient) {
         guard !subscriptions.contains(where: { $0.client === client }) else { return }
@@ -88,6 +116,20 @@ struct ScrollingWaveformTiming: Codable, Sendable {
         guard active != isActive else { return }
         isActive = active
         if active { subscriptions.removeAll { $0.client == nil } }
+        updatePlaybackPhase()
+        updateLink()
+    }
+
+    func observePlayback(_ snapshot: PlaybackSnapshot) {
+        setPlayingDecks(snapshot.deckIDs.reduce(into: UInt8(0)) { mask, deck in
+            if snapshot[deck].phase == .playing { mask |= 1 << deck.transportIndex }
+        })
+    }
+
+    private func setPlayingDecks(_ mask: UInt8) {
+        guard mask != playingDecks else { return }
+        playingDecks = mask
+        updatePlaybackPhase()
         updateLink()
     }
 
@@ -100,17 +142,23 @@ struct ScrollingWaveformTiming: Codable, Sendable {
     }
 
     func deliverFrame(at time: Double, deliveredAt: Double? = nil) {
-        guard isActive, !subscriptions.isEmpty else { return }
+        guard isActive, !subscriptions.isEmpty || playingDecks != 0 else { return }
         let delivery = deliveredAt ?? time
-        let previousDelivery = lastDelivery
-        lastDelivery = delivery
+        let previousDelivery = subscriptions.isEmpty ? nil : lastDelivery
+        lastDelivery = subscriptions.isEmpty ? nil : delivery
+        let measuredDecks = playingDecks
+        let workStarted = measuredDecks == 0 ? 0 : CACurrentMediaTime()
         var needsCleanup = false
         var waveformCount = 0
+        var deliveredWaveforms: UInt8 = 0
         for subscription in subscriptions {
             guard isActive else { break }
             if let client = subscription.client {
-                if client is WaveformDisplayClock { waveformCount += 1 }
                 client.displayFrame(at: time)
+                if let waveform = client as? WaveformDisplayClock {
+                    waveformCount += 1
+                    if let deck = waveform.deliveredDeck { deliveredWaveforms |= 1 << deck.transportIndex }
+                }
             } else { needsCleanup = true }
         }
         if let previousDelivery, delivery > previousDelivery {
@@ -121,16 +169,36 @@ struct ScrollingWaveformTiming: Codable, Sendable {
             }
         }
         lastWaveformCount = waveformCount
+        if isActive, measuredDecks != 0, playingDecks == measuredDecks {
+            if let prior = lastPlaybackDelivery, delivery > prior.time {
+                let allWaveforms = (prior.waveforms & deliveredWaveforms & measuredDecks) == measuredDecks
+                playbackTiming[playbackTiming.count - 1].record(
+                    delivery - prior.time, allWaveforms: allWaveforms, work: CACurrentMediaTime() - workStarted)
+            }
+            lastPlaybackDelivery = (delivery, deliveredWaveforms)
+        }
         if needsCleanup {
             subscriptions.removeAll { $0.client == nil }
             updateLink()
         }
     }
 
+    private func updatePlaybackPhase() {
+        lastPlaybackDelivery = nil
+        let now = Date().timeIntervalSince1970
+        if !playbackTiming.isEmpty, playbackTiming[playbackTiming.count - 1].endedAtUnixSeconds == nil {
+            playbackTiming[playbackTiming.count - 1].endedAtUnixSeconds = now
+        }
+        guard isActive, playingDecks != 0 else { return }
+        if playbackTiming.count == 32 { playbackTiming.removeFirst() }
+        let decks = DeckID.allCases.filter { playingDecks & (1 << $0.transportIndex) != 0 }
+        playbackTiming.append(.init(playingDecks: decks, startedAtUnixSeconds: now))
+    }
+
     private func updateLink() {
         if !isActive || subscriptions.isEmpty { lastDelivery = nil }
         #if os(iOS)
-        if isActive && !subscriptions.isEmpty {
+        if isActive && (!subscriptions.isEmpty || playingDecks != 0) {
             guard link == nil else { return }
             let target = DisplayLinkTarget(self)
             let link = CADisplayLink(target: target, selector: #selector(DisplayLinkTarget.tick(_:)))
@@ -158,16 +226,20 @@ extension EnvironmentValues {
 
 @MainActor final class WaveformDisplayClock: ObservableObject, PerformanceDisplayFrameClient {
     @Published private(set) var frame: Double?
+    private(set) var deliveredDeck: DeckID?
+    private var deck: DeckID?
     private var frames: PerformanceDisplayFrames?
     private var read: (() -> (frame: Double, framesPerSecond: Double, jumpRevision: UInt64)?)?
     private var previousTime: Double?
     private var previousJumpRevision: UInt64?
 
     func start(
-        on frames: PerformanceDisplayFrames, read: @escaping () -> (frame: Double, framesPerSecond: Double, jumpRevision: UInt64)?
+        on frames: PerformanceDisplayFrames, deck: DeckID? = nil,
+        read: @escaping () -> (frame: Double, framesPerSecond: Double, jumpRevision: UInt64)?
     ) {
         disconnect()
         self.frames = frames
+        self.deck = deck
         self.read = read
         let sample = read()
         frame = sample?.frame
@@ -175,13 +247,11 @@ extension EnvironmentValues {
         frames.add(self)
     }
 
-    func setCaptured(_ captured: Bool) {
-        frames?.setCaptured(captured)
-    }
-
     func displayFrame(at time: Double) {
         defer { previousTime = time }
+        deliveredDeck = nil
         guard let sample = read?() else { return }
+        deliveredDeck = deck
         var next = sample.frame
         if sample.jumpRevision == previousJumpRevision, let frame, let previousTime {
             let elapsed = time - previousTime
@@ -205,6 +275,8 @@ extension EnvironmentValues {
     private func disconnect() {
         frames?.remove(self)
         frames = nil
+        deliveredDeck = nil
+        deck = nil
         previousTime = nil
         previousJumpRevision = nil
         read = nil

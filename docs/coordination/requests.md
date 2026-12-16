@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1077 | A10X playback diagnosis. | Measure callback timing with one and both decks playing. | Record playing-deck changes from the audio engine and report how often each playing deck supplied a waveform update. Repeat the phased test on the A10X and compare the CPU samples with the callback gaps. |
 | R1076 | A10X Play delay. | Start a loaded deck promptly when the DJ presses Play. | Erik heard Deck A within one second on build 382. The long build 381 start did not recur in this run. Capture the next slow start from the Play press through audible output. [Build 382 trace](tdj1-performance-2.0.md#build-382-a10x-time-profiler) |
 | R1075 | A10X verified on build 380. | Keep the loaded deck's waveform visible through Play and Pause. | Erik confirmed that Deck B's waveform remains visible through Play and Pause while Deck A plays on the A10X. [Build record](../testing/builds/380.json) |
 | R1074 | A10X playback blocker. | Keep frame motion and visual transport feedback fluid through a sustained mix. | Erik again reported less smooth scrolling with both decks playing on build 382. The report recorded six intervals with one scrolling waveform and zero with multiple waveforms. The measured pacing comparison and visual Pause feedback remain open. [Build 382 trace](tdj1-performance-2.0.md#build-382-a10x-time-profiler) |

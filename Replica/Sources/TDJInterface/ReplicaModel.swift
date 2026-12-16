@@ -161,7 +161,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var gridWaveformContacts: [DeckID: ObjectIdentifier] = [:]
     @ObservationIgnored var gridViewportBeforeInspection: [DeckID: Double] = [:]
     @ObservationIgnored weak var gridInspectionFrames: PerformanceDisplayFrames?
-    @ObservationIgnored weak var performanceDisplayFrames: PerformanceDisplayFrames?
+    #if os(iOS)
+        @ObservationIgnored let performanceDisplayFrames =
+            UIDevice.current.userInterfaceIdiom == .pad ? PerformanceDisplayFrames(isActive: false) : nil
+    #else
+        @ObservationIgnored let performanceDisplayFrames: PerformanceDisplayFrames? = nil
+    #endif
     @ObservationIgnored var gridInspectionSettlements: [DeckID: GridInspectionSettlement] = [:]
     var gridInspectionZoom: [DeckID: Double] = [:]
     public var gridTapMode: Set<DeckID> = []
@@ -2647,6 +2652,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if let error = playback.recordingError { status = error }
         }
         let (snapshot, messages) = playback.snapshotAndMessages()
+        if let snapshot { performanceDisplayFrames?.observePlayback(snapshot) }
         if !storeAccess.hasActivePerformance, snapshot?.anyDeckActive == true || isRecording {
             storeAccess.beginPerformance()
         }

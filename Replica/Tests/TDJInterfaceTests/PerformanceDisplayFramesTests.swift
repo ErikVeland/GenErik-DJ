@@ -123,6 +123,54 @@ import Testing
     #expect(frames.timing.intervals == 7)
 }
 
+@Test @MainActor func displayTimingFollowsPlayingDecksThroughMissingWaveformClients() throws {
+    let core = try SampleTransport(sampleRate: 48_000)
+    let asset = try PCMAsset(interleavedStereo: Array(repeating: 0.15, count: 96_000), sampleRate: 48_000)
+    let a = try core.load(asset, deck: .a, grid: nil)
+    let b = try core.load(asset, deck: .b, grid: nil)
+    try core.play(deck: .a, generation: a)
+    _ = core.renderBusesOffline(frames: 512)
+
+    let display = PerformanceDisplayFrames()
+    display.observePlayback(try #require(core.snapshot()))
+    display.deliverFrame(at: 1)
+    display.deliverFrame(at: 1.02)
+    #expect(display.playbackTiming.count == 1)
+    #expect(display.playbackTiming.first?.playingDecks == [.a])
+    #expect(display.playbackTiming.first?.arrivals.intervals == 1)
+    #expect(display.playbackTiming.first?.intervalsWithAllWaveforms == 0)
+
+    let left = WaveformDisplayClock()
+    let right = WaveformDisplayClock()
+    left.start(on: display, deck: .a) { core.waveformDisplayPosition(deck: .a, generation: a) }
+    try core.play(deck: .b, generation: b)
+    _ = core.renderBusesOffline(frames: 512)
+    display.observePlayback(try #require(core.snapshot()))
+    display.deliverFrame(at: 3)
+    display.deliverFrame(at: 3.02)
+    right.start(on: display, deck: .b) { core.waveformDisplayPosition(deck: .b, generation: b) }
+    display.deliverFrame(at: 3.04)
+    display.deliverFrame(at: 3.10)
+    right.stop()
+    display.deliverFrame(at: 3.12)
+
+    let both = try #require(display.playbackTiming.last)
+    #expect(display.playbackTiming.count == 2)
+    #expect(display.playbackTiming.first?.endedAtUnixSeconds != nil)
+    #expect(both.playingDecks == [.a, .b])
+    #expect(both.arrivals.intervals == 4)
+    #expect(both.arrivals.intervalsAtLeast50Milliseconds == 1)
+    #expect(both.intervalsWithAllWaveforms == 1)
+
+    display.setActive(false)
+    display.deliverFrame(at: 10)
+    display.setActive(true)
+    display.deliverFrame(at: 20)
+    display.deliverFrame(at: 20.02)
+    #expect(display.playbackTiming.count == 3)
+    #expect(display.playbackTiming.last?.arrivals.intervals == 1)
+}
+
 @Test @MainActor func frameDeliverySkipsClientsRemovedDuringTheTickAndDoesNotRetainThem() throws {
     let frames = PerformanceDisplayFrames()
     let first = DisplayFrameProbe()
