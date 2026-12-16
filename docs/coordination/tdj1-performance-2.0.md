@@ -168,6 +168,12 @@ The retained tile controller replaced its hosted SwiftUI view and forced layout 
 
 Erik reported a shorter stutter every bar. Build 386 recorded 35 gaps of at least 50 ms in 7.66 seconds with A alone. The longest gap was 116 ms, down from 344 ms in the earlier run. The longest measured callback workload was 0.14 ms. The 8,440 audio callbacks had zero deadline overruns, timestamp gaps, render failures or missing output frames. This report does not show which drawing work coincided with each gap. Device evidence is in `TestBuilds/r1081-waveform-raster/build-386/`. [Build 386 record](../testing/builds/386.json)
 
+#### Build 387 prepares waveform artwork ahead of playback
+
+The iPad prepares the three waveform bands on a serial background worker. The cache holds the current tile and the next tile in each direction. Regular scrolling can use the prepared images. A cold seek or a zoom change can still use the vector waveform until its image is ready. Beat lines, loop outlines and cue markers use the same source positions.
+
+The host check verified lookup in both directions, stale-result rejection, the exact section colour edge and transparent headroom. Ten 3,192 × 360 band tiles took 46.11 ms on average and 62.64 ms at most on the host worker. The A10X callback timing and visible stutter remain open. [Build 387 record](../testing/builds/387.json)
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

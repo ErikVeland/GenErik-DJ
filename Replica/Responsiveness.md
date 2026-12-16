@@ -8,6 +8,6 @@ PCM read-ahead has its own urgent worker and fixed memory budget. Analysis runs 
 
 The interface observes control values separately from moving playback state. Waveform indices and band summaries avoid full-track scans during drawing. Beat lines use musical timing directly and do not construct amplitude columns. Immutable library counts must not rescan the catalog during redraws.
 
-The iPad waveform uses the shared display link and reuses artwork between tile changes while its drawing inputs stay the same. The display callback supplies the playhead position. SwiftUI schedules waveform layout and drawing. Arrangement headers and markers observe their display values. A playback refresh publishes both viewport positions together.
+The iPad waveform uses the shared display link. A serial background worker prepares images for the visible waveform tile and its two neighbours. The display can use the regular waveform drawing path while new artwork prepares after a seek or zoom. Beat lines, markers and loop outlines use the original source positions. Arrangement headers and markers observe their display values. A playback refresh publishes both viewport positions together.
 
 See [streaming ownership](PCMStreamingDesign.md), [storage](Storage.md) and [current acceptance](../docs/coordination/release-gates.md). [Earlier measurements](https://github.com/ErikVeland/GenErik-DJ/blob/archive/pre-cleanup-2026-11-04/Replica/Responsiveness.md) retain their exact source and workload limits. Full-session A10X memory, thermal, audio and touch acceptance remains open.

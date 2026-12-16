@@ -1,0 +1,29 @@
+{
+  "notes": "R1081 prepares waveform artwork on a background worker before each tile is visible.",
+  "sourceCommit": "e7b2962100c8c8ca87d9ed34a83a7eba7c06ddc0",
+  "sourceSHA256": "538879676cf1761d94fb7ca5911377e80f76bbbd57acd66a865dce077f4dd6a8",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 118.86,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": ["R1081", "R1074"],
+  "verification": "Host raster checks passed for forward and reverse tile lookup, stale-result rejection, the section colour boundary and waveform headroom. The background replay rendered ten full-size 2x band tiles in a mean of 46.11 ms and a maximum of 62.64 ms on the Mac. The signed app installed and launched on the A10X. The one-bar stutter remains open until the device playback check.",
+  "acceptance": "Play the same track on one deck at the same zoom. Check the recurring one-bar stutter. Then use a normal two-deck mix to check sustained waveform motion and compare the app report.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-387.log",
+  "build": 387,
+  "app": "TestBuilds/ipad/387/GenErikDJ.app",
+  "appSHA256": "018fb4dcdf2569f0b6713729847ce51fe9240c9294da2caee322dbea07b45e63",
+  "state": "testing",
+  "createdUTC": "2026-12-16T07:35:54.918691+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/387/GenErikDJ.app.dSYM",
+    "sha256": "82224158ee2913f85a0089d3a3aae798d07434b27a34a71661a2374ac0c80abc",
+    "uuids": {
+      "arm64": "6A926025-2BD5-3A19-A890-EAB4B4A69EDC"
+    }
+  },
+  "installedUTC": "2026-12-16T07:36:10.696936+00:00",
+  "launchedUTC": "2026-12-16T07:36:11.098083+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
