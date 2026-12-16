@@ -7,9 +7,20 @@
   "buildSeconds": 124.92,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
   "requestIDs": ["R1082", "R1074"],
-  "verification": "Host checks verified that four of five waveform strips keep their screen positions at a window change. Adjacent strips share source sample spacing, and raster checks preserve section colours and headroom. The signed app installed and launched on the A10X. Visible playback still needs the same-track check.",
+  "verification": "Host checks verified that four of five waveform strips keep their screen positions at a window change. Adjacent strips share source sample spacing, and raster checks preserve section colours and headroom. The signed app installed and launched on the A10X. In the latest run Erik reported smooth Deck A motion on its own and stutters when bringing in Deck B.",
   "acceptance": "Play the same track at the same zoom. Check the brief two-bar stutter and visible beat, section and loop alignment.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1083",
+      "report": "Erik reported a brief stutter every four bars. The Deck A phase recorded 2,156 callback intervals in 20.07 seconds, including three gaps of at least 50 ms. The longest gap was 744 ms and ended about one second after the engine entered its playing state. The audio engine logged zero deadline overruns, timestamp gaps or render failures."
+    },
+    {
+      "date": "2026-12-16",
+      "request": "R1083",
+      "report": "Erik reported smooth Deck A playback on its own, large stutters while lining up and starting B, and microstutters with both playing. The longest callback gaps were 338 ms shortly before B and 330 ms shortly after. The subsequent steady two-deck phase had a longest gap of 31 ms. The audio engine logged zero deadline overruns, timestamp gaps or render failures."
+    }
+  ],
   "log": "TestBuilds/ipad/build-388.log",
   "build": 388,
   "app": "TestBuilds/ipad/388/GenErikDJ.app",

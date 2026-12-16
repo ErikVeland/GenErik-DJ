@@ -1064,7 +1064,7 @@ struct WaveformView: View, Equatable {
             && lhs.grid == rhs.grid && lhs.adaptiveMap == rhs.adaptiveMap && lhs.centerFrame == rhs.centerFrame
             && lhs.visibleSeconds == rhs.visibleSeconds && lhs.playheadFrame == rhs.playheadFrame
             && lhs.leadInFrame == rhs.leadInFrame && (lhs.band == nil) == (rhs.band == nil)
-            && lhs.sections == rhs.sections
+            && lhs.sections == rhs.sections && lhs.resolution == rhs.resolution
     }
     /// A filled shape mirrored about the centre line, one vertex per device pixel, anti-aliased.
     static func mirrored(_ heights: [Double], scale: Double, middle: Double) -> Path {
@@ -1101,11 +1101,10 @@ struct WaveformView: View, Equatable {
     }
     /// Use the same section colours while the detailed band waveform prepares.
     static func draw(
-        _ layers: WaveformLayers, in context: inout GraphicsContext, size: CGSize, scale: Double,
+        _ layers: WaveformLayers, in context: inout GraphicsContext, size: CGSize, scale: Double, columns: Int,
         regions: [ArrangementColourRegion]
     ) {
-        let count = max(0, Int(size.width * scale))
-        let paths = WaveformSilhouette.heights(layers, count: count).map {
+        let paths = WaveformSilhouette.heights(layers, count: columns).map {
             mirrored($0, scale: scale, middle: size.height / 2)
         }
         draw(
@@ -1135,6 +1134,7 @@ struct WaveformView: View, Equatable {
     var leadInFrame: Double? = nil
     var band: BandWaveform? = nil
     var sections: [ArrangementSection] = []
+    var resolution: WaveformDrawingResolution = .display
     @Environment(\.displayScale) private var displayScale
     @State private var prepared: (WaveformIndexKey, WaveformRangeIndex)?
     @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
@@ -1143,9 +1143,7 @@ struct WaveformView: View, Equatable {
             let a = track.analysis
             let span = max(1, visibleSeconds * a.sampleRate)
             let left = centerFrame - span / 2
-            let scale = max(1, Double(displayScale))
-            let pixels = max(1, Int(size.width * scale))
-            let index = WaveformIndexes.visible(a, prepared: prepared, snapshots: snapshotIndexes)
+            let (columns, scale) = resolution.sampling(width: size.width, displayScale: displayScale)
             if let decoded = a.waveformDecodedFrames {
                 let x = max(0, min(size.width, (Double(decoded) - left) / span * size.width))
                 context.fill(
@@ -1156,13 +1154,14 @@ struct WaveformView: View, Equatable {
                 sections, left: left, span: span, width: size.width, height: size.height)
             if let band, band.frameCount == a.frameCount {
                 WaveformView.draw(
-                    BandWaveformColumns(band, left: left, span: span, pixelWidth: pixels, height: size.height),
+                    BandWaveformColumns(band, left: left, span: span, pixelWidth: columns, height: size.height),
                     in: &context, size: size, scale: scale, regions: regions)
             } else {
+                let index = WaveformIndexes.visible(a, prepared: prepared, snapshots: snapshotIndexes)
                 WaveformView.draw(
                     WaveformLayers(
-                        index: index, framesPerBin: a.waveformFramesPerBin, left: left, span: span, width: pixels,
-                        height: size.height), in: &context, size: size, scale: scale, regions: regions)
+                        index: index, framesPerBin: a.waveformFramesPerBin, left: left, span: span, width: columns,
+                        height: size.height), in: &context, size: size, scale: scale, columns: columns, regions: regions)
             }
             if let grid {
                 WaveformView.drawBeats(

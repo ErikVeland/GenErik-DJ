@@ -180,7 +180,17 @@ Erik reported a brief stutter every two bars and clarified that the earlier inte
 
 #### Build 388 keeps waveform strips visible across the window change
 
-Build 387 switched the whole visible image when its tile changed. Build 388 keeps five smaller images around the playhead. Four images stay mounted when the window advances by one strip. The worker prepares another image at the edge. Adjacent images share the same horizontal source sample spacing. Host checks verified position continuity, forward and reverse lookups, section colour alignment and transparent headroom. The signed app installed and launched on the A10X. The same-track playback check remains open. [Build 388 record](../testing/builds/388.json)
+Build 387 switched the whole visible image when its tile changed. Build 388 keeps five smaller images around the playhead. Four images stay mounted when the window advances by one strip. The worker prepares another image at the edge. Adjacent images share the same horizontal source sample spacing. Host checks verified position continuity, forward and reverse lookups, section colour alignment and transparent headroom. The signed app installed and launched on the A10X. [Build 388 record](../testing/builds/388.json)
+
+#### Build 388 four-bar stutter
+
+Erik reported a brief stutter every four bars. The Deck A phase recorded 2,156 callback intervals in 20.07 seconds. Three intervals lasted at least 50 ms. The longest lasted 744 ms and ended about one second after the engine entered its playing state. The longest measured callback workload was 0.19 ms. The report timestamps only the longest gap and cannot match the other two to bars or artwork changes. Across 8,440 audio callbacks, the engine logged zero deadline overruns, timestamp gaps or render failures. The device reported serious thermal pressure. Evidence is in `TestBuilds/r1083-waveform-pacing/build-388/`. [Build 388 record](../testing/builds/388.json)
+
+#### Build 388 Deck B transition
+
+Erik then reported smooth scrolling with A alone, large stutters while lining up and starting B, and microstutters with both decks playing. The steady A phase delivered 4,101 callbacks in 34.58 seconds. Its longest gap was 22 ms. The display later had a 338 ms gap with A playing shortly before B started and a 330 ms gap shortly after B started. The steady two-deck phase delivered 2,646 callbacks in 22.68 seconds, with no gaps of at least 50 ms and a longest gap of 31 ms. The audio engine logged zero overruns, timestamp gaps or render failures in 33,768 callbacks. The Instruments run overlapped the earlier A-only phase. Its exported GenErik DJ surface rows end about 10 seconds after the trace began, before this playback started. The cause of the large display gaps remains open.
+
+When a cold move crosses the prepared window, build 388 draws the temporary waveform at device-pixel resolution in the synchronous Canvas. The candidate limits that temporary drawing to 512 columns per tile, down from 3,193 at a representative iPad width. It uses the same frame coordinates for the beat grid, section boundaries and loop edges. The worker still prepares the detailed strips at full resolution. [Build 388 record](../testing/builds/388.json)
 
 ### Build 359 host mix
 

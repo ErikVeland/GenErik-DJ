@@ -13,6 +13,18 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
         bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
 }
 
+@Test func coldWaveformPreviewCapsBandColumnsWithoutChangingSourceAlignment() {
+    let width = 1_596.75
+    let display = WaveformDrawingResolution.display.sampling(width: width, displayScale: 2)
+    let preview = WaveformDrawingResolution.preview.sampling(width: width, displayScale: 2)
+    #expect(display.columns == 3_193 && display.scale == 2)
+    #expect(preview.columns == 512)
+    #expect(abs(Double(preview.columns) / preview.scale - width) < 1e-9)
+
+    let narrow = WaveformDrawingResolution.preview.sampling(width: 460, displayScale: 1)
+    #expect(narrow.columns == 460 && narrow.scale == 1)
+}
+
 @Test func waveformRasterKeepsPreparedNeighboursAcrossATileChange() throws {
     let analysis = displayAnalysis(count: 240)
     let size = CGSize(width: 128, height: 80)

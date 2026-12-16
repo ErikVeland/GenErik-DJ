@@ -178,7 +178,8 @@ import SwiftUI
             } else {
                 WaveformView(track: track, grid: grid, centerFrame: tile.anchor,
                              visibleSeconds: tile.span / analysis.sampleRate, adaptiveMap: map,
-                             band: band, sections: sections).equatable()
+                             band: band, sections: sections, resolution: snapshotIndexes.isEmpty ? .preview : .display)
+                    .equatable()
             }
         }.allowsHitTesting(false).accessibilityHidden(true)
             .task(id: request, priority: .utility) {

@@ -1,6 +1,22 @@
 import CoreGraphics
 import TDJCore
 
+enum WaveformDrawingResolution {
+    case display, preview
+
+    /**
+     * Bounds synchronous drawing while the background worker prepares detailed strips.
+     */
+    func sampling(width: Double, displayScale: Double) -> (columns: Int, scale: Double) {
+        let scale = max(1, displayScale)
+        let columns = max(1, Int(width * scale))
+        if self == .preview, columns > 512 {
+            return (512, 512 / width)
+        }
+        return (columns, scale)
+    }
+}
+
 enum WaveformSilhouette {
     static func path(_ heights: [Double], scale: Double, middle: Double) -> CGPath {
         let path = CGMutablePath()
