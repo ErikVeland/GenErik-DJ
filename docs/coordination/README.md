@@ -4,7 +4,7 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 382** is signed for the A10X. The scrolling waveform reuses section rails and cue symbols. Its performance report measures one and multiple scrolling waveforms separately. [Build record](../testing/builds/382.json)
+**Build 382** is installed on the A10X. Erik heard Deck A within one second of the first Play press and reported less smooth scrolling with both decks playing. Time Profiler captured the full test window. The app report had six intervals with one scrolling waveform and zero with multiple waveforms, so the extent of the slowdown remains unmeasured. [Trace results](tdj1-performance-2.0.md#build-382-a10x-time-profiler) · [Build record](../testing/builds/382.json)
 
 **Build 381.** Erik reported smooth motion with one deck playing and a slowdown with both playing on the A10X. The trace measured about 22 app surface swaps per second across the portion with app data. Deck B's start time is unconfirmed. Erik also reported a long Deck A start before the trace. [Build record](../testing/builds/381.json)
 

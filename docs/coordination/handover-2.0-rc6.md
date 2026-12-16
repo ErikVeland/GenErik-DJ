@@ -1,6 +1,6 @@
 # GenErik DJ 2.0 RC 6
 
-**Build 382**, from app source `cd303403`, is the latest signed RC 6 test app. It awaits the A10X handover. Build 381 is the last recorded installation alongside TDJ1 `1.6.8.67`. RC 6 started with signed iPad test build 356 and reports version 2.0.0 with developer controls enabled. [Signed candidate](../testing/builds/382.json) · [Last installation](../testing/builds/381.json) · [Original RC build](../testing/builds/356.json)
+**Build 382**, from app source `cd303403`, is the latest RC 6 test app installed on the A10X. RC 6 started with signed iPad test build 356 and reports version 2.0.0 with developer controls enabled. [Current installation](../testing/builds/382.json) · [Original RC build](../testing/builds/356.json)
 
 Erik reported a clean, paired two-deck mix on build 377 and TDJ1 with the original Z1. The Inspector Norse Hot Cue freeze did not recur. Erik signed off the FX drawers on build 379 and Deck B waveform visibility on build 380. Frame pacing with both decks playing, visual Pause feedback and first Play latency remain open. [Physical results](tdj1-performance-2.0.md)
 

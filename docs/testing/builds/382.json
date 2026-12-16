@@ -6,7 +6,18 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 160.5,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1076",
+      "report": "Erik heard Deck A within one second of the first Play press on the A10X. The earlier long start did not recur. Time Profiler had audio render samples before the Play cue and no confirmed press or first audible frame timestamp."
+    },
+    {
+      "date": "2026-12-16",
+      "request": "R1074",
+      "report": "Erik reported less smooth scrolling with both decks playing. The 75.44-second Time Profiler capture has app CPU samples throughout. The device report has six intervals with one scrolling waveform and zero with multiple waveforms, too few to quantify the slowdown. Evidence is in TestBuilds/r1074-dual-deck/build-382-time-profiler/."
+    }
+  ],
   "log": "TestBuilds/ipad/build-382.log",
   "build": 382,
   "requestIDs": [
@@ -16,7 +27,7 @@
   "acceptance": "With both FX drawers closed, play Deck A by itself for 30 seconds. Start Deck B and play both decks for 30 seconds. Pause Deck B and check that its waveform remains visible and stops promptly. Check section colours, bar alignment and markers through a loop wrap. Share the performance report from Settings, then About.",
   "app": "TestBuilds/ipad/382/GenErikDJ.app",
   "appSHA256": "a464ff6cbf3d3c97bf70861a399cad6413ee511bdc7e662c76dd8a35624d1faf",
-  "state": "ready",
+  "state": "testing",
   "createdUTC": "2026-12-15T14:29:15.932587+00:00",
   "debugSymbols": {
     "path": "TestBuilds/ipad/382/GenErikDJ.app.dSYM",
@@ -24,5 +35,8 @@
     "uuids": {
       "arm64": "02E8A463-40D0-38E5-ABB8-98CE71858EF8"
     }
-  }
+  },
+  "installedUTC": "2026-12-16T04:29:22.441379+00:00",
+  "launchedUTC": "2026-12-16T04:29:22.894236+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
 }
