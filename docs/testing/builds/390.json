@@ -9,7 +9,13 @@
   "requestIDs": ["R1084", "R1074"],
   "verification": "Host checks passed for fixed image slots, shared pixel spacing and cropping the one-pixel border. The transport replay started the queued deck at the expected Beat Lock output frame. The waveform used the first playing position before the next control refresh. The signed app installed and iPadOS accepted launch on the A10X.",
   "acceptance": "Bring Deck B in with Sync during a normal two-deck mix. Check the moment the tracks first align and the scroll cadence once both are playing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1085",
+      "report": "Erik reported a large stutter before the decks first lined up and said fast waveform drags did not feel like TDJ1. A 357 ms display callback gap ended 6.5 ms before the app logged both decks playing. A 399 ms gap ended 419 ms into that phase. The report logged no audio deadline overruns, timestamp gaps, render failures or missing output frames."
+    }
+  ],
   "log": "TestBuilds/ipad/build-390.log",
   "build": 390,
   "app": "TestBuilds/ipad/390/GenErikDJ.app",

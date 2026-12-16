@@ -1137,6 +1137,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored private var committedFrozenViews: [DeckID: FrozenLoadView] = [:]
     private var waveformZoom: [DeckID: (loadID: UUID, seconds: Double)] = [:]
     private var playbackMonitor: Task<Void, Never>?
+    var hasPlaybackMonitor: Bool { playbackMonitor != nil }
     private var pendingLoadPlay: [DeckID: UUID] = [:]
     private var pendingControllerPlay: Set<DeckID> = []
     public var playWhenReady: Set<DeckID> { Set(pendingLoadPlay.keys).union(playback.deferredPlayDecks) }

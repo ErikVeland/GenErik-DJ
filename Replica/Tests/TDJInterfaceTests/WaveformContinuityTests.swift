@@ -13,6 +13,27 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
         bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
 }
 
+@Test func fastWaveformDragKeepsItsContactAnchorThroughTheFileBoundary() {
+    var drag = WaveformDragMotion(frame: 12_000, x: 0.25, time: 1, span: 96_000, limit: 200_000)
+    drag.move(x: 0.75, time: 1.01)
+    #expect(drag.frame == 0)
+    drag.move(x: 0.5, time: 1.02)
+    #expect(drag.frame == 0)
+    drag.move(x: 0.25, time: 1.03)
+    #expect(drag.frame == 12_000)
+}
+
+@Test func playingDragUsesLastMoveAndStoppedPlacementUsesTheLift() {
+    var drag = WaveformDragMotion(frame: 80_000, x: 0.25, time: 1, span: 96_000, limit: 200_000)
+    drag.move(x: 0.5, time: 1.01)
+    #expect(abs(drag.velocity + 2_400_000) < 0.001)
+    var stopped = drag
+    drag.finish(x: 0.625, followsLift: false)
+    stopped.finish(x: 0.625, followsLift: true)
+    #expect(drag.frame == 56_000)
+    #expect(stopped.frame == 44_000)
+}
+
 @Test func coldWaveformPreviewCapsBandColumnsWithoutChangingSourceAlignment() {
     let width = 1_596.75
     let display = WaveformDrawingResolution.display.sampling(width: width, displayScale: 2)

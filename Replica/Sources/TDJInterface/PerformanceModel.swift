@@ -240,7 +240,9 @@ extension ReplicaModel {
                 controllerCueContacts[deck] = nil
                 relinquishControllerJogForTouch(deck)
             }
-            refreshPlayback()
+            if action != .touch || !enabled || !followsPosition || !hasPlaybackMonitor {
+                refreshPlayback()
+            }
         } catch { status = error.localizedDescription }
     }
     public func boundedFrame(_ frame: Double, deck: DeckID) -> Double {

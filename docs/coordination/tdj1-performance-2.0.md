@@ -202,6 +202,14 @@ Erik reported better cueing and starting on Deck B. He still saw a stutter when 
 
 Build 390 subscribes a queued waveform to the display clock before the transport starts. It shows the parked markers until the engine returns a playing position. Five Core Animation layers hold the images. When the window moves by one strip, four image slots retain their contents. The host check verified that the layer crop removes only the border samples. The transport replay verified the exact scheduled Beat Lock start and that the waveform followed on the first display tick, before the control monitor refreshed. Installation and launch passed. Physical frame pacing and the first synced start remain open. [Build 390 record](../testing/builds/390.json)
 
+#### Build 390 pre-alignment stall and fast drags
+
+Erik reported a large stall before the decks first aligned and a difference in the feel of fast waveform drags. A 357 ms display callback gap ended 6.5 ms before the app recorded both decks playing. A 399 ms gap ended 419 ms into that phase. In all 239 measured paired intervals, both waveforms supplied a position. The audio engine recorded 8,444 callbacks, with zero deadline overruns, timestamp gaps, render failures or missing output frames. The report records callback timing and identifies when the gaps occurred. It cannot identify the work that delayed them. Evidence is in `TestBuilds/r1085-waveform-throw/build-390/`. [Build 390 record](../testing/builds/390.json)
+
+The TDJ1 1.6.8.67 ARMv7 touch replay varied the time between moves from 10 to 150 ms. In all 48 sequences, the `0x92` and `0x93` release messages carried the last tracked displacement from `0x8f`, even when the lift coordinate was 30 points farther. Fast and slow packet sequences matched by direction and distance. The archive's scratch release path at `0x34618` adds that displacement to the latched source position. The replay uses the archived ARMv7 slice in `TestBuilds/r994-t05-current/reference-armv7`. This checks the touch packets and the source handoff. Physical feel and frame pacing need the paired iPad test.
+
+GenErik now keeps the touch-down anchor through a rapid reversal and uses the touch timestamp for scratch speed. Lifting an active playing drag releases the last tracked position. A stopped drag still places the playhead at the lift position. Ordinary moves submit audio and update the viewport directly. The existing playback monitor publishes transport state, which avoids a second full refresh on every move.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.

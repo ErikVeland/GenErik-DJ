@@ -439,33 +439,28 @@ enum GridWaveformTap {
         audition = true
     }
     private func validMotion(model: ReplicaModel, deck: DeckID) -> Bool {
-        model.refreshPlayback()
-        return activeTrack == model.loaded[deck] && activeLoad == model.loadIdentity(deck)
+        activeTrack == model.loaded[deck] && activeLoad == model.loadIdentity(deck)
             && !model.editing.contains(deck) && !model.frozen.contains(deck) && inputGate?.isEnabled != false
             && model.previewing.contains(deck)
-            && (beganStopped || model.playbackSnapshot?[deck].touchActive == true || model.playback.hasPendingTouch(deck))
+            && (beganStopped || model.playback.hasPendingTouch(deck)
+                || model.playback.core.snapshot()?[deck].touchActive == true)
     }
     private func monitorHold(model: ReplicaModel, deck: DeckID) {
         guard motionTask == nil else { return }
         motionTask = Task { @MainActor [weak self, weak model] in
-            var stopped = false
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                 guard !Task.isCancelled else { return }
                 guard let self, let model else { return }
+                guard let motion = self.motion else { return }
+                guard ProcessInfo.processInfo.systemUptime - motion.lastMovement > 0.05 else { continue }
                 guard self.validMotion(model: model, deck: deck) else {
                     self.stopMotion(model: model, deck: deck)
                     return
                 }
-                guard let motion = self.motion else { return }
-                if ProcessInfo.processInfo.systemUptime - motion.lastMovement > 0.05 {
-                    if !stopped {
-                        self.applyMotion(frame: motion.frame, velocity: 0, model: model, deck: deck)
-                        stopped = true
-                    }
-                } else {
-                    stopped = false
-                }
+                self.motionTask = nil
+                self.applyMotion(frame: motion.frame, velocity: 0, model: model, deck: deck)
+                return
             }
         }
     }
@@ -643,7 +638,7 @@ enum GridWaveformTap {
             }
             if !editingAtStart && !frozenAtStart, let track = model.track(deck) {
                 motion = WaveformDragMotion(
-                    frame: center, x: first.x, time: ProcessInfo.processInfo.systemUptime, span: span,
+                    frame: center, x: first.x, time: touchTime, span: span,
                     limit: Double(track.analysis.frameCount) - 1)
                 if catching { applyMotion(frame: center, velocity: 0, model: model, deck: deck) }
             }
@@ -818,8 +813,11 @@ enum GridWaveformTap {
             } else if event.phase == .moved || event.phase == .ended,
                 directActive || moved && abs(dx) > abs(dy) * 0.3
             {
-                if event.phase == .moved || first.x != lastScratchX {
-                    motion?.move(x: first.x, time: ProcessInfo.processInfo.systemUptime)
+                if event.phase == .ended {
+                    motion?.finish(x: first.x, followsLift: beganStopped || !directActive)
+                    directActive = motion != nil
+                } else if first.x != lastScratchX {
+                    motion?.move(x: first.x, time: touchTime)
                     if let motion {
                         applyMotion(frame: motion.frame, velocity: motion.velocity, model: model, deck: deck)
                         monitorHold(model: model, deck: deck)
