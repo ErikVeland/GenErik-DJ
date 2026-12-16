@@ -77,6 +77,8 @@ struct DeckTimeValues: Equatable {
     private(set) var tempoText = "—"
     private(set) var endingState: ArrangementEndingPresentation.State?
     private(set) var endingBadge: ArrangementCueBadge.Presentation?
+    private(set) var arrangementHeader: ArrangementHeaderPresentation?
+    private(set) var waveformHints: ArrangementWaveformMarkers?
     @ObservationIgnored private var timeScale = DeckTimeScale()
     @ObservationIgnored private var sourceFrame = 0.0
     @ObservationIgnored private var tempoBPM: Double?
@@ -106,6 +108,11 @@ struct DeckTimeValues: Equatable {
     func updateEndingCue(_ value: ArrangementEndingPresentation?) {
         if endingState != value?.state { endingState = value?.state }
         if endingBadge != value?.badge { endingBadge = value?.badge }
+    }
+
+    func updateArrangementHeader(_ header: ArrangementHeaderPresentation?, markers: ArrangementWaveformMarkers?) {
+        if arrangementHeader != header { arrangementHeader = header }
+        if waveformHints != markers { waveformHints = markers }
     }
 
     func update(_ state: DeckPlaybackSnapshot?, needsAlignment: Bool, pendingPlay: Bool, pendingTouch: Bool) {
@@ -149,6 +156,13 @@ extension ReplicaModel {
             display.updateTempo(bpm)
             let ending = track.flatMap { arrangementCueTimeline(deck: deck, track: $0) }
             display.updateEndingCue(ending.map(ArrangementEndingPresentation.init))
+            let header = ending.map { timeline in
+                let colour = sectionColourCaches[deck]?.aligned?.sections.first {
+                    $0.start <= frame && frame < $0.end
+                }?.colourHex
+                return ArrangementHeaderPresentation(timeline: timeline, colour: colour)
+            }
+            display.updateArrangementHeader(header, markers: ending.flatMap(ArrangementWaveformMarkers.init))
         }
     }
 

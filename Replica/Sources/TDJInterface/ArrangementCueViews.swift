@@ -145,6 +145,49 @@ struct ArrangementEndingPresentation {
     }
 }
 
+struct ArrangementHeaderPresentation: Equatable {
+    let label: String
+    let kind: ArrangementCueKind
+    let colour: UInt32?
+    let next: ArrangementCueBadge.Presentation?
+
+    init(timeline: ArrangementCueTimeline, colour: UInt32?) {
+        label = timeline.currentLabel
+        kind = timeline.currentKind
+        self.colour = colour
+        next = timeline.next.map { .init(cue: $0) }
+    }
+}
+
+struct ArrangementWaveformMarkers: Equatable {
+    struct Mark: Equatable {
+        let kind: ArrangementCueKind
+        let frame: Double
+        let end: Double?
+        let estimated: Bool
+        let heldByLoop: Bool
+        let emphasis: Double
+
+        init(_ cue: ArrangementCue) {
+            kind = cue.kind
+            frame = cue.frame
+            end = cue.end
+            estimated = cue.estimated
+            heldByLoop = cue.heldByLoop
+            emphasis = cue.emphasis
+        }
+    }
+
+    let region: Mark?
+    let next: Mark?
+
+    init?(_ timeline: ArrangementCueTimeline) {
+        guard timeline.region != nil || timeline.next != nil else { return nil }
+        region = timeline.region.map(Mark.init)
+        next = timeline.next.map(Mark.init)
+    }
+}
+
 /**
  * Uses the existing time row for a quiet ending cue. Transport state remains explicit.
  */
@@ -226,28 +269,28 @@ struct ArrangementSectionRail: View, Equatable {
     @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
 
     var body: some View {
-        if mixingHints, let timeline = model.arrangementCueTimeline(deck: deck) {
-            ArrangementHintMarkers(region: timeline.region, next: timeline.next,
-                                   center: center, span: span, overview: overview)
+        if mixingHints, model.pendingNativeSelection[deck] == nil, let markers = model.controlDisplay[deck].waveformHints {
+            ArrangementHintMarkers(markers: markers, center: center, span: span, overview: overview)
         }
     }
 }
 
-private struct ArrangementHintMarkers: View {
+struct ArrangementHintMarkers: View {
     private enum Symbol: Hashable { case region, next }
 
-    let region: ArrangementCue?
-    let next: ArrangementCue?
+    let markers: ArrangementWaveformMarkers
     let center: Double
     let span: Double
     let overview: Bool
 
     var body: some View {
+        let region = markers.region
+        let next = markers.next
         Canvas { context, size in
             guard span > 0, size.width > 0, size.height >= 12 else { return }
             let left = center - span / 2
             func x(_ frame: Double) -> Double { (frame - left) / span * size.width }
-            func ribbon(_ cue: ArrangementCue, y: Double, height: Double) {
+            func ribbon(_ cue: ArrangementWaveformMarkers.Mark, y: Double, height: Double) {
                 guard let end = cue.end, end > left, cue.frame < left + span else { return }
                 let start = max(0, x(cue.frame))
                 let finish = min(size.width, x(end))

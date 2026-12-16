@@ -68,19 +68,20 @@ struct ArrangementColourRegion {
     var openEditor: () -> Void = {}
     @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     var body: some View {
-        let timeline = mixingHints ? model.arrangementCueTimeline(deck: deck) : nil
+        let header = mixingHints && model.pendingNativeSelection[deck] == nil
+            ? model.controlDisplay[deck].arrangementHeader : nil
         HStack(spacing: 8) {
-            if let timeline {
+            if let header {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        Label(timeline.currentLabel, systemImage: timeline.currentKind.symbol)
-                            .foregroundStyle(currentColour).lineLimit(1)
-                        if let next = timeline.next { ArrangementCueBadge(cue: next) }
+                        Label(header.label, systemImage: header.kind.symbol)
+                            .foregroundStyle(header.colour.map { Color(arrangementHex: $0) } ?? .secondary).lineLimit(1)
+                        if let next = header.next { ArrangementCueBadge(presentation: next) }
                     }.fixedSize(horizontal: true, vertical: false)
-                    if let next = timeline.next {
-                        ArrangementCueBadge(cue: next)
+                    if let next = header.next {
+                        ArrangementCueBadge(presentation: next)
                     } else {
-                        Label(timeline.currentLabel, systemImage: timeline.currentKind.symbol).lineLimit(1)
+                        Label(header.label, systemImage: header.kind.symbol).lineLimit(1)
                     }
                 }
             } else if mixingHints {
@@ -106,13 +107,6 @@ struct ArrangementColourRegion {
             + (model.preparingPlayback.contains(deck)
                 ? "-loading" : track.analysis.waveform.isEmpty ? "-waiting" : "-ready")
             + (model.nativeWaveformCacheReady[deck]?.uuidString ?? "")
-    }
-    private var currentColour: Color {
-        guard let track = model.track(deck) else { return .secondary }
-        let frame = model.playbackSnapshot?[deck].sourceFrame ?? 0
-        let colour = model.sectionColourRanges(deck: deck, track: track)
-            .first { $0.start <= frame && frame < $0.end }?.colourHex
-        return colour.map { Color(arrangementHex: $0) } ?? .secondary
     }
 }
 

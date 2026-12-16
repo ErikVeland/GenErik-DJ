@@ -2683,6 +2683,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if controllerInput.originalZ1Bridge {
                 controllerInput.queueZ1Feedback(z1Feedback(snapshot))
             }
+            var nextViewport = viewport
             for deck in snapshot.deckIDs {
                 guard let state = waveformPlayback(deck), state.phase != .empty, !playback.hasPendingTouchRelease(deck) else { continue }
                 if let generation = pendingStripeJumps[deck] {
@@ -2694,8 +2695,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 }
                 guard !editing.contains(deck), !previewing.contains(deck), !frozen.contains(deck),
                     displayedStripePlayhead(deck) == nil else { continue }
-                if viewport[deck] != state.waveformFrame { viewport[deck] = state.waveformFrame }
+                if nextViewport[deck] != state.waveformFrame { nextViewport[deck] = state.waveformFrame }
             }
+            if nextViewport != viewport { viewport = nextViewport }
         }
         if let error = messages.compactMap(\.error).last { status = error.localizedDescription }
     }

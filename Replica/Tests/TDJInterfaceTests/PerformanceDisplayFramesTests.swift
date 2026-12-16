@@ -13,6 +13,49 @@ import Testing
     }
 }
 
+@MainActor private final class TilePositionProbe: WaveformPositionSink {
+    private(set) var tile: ScrollingWaveformTile?
+    private(set) var tileChanges = 0
+    private(set) var deliveries = 0
+    private(set) var lastFrame: Double?
+
+    func moveWaveform(to frame: Double) {
+        deliveries += 1
+        lastFrame = frame
+        let next = ScrollingWaveformTile(playhead: frame, viewportSpan: 120_000)
+        if tile != next {
+            tile = next
+            tileChanges += 1
+        }
+    }
+}
+
+@Test @MainActor func retainedWaveformReusesTilesAndMovesImmediatelyOnAJump() {
+    let display = PerformanceDisplayFrames()
+    let clock = WaveformDisplayClock()
+    let sink = TilePositionProbe()
+    var frame = 0.0
+    var revision: UInt64 = 0
+    clock.attachPositionSink(sink)
+    clock.start(on: display, deck: .a) { (frame, 48_000, revision) }
+
+    for tick in 1...1_200 {
+        frame = Double(tick * 400)
+        display.deliverFrame(at: Double(tick) / 120)
+    }
+    #expect(sink.deliveries == 1_201)
+    #expect(sink.tileChanges == 9)
+
+    frame = 2_000_000
+    revision += 1
+    display.deliverFrame(at: 10.01)
+    #expect(sink.lastFrame == frame && sink.tileChanges == 10)
+    clock.detachPositionSink(sink)
+    clock.stop()
+    clock.start(on: display, deck: .a) { (0, 48_000, 0) }
+    #expect(sink.lastFrame == frame && sink.deliveries == 1_202)
+}
+
 @Test @MainActor func oneDisplayTickUpdatesBothWaveformsAndTheLatestPanePosition() {
     let frames = PerformanceDisplayFrames()
     let a = WaveformDisplayClock()
