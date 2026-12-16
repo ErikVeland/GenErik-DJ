@@ -817,7 +817,14 @@ enum GridWaveformTap {
                     motion?.finish(x: first.x, followsLift: beganStopped || !directActive)
                     directActive = motion != nil
                 } else if first.x != lastScratchX {
-                    motion?.move(x: first.x, time: touchTime)
+                    // TDJ1 latches the live source on the first move and uses the touch-down X for displacement.
+                    let liveAnchor: Double?
+                    if !beganStopped, !directActive, let generation = model.playback.generations[deck] {
+                        liveAnchor = model.playback.core.waveformPosition(deck: deck, generation: generation)?.frame
+                    } else {
+                        liveAnchor = nil
+                    }
+                    motion?.move(x: first.x, time: touchTime, liveAnchor: liveAnchor)
                     if let motion {
                         applyMotion(frame: motion.frame, velocity: motion.velocity, model: model, deck: deck)
                         monitorHold(model: model, deck: deck)

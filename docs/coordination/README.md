@@ -1,6 +1,6 @@
 # Current work
 
-**2.0 work order.** The paired two-deck mix passed on the A10X. Erik signed off the FX drawers on build 379 and Deck B waveform visibility on build 380. Uneven playback pacing and delayed Pause block sustained mix acceptance. [A10X report](tdj1-performance-2.0.md#build-380-waveform-acceptance-and-playback-feedback) · [Vendor workflow and release gates](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md)
+**2.0 work order.** The paired two-deck mix passed on the A10X. Erik signed off the FX drawers on build 379 and Deck B waveform visibility on build 380. The current priorities are TDJ1 waveform throws and Music-library cueing during a mix. Individual dropped frames stay in the device notes. [Mix evidence](tdj1-performance-2.0.md) · [Vendor workflow and release gates](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md)
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 

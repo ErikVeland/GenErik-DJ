@@ -5,7 +5,7 @@ struct WaveformDragMotion {
     private(set) var frame: Double
     private(set) var velocity = 0.0
     private(set) var lastMovement: TimeInterval
-    private let anchorFrame: Double
+    private var anchorFrame: Double
     private let anchorX: Double
     private var lastTime: TimeInterval
     let span: Double
@@ -20,7 +20,11 @@ struct WaveformDragMotion {
         self.span = span
         self.limit = limit
     }
-    mutating func move(x: Double, time: TimeInterval) {
+    mutating func move(x: Double, time: TimeInterval, liveAnchor: Double? = nil) {
+        if let liveAnchor, liveAnchor.isFinite {
+            anchorFrame = liveAnchor
+            frame = liveAnchor
+        }
         let next = position(at: x)
         velocity = (next - frame) / max(0.001, time - lastTime)
         frame = next

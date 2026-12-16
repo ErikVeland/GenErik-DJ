@@ -212,6 +212,12 @@ Build 391 keeps the touch-down anchor through a rapid reversal and uses the touc
 
 Erik tested build 391 and raised stutter and frame drops. The A10X had both GenErik DJ build 391 and TDJ1 1.6.8.67. A read-only USB inventory found 45 reports in GenErik DJ's shared reports folder. The newest was from build 390. No timing is available for the build 391 run. Erik asked to use his hands-on feedback in place of a filmed repeat. The archive replay supplies the release reference. A physical finding for the difference in throws between the two apps is still open. [Build 391 feedback](../testing/builds/391.json)
 
+#### Latch the waveform on the first move
+
+Erik put individual frame drops aside and prioritised the feel of waveform throws. The ordinary TDJ1 1.6.8.67 controller reads the live source at the first drag message (`0x8b`, call at `0x2b5b6`). Later moves and lift add signed displacement to that same source position. The archived replay verified this in 48 sequences with deliberately different touch-down and first-move positions, both directions, quick reversals, 10 and 150 ms move intervals, and all combinations of Sync and Flux flags. The fixture captures the audio requests at the transport boundary. The replay is in `TestBuilds/r1086-touch-anchor/`.
+
+GenErik uses the current playing position when it accepts the first drag move. It measures movement from the original finger position and uses the last tracked move on lift. Focused host checks cover motion before the first move, a rapid reversal, the final release and precise stopped placement. The physical feel remains open.
+
 ### Build 359 host mix
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce.
