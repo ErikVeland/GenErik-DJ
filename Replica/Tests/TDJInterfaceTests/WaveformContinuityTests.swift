@@ -24,21 +24,48 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
                                      band: nil, decodedFrames: nil, sections: [])
     var cache = WaveformRasterWindow()
     let window = tile.preparationWindow
+    let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: 2)
     cache.retain(window, configuration: configuration)
     for frame in window {
-        let bitmap = try #require(source.rasterise(left: frame.anchor - frame.span / 2,
-                                                   span: frame.span, size: size, scale: 2))
+        let bitmap = try #require(source.rasterise(left: strip.left(of: frame), span: strip.bitmapSpan,
+                                                   size: strip.bitmapSize, scale: 2, pixelWidth: strip.bitmapPixels))
         cache.store(bitmap, for: frame, configuration: configuration)
     }
     let forward = ScrollingWaveformTile(playhead: 72_001, viewportSpan: 96_000)
     let backward = ScrollingWaveformTile(playhead: 23_999, viewportSpan: 96_000)
-    #expect(cache.image(for: forward, configuration: configuration) != nil)
-    let stale = try #require(cache.image(for: backward, configuration: configuration))
+    #expect(cache.coversViewport(of: forward, configuration: configuration))
+    #expect(cache.coversViewport(of: backward, configuration: configuration))
+    let distant = try #require(window.last)
+    let stale = try #require(cache.image(for: distant, configuration: configuration))
     cache.retain(forward.preparationWindow, configuration: configuration)
-    cache.store(stale, for: backward, configuration: configuration)
-    #expect(cache.image(for: forward, configuration: configuration) != nil)
+    cache.store(stale, for: distant, configuration: configuration)
+    #expect(cache.coversViewport(of: forward, configuration: configuration))
     #expect(cache.image(for: tile, configuration: configuration) != nil)
-    #expect(cache.image(for: backward, configuration: configuration) == nil)
+    #expect(cache.image(for: distant, configuration: configuration) == nil)
+}
+
+@Test func waveformStripsKeepTheirPositionAndPixelSpacingAcrossAWindowChange() throws {
+    let width = 1064.5
+    let span = 120_000.0
+    let current = ScrollingWaveformTile(playhead: 29_999, viewportSpan: span)
+    let next = ScrollingWaveformTile(playhead: 30_001, viewportSpan: span)
+    let strip = WaveformRasterStripLayout(
+        tile: current, tileSize: CGSize(width: width * ScrollingWaveformTile.widthMultiplier, height: 180), scale: 2)
+
+    #expect(strip.width == width / 2)
+    #expect(strip.span == span / 2)
+    let boundary = 30_000.0
+    let shared = Set(current.presentationWindow.map(\.index)).intersection(next.presentationWindow.map(\.index))
+    #expect(shared.count == 4)
+    for index in shared {
+        let oldX = current.offset(at: boundary, width: width) + (index - current.index) * strip.width
+        let newX = next.offset(at: boundary, width: width) + (index - next.index) * strip.width
+        #expect(abs(oldX - newX) < 1e-9)
+    }
+    let frameStep = strip.bitmapSpan / Double(strip.bitmapPixels)
+    let sharedStart = strip.left(of: next) + frameStep
+    let precedingEnd = strip.left(of: current) + Double(strip.pixels + 1) * frameStep
+    #expect(abs(sharedStart - precedingEnd) < 1e-9)
 }
 
 @Test func waveformRasterKeepsSectionBoundaryAndHeadroom() throws {

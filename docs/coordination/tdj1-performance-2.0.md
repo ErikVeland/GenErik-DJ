@@ -160,19 +160,23 @@ The first 90-second host recording had zero audio overruns or drops and one late
 
 #### Build 385 single-deck stall
 
-Erik reported an approximately 200 ms freeze every 1.5 bars with one track playing. On Deck A the report measured 1,064 callback intervals over 12.90 seconds. Twenty intervals lasted at least 50 ms and the longest lasted 344 ms. The largest measured display callback workload was 10.19 ms. The report logged zero audio deadline overruns, timestamp gaps and missing output frames. The report has no tile-boundary timestamps. [Build 385 record](../testing/builds/385.json)
+Erik reported an approximately 200 ms freeze every 1.5 beats with one track playing. On Deck A the report measured 1,064 callback intervals over 12.90 seconds. Twenty intervals lasted at least 50 ms and the longest lasted 344 ms. The largest measured display callback workload was 10.19 ms. The report logged zero audio deadline overruns, timestamp gaps and missing output frames. The report has no tile-boundary timestamps. [Build 385 record](../testing/builds/385.json)
 
 The retained tile controller replaced its hosted SwiftUI view and forced layout on each tile change. Build 386 restores the earlier SwiftUI waveform path and keeps the stable arrangement data, batched viewport publication and deck readout changes. The host timing, Pause/resume and live Hot Cue checks passed. The next A10X check is the same single track at the same zoom. Device evidence is in `TestBuilds/r1079-retained-live-waveforms/build-385/`. [Build 386 record](../testing/builds/386.json)
 
 #### Build 386 shorter single-deck stall
 
-Erik reported a shorter stutter every bar. Build 386 recorded 35 gaps of at least 50 ms in 7.66 seconds with A alone. The longest gap was 116 ms, down from 344 ms in the earlier run. The longest measured callback workload was 0.14 ms. The 8,440 audio callbacks had zero deadline overruns, timestamp gaps, render failures or missing output frames. This report does not show which drawing work coincided with each gap. Device evidence is in `TestBuilds/r1081-waveform-raster/build-386/`. [Build 386 record](../testing/builds/386.json)
+Erik reported a shorter stutter every beat. Build 386 recorded 35 gaps of at least 50 ms in 7.66 seconds with A alone. The longest gap was 116 ms, down from 344 ms in the earlier run. The longest measured callback workload was 0.14 ms. The 8,440 audio callbacks had zero deadline overruns, timestamp gaps, render failures or missing output frames. This report does not show which drawing work coincided with each gap. Device evidence is in `TestBuilds/r1081-waveform-raster/build-386/`. [Build 386 record](../testing/builds/386.json)
 
 #### Build 387 prepares waveform artwork ahead of playback
 
 The iPad prepares the three waveform bands on a serial background worker. The cache holds the current tile and the next tile in each direction. Regular scrolling can use the prepared images. A cold seek or a zoom change can still use the vector waveform until its image is ready. Beat lines, loop outlines and cue markers use the same source positions.
 
 The host check verified lookup in both directions, stale-result rejection, the exact section colour edge and transparent headroom. Ten 3,192 × 360 band tiles took 46.11 ms on average and 62.64 ms at most on the host worker. The A10X callback timing and visible stutter remain open. [Build 387 record](../testing/builds/387.json)
+
+#### Build 387 two-bar stutter
+
+Erik reported a brief stutter every two bars and clarified that the earlier intervals were in beats. The longer Deck A phase delivered 2,138 callback intervals in 17.96 seconds, or 119.0 callbacks per second. The longest gap was 17.46 ms. The report logged zero audio deadline overruns, timestamp gaps or missing output frames. The later Animation Hitches capture has app surfaces only through its first 1.38 seconds and does not cover the reported playback interval. The callback report confirms delivery timing. It leaves the brief visible stutter unexplained. Evidence is in `TestBuilds/r1081-waveform-raster/build-387/` and `TestBuilds/r1082-waveform-presentation/`. [Build 387 record](../testing/builds/387.json)
 
 ### Build 359 host mix
 

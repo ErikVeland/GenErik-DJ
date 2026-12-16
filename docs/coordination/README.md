@@ -4,9 +4,9 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 387** is installed on the A10X. It prepares the visible waveform tile and its neighbours on a background worker to address the recurring one-bar stutter. Host raster checks passed. The same-track device check is pending. [Build record](../testing/builds/387.json)
+**Build 387** is installed on the A10X. Background waveform preparation reduced display callback gaps. Erik still reported a brief stutter every two bars. [Build record](../testing/builds/387.json)
 
-**Build 386** reduced the severity of the single-deck freeze. Erik reported a shorter stall every bar. The largest recorded gap was 116 ms. [Device report](tdj1-performance-2.0.md#build-386-shorter-single-deck-stall)
+**Build 386** reduced the severity of the single-deck freeze. Erik reported a shorter stall every beat. The largest recorded gap was 116 ms. [Device report](tdj1-performance-2.0.md#build-386-shorter-single-deck-stall)
 
 **Build 384** moved time, tempo, ending cue and the dock Loop button onto stable display values. Build 385 includes those changes. [Build record](../testing/builds/384.json)
 

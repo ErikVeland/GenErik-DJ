@@ -19,8 +19,16 @@ struct ScrollingWaveformTile {
         span = viewportSpan * Self.widthMultiplier
     }
 
-    var preparationWindow: [Self] {
-        [self, .init(index: index + 1, viewportSpan: viewportSpan), .init(index: index - 1, viewportSpan: viewportSpan)]
+    var stripSpan: Double { viewportSpan / 2 }
+
+    var visibleStrips: [Self] { [-1, 0, 1].map(strip) }
+
+    var presentationWindow: [Self] { (-2...2).map(strip) }
+
+    var preparationWindow: [Self] { [0, 1, -1, 2, -2].map(strip) }
+
+    private func strip(at offset: Int) -> Self {
+        .init(index: index + Double(offset), viewportSpan: viewportSpan)
     }
 
     func offset(at playhead: Double, width: Double) -> Double {
@@ -80,7 +88,7 @@ import SwiftUI
             ScrollingWaveformArtwork(track: track, grid: tileGrid, map: tileGrid == nil ? nil : map,
                                      band: band, sections: showsSectionColours ? sections : [], tile: tile,
                                      size: CGSize(width: tileWidth, height: size.height))
-                .frame(width: tileWidth, height: size.height)
+                .equatable().frame(width: tileWidth, height: size.height)
                 .overlay { WaveformLoopOverlay(loop: loop, span: tile.span, center: tile.anchor) }
                 .offset(x: tileOffset)
             if tileGrid == nil, let grid {
@@ -122,7 +130,7 @@ import SwiftUI
     }
 }
 
-@MainActor private struct ScrollingWaveformArtwork: View {
+@MainActor private struct ScrollingWaveformArtwork: View, Equatable {
     let track: Track
     let grid: BeatGrid?
     let map: BeatGridMap?
@@ -134,6 +142,14 @@ import SwiftUI
     @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
     @State private var cache = WaveformRasterWindow()
 
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.track.id == rhs.track.id && WaveformIndexKey(lhs.track.analysis) == WaveformIndexKey(rhs.track.analysis)
+            && lhs.track.analysis.waveformDecodedFrames == rhs.track.analysis.waveformDecodedFrames
+            && lhs.band?.maximum == rhs.band?.maximum && lhs.band?.frameCount == rhs.band?.frameCount
+            && lhs.sections == rhs.sections && lhs.grid == rhs.grid && lhs.map == rhs.map && lhs.size == rhs.size
+            && lhs.tile.index == rhs.tile.index && lhs.tile.span == rhs.tile.span
+    }
+
     var body: some View {
         let analysis = track.analysis
         let usableBand = band.flatMap { $0.frameCount == analysis.frameCount ? $0 : nil }
@@ -141,16 +157,22 @@ import SwiftUI
             analysis: WaveformIndexKey(analysis), decodedFrames: analysis.waveformDecodedFrames,
             bandMaximum: usableBand?.maximum, sections: sections, size: size, scale: max(1, displayScale), span: tile.span)
         let request = WaveformRasterWindow.Request(configuration: configuration, index: tile.index)
+        let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: configuration.scale)
         ZStack {
-            if let image = cache.image(for: tile, configuration: configuration), snapshotIndexes.isEmpty {
-                ZStack {
-                    Image(decorative: image, scale: configuration.scale, orientation: .up).resizable()
-                    if let grid {
-                        Canvas { context, bounds in
-                            WaveformView.drawBeats(WaveformLayers.beatLines(
-                                grid: grid, adaptiveMap: map, left: tile.anchor - tile.span / 2, span: tile.span,
-                                width: 1), in: &context, size: bounds)
-                        }
+            if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: configuration) {
+                ForEach(tile.presentationWindow, id: \.index) { candidate in
+                    if let image = cache.image(for: candidate, configuration: configuration) {
+                        Image(decorative: image, scale: configuration.scale, orientation: .up).resizable()
+                            .frame(width: strip.bitmapSize.width, height: size.height)
+                            .frame(width: strip.width, height: size.height).clipped()
+                            .offset(x: (candidate.index - tile.index) * strip.width)
+                    }
+                }
+                if let grid {
+                    Canvas { context, bounds in
+                        WaveformView.drawBeats(WaveformLayers.beatLines(
+                            grid: grid, adaptiveMap: map, left: tile.anchor - tile.span / 2, span: tile.span,
+                            width: 1), in: &context, size: bounds)
                     }
                 }
             } else {
@@ -171,8 +193,8 @@ import SwiftUI
                     guard !Task.isCancelled else { return }
                     if cache.image(for: candidate, configuration: configuration) != nil { continue }
                     let bitmap = await WaveformRasterWorker.shared.render(
-                        source, left: candidate.anchor - candidate.span / 2,
-                        span: candidate.span, size: size, scale: configuration.scale)
+                        source, left: strip.left(of: candidate), span: strip.bitmapSpan,
+                        size: strip.bitmapSize, scale: configuration.scale, pixelWidth: strip.bitmapPixels)
                     guard !Task.isCancelled else { return }
                     if let bitmap { cache.store(bitmap, for: candidate, configuration: configuration) }
                 }

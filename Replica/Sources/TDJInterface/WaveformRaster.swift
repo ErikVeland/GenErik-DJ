@@ -55,6 +55,26 @@ struct WaveformLayerColour: Sendable {
     }
 }
 
+struct WaveformRasterStripLayout {
+    let width: Double
+    let span: Double
+    let height: Double
+    let pixels: Int
+
+    init(tile: ScrollingWaveformTile, tileSize: CGSize, scale: Double) {
+        span = tile.stripSpan
+        width = tileSize.width * (tile.stripSpan / tile.span)
+        height = tileSize.height
+        pixels = max(1, Int(exactly: (width * scale).rounded()) ?? 1)
+    }
+
+    var bitmapPixels: Int { pixels + 2 }
+    var bitmapSpan: Double { span + 2 * span / Double(pixels) }
+    var bitmapSize: CGSize { CGSize(width: width + 2 * width / Double(pixels), height: height) }
+
+    func left(of tile: ScrollingWaveformTile) -> Double { tile.anchor - span / 2 - span / Double(pixels) }
+}
+
 struct WaveformRasterWindow {
     struct Configuration: Equatable {
         let analysis: WaveformIndexKey
@@ -80,6 +100,10 @@ struct WaveformRasterWindow {
         return images[tile.index]
     }
 
+    func coversViewport(of tile: ScrollingWaveformTile, configuration: Configuration) -> Bool {
+        configuration == self.configuration && tile.visibleStrips.allSatisfy { images[$0.index] != nil }
+    }
+
     mutating func retain(_ tiles: [ScrollingWaveformTile], configuration: Configuration) {
         if self.configuration != configuration { images.removeAll(keepingCapacity: true) }
         self.configuration = configuration
@@ -96,8 +120,10 @@ struct WaveformRasterWindow {
 actor WaveformRasterWorker {
     static let shared = WaveformRasterWorker()
 
-    func render(_ source: WaveformRasterSource, left: Double, span: Double, size: CGSize, scale: Double) -> CGImage? {
-        source.rasterise(left: left, span: span, size: size, scale: scale)
+    func render(
+        _ source: WaveformRasterSource, left: Double, span: Double, size: CGSize, scale: Double, pixelWidth: Int
+    ) -> CGImage? {
+        source.rasterise(left: left, span: span, size: size, scale: scale, pixelWidth: pixelWidth)
     }
 }
 
@@ -108,18 +134,20 @@ struct WaveformRasterSource: Sendable {
     let decodedFrames: Int64?
     let sections: [ArrangementSection]
 
-    func rasterise(left: Double, span: Double, size: CGSize, scale: Double) -> CGImage? {
+    func rasterise(left: Double, span: Double, size: CGSize, scale: Double, pixelWidth: Int? = nil) -> CGImage? {
         guard !Task.isCancelled, left.isFinite, span.isFinite, span > 0, scale.isFinite, scale > 0,
             size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
             size.width * scale <= 8192, size.height * scale <= 8192
         else { return nil }
-        let width = max(1, Int(size.width * scale))
+        let width = pixelWidth ?? max(1, Int(size.width * scale))
         let height = max(1, Int(size.height * scale))
-        guard width * height <= 3_000_000, let colourSpace = CGColorSpace(name: CGColorSpace.sRGB),
+        guard (1...8192).contains(width), width * height <= 3_000_000,
+            let colourSpace = CGColorSpace(name: CGColorSpace.sRGB),
             let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                     space: colourSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
-        context.scaleBy(x: Double(width) / size.width, y: Double(height) / size.height)
+        let horizontalScale = Double(width) / size.width
+        context.scaleBy(x: horizontalScale, y: Double(height) / size.height)
         let bounds = CGRect(origin: .zero, size: size)
         if let decodedFrames {
             let x = min(size.width, max(0, (Double(decodedFrames) - left) / span * size.width))
@@ -137,7 +165,7 @@ struct WaveformRasterSource: Sendable {
             heights = WaveformSilhouette.heights(columns, count: width)
         }
         guard !Task.isCancelled else { return nil }
-        let paths = heights.map { WaveformSilhouette.path($0, scale: scale, middle: size.height / 2) }
+        let paths = heights.map { WaveformSilhouette.path($0, scale: horizontalScale, middle: size.height / 2) }
         let regions = sections.compactMap { section -> (CGRect, WaveformLayerColour)? in
             let start = max(0, (section.start - left) / span * size.width)
             let end = min(size.width, (section.end - left) / span * size.width)

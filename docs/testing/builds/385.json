@@ -17,7 +17,7 @@
     {
       "date": "2026-12-16",
       "request": "R1080",
-      "report": "Erik reported a single-track freeze of about 200 ms every 1.5 bars on the A10X. The saved Deck A phase contained 20 callback gaps of at least 50 ms in 12.90 seconds, with a maximum of 344 ms. The audio report had zero deadline overruns or timestamp gaps."
+      "report": "Erik reported a single-track freeze of about 200 ms every 1.5 beats on the A10X. The saved Deck A phase contained 20 callback gaps of at least 50 ms in 12.90 seconds, with a maximum of 344 ms. The audio report had zero deadline overruns or timestamp gaps."
     }
   ],
   "log": "TestBuilds/ipad/build-385.log",

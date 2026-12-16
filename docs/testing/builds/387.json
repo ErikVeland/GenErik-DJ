@@ -7,9 +7,15 @@
   "buildSeconds": 118.86,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
   "requestIDs": ["R1081", "R1074"],
-  "verification": "Host raster checks passed for forward and reverse tile lookup, stale-result rejection, the section colour boundary and waveform headroom. The background replay rendered ten full-size 2x band tiles in a mean of 46.11 ms and a maximum of 62.64 ms on the Mac. The signed app installed and launched on the A10X. The one-bar stutter remains open until the device playback check.",
-  "acceptance": "Play the same track on one deck at the same zoom. Check the recurring one-bar stutter. Then use a normal two-deck mix to check sustained waveform motion and compare the app report.",
-  "feedback": [],
+  "verification": "Host raster checks passed for forward and reverse tile lookup, stale-result rejection, the section colour boundary and waveform headroom. The background replay rendered ten full-size 2x band tiles in a mean of 46.11 ms and a maximum of 62.64 ms on the Mac. The signed app installed and launched on the A10X.",
+  "acceptance": "Play the same track on one deck at the same zoom. Check the recurring stutter each beat. Then use a normal two-deck mix to check sustained waveform motion and compare the app report.",
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1082",
+      "report": "Erik reported a brief stutter every two bars. He clarified that the earlier build 385 and build 386 intervals were in beats. The longer Deck A phase had 2,138 callback intervals in 17.96 seconds, with a maximum of 17.46 ms. The app report had zero audio deadline overruns, timestamp gaps, render failures and missing output frames."
+    }
+  ],
   "log": "TestBuilds/ipad/build-387.log",
   "build": 387,
   "app": "TestBuilds/ipad/387/GenErikDJ.app",
