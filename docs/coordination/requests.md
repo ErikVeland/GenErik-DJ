@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1090 | Saturday 19 December live set. | Prepare the first real-world candidate without another round of manual testing. | Build 394 is installed. The full Mac transition and five-minute rehearsal passed. Original TDJ1 is on the iPad for fallback. Sustained physical Z1 use on build 394 remains open. [Handover](handover-2.0-rc6.md#saturday-19-december-live-set) |
 | R1089 | Measure the incoming Music deck. | Capture Music selection, Deck B Play and the first Deck B cue signal on the original Z1 headphone output. | A normal A10X mix will supply the timing. [Evidence](tdj1-performance-2.0.md#time-the-music-load-to-z1-headphone-cue) |
 | R1088 | Cue the incoming deck during a mix. | Make Deck B ready for Cue and Play sooner when loading from Music with Deck A playing. | Admit loads at the start of the file with the validated opening PCM. The stream worker fills the longer reserve after admission. A10X timing remains open. [Evidence](tdj1-performance-2.0.md#get-the-incoming-music-deck-ready-for-cue-and-play) |
 | R1087 | Cue the incoming deck during a mix. | Show a saved waveform sooner when loading from Music. | The deck can show the prepared waveform for a previously opened local track while audio opens. The time to visible waveform and Play readiness on the A10X remain open. [Evidence](tdj1-performance-2.0.md#show-the-saved-music-waveform-during-audio-opening) |

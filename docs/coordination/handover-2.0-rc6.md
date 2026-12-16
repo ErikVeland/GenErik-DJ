@@ -61,6 +61,14 @@ Build 393 shortens the PCM wait before the incoming Music deck can cue and play.
 
 Build 394 records Music selection, Play and the first Deck B cue signal sent to the original Z1 output bus. The host timing and route continuity checks passed. The A10X accepted launch. The next normal mix can supply the iPad timing. [Timing evidence](tdj1-performance-2.0.md#time-the-music-load-to-z1-headphone-cue)
 
+## Saturday 19 December live set
+
+Use build 394 as the live candidate. The A10X lists build 394 and the original iPad Traktor DJ 1.6.8.67. Use Traktor DJ as the live fallback. Build 393 is the Mac rollback archive. Both GenErik DJ archives passed signature and package checks, and their profiles cover the iPad and the set.
+
+The five-minute Mac playback and recording rehearsal passed on build 394 source. It completed 28,126 audio callbacks and 15,000 control batches with zero deadline misses. The recorder saved all 14,400,000 frames with zero drops or silent gaps inside the take. The full transition replay preserved Deck A's output through the load and three Hot Cue recalls. Its recording matched build 382 byte for byte. Evidence is in `TestBuilds/r1090-saturday-394/`. [Build record](../testing/builds/394.json)
+
+At the booth, confirm **Z1 · Auto** under **Output** in the Sound panel. Use downloaded tracks. Use Hot Cues or beat jumps for large moves. Fast waveform throws still feel different from TDJ1 on both playing and stopped decks. A sustained set through the physical Z1 on build 394 remains unverified. [Throw feedback](../testing/builds/393.json)
+
 ## Public release gates
 
 1. Repeat the two-deck transition on the current A10X candidate with the original Z1. Check the first Play, frame pacing and Pause feedback. Recheck the first section colour boundary and follow with the sustained set and interruption checks. [Transition and rehearsal](completion-programme.md#next-on-the-a10x)

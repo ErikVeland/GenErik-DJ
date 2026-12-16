@@ -13,6 +13,13 @@
   "verification": "Six focused host cases passed. The timing check preserved the original Play press through a held Music load, ignored Deck A and a non-Z1 render, and captured Deck B's first Z1 cue contribution once. Eight isolated Z1 route continuity cases passed. The signed app installed and iPadOS accepted launch on the A10X.",
   "acceptance": "Run a normal mix with the original Z1 audio route. Keep Deck A playing, load a local Music track into Deck B, enable its headphone Cue and press Play. Check the selection-to-Play and Play-to-Z1 render intervals in the saved performance report.",
   "feedback": [],
+  "liveCandidate": {
+    "setDate": "2026-12-19",
+    "request": "R1090",
+    "result": "The Mac rehearsed the signed app source for five minutes at 48 kHz with 512-frame callbacks. All 28,126 audio callbacks and 15,000 control batches met their deadlines. The recording saved all 14,400,000 frames with zero drops or interior silence. The full Z1 transition replay preserved Deck A's audio through load and cueing and matched build 382's recording byte for byte. The installed build and the original iPad Traktor DJ 1.6.8.67 were verified by device inventory. Sustained physical Z1 use on this build remains unverified.",
+    "rollbackAppBuild": 393,
+    "evidence": "TestBuilds/r1090-saturday-394/"
+  },
   "log": "TestBuilds/ipad/build-394.log",
   "build": 394,
   "app": "TestBuilds/ipad/394/GenErikDJ.app",
