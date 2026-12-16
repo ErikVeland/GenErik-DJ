@@ -12,7 +12,14 @@
   ],
   "verification": "Seven focused host cases passed. First and repeat Music loads submitted Deck B after two PCM blocks, down from 11. Deck B played in the headphones with the fader closed. Deck A's master matched the uninterrupted control sample for sample. Deck B reported zero missing output frames in the checked audio. iPadOS accepted launch on the A10X.",
   "acceptance": "Check the wait for Cue and Play when loading the next local Music track into Deck B during a normal mix.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-16",
+      "request": "R1088",
+      "report": "Erik selected a Music track and pressed Play on Deck B straight away while Deck A played. The A10X report observed A alone for 2.959 seconds before B entered playback at 23:42:41.684 AEST. Both decks played for 5.470 seconds. Across 2,814 audio callbacks, the report recorded zero deadline overruns, timestamp gaps, render failures or missing output frames. The sample reported stereo master output. The report has no timestamps for the selection, Play press or first headphone audio. The library history corroborated the transition time but had no matching load event. The selection-to-headphones time remains unmeasured.",
+      "evidence": "TestBuilds/r1088-music-cue-ready/build-393/performance-393-5619EC92-75DB-41CD-96E7-DBC1123246EE.json"
+    }
+  ],
   "log": "TestBuilds/ipad/build-393.log",
   "build": 393,
   "app": "TestBuilds/ipad/393/GenErikDJ.app",
