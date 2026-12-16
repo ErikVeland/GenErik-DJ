@@ -1,0 +1,33 @@
+{
+  "notes": "R1086 latches the playing waveform on first movement. R1087 reveals a prepared Music waveform while playback opens.",
+  "sourceCommit": "93cfb54cb1d4896520047fcfaea4eb2fe34a9163",
+  "sourceSHA256": "baf180392568980621a114f493fbccf3ca788c9e990b3007af7dd6d44df01d63",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 179.09,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "requestIDs": [
+    "R1086",
+    "R1087",
+    "R1072"
+  ],
+  "verification": "The archived ordinary TDJ1 dispatcher passed 48 throw cases. Two host replays verified exact releases and sample-identical Deck A audio. Four focused Swift tests passed across five cases, including cached Music waveform visibility during a held audio open, cancellation and a reopened browser. First-use Play and Deck A audio continuity passed. iPadOS accepted launch on the A10X.",
+  "acceptance": "During a normal two-deck mix, check quick waveform throws and how soon a previously opened local Music track shows its waveform and plays.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-392.log",
+  "build": 392,
+  "app": "TestBuilds/ipad/392/GenErikDJ.app",
+  "appSHA256": "a9cefdd8445126e76774b0d6b8fa0f2494f0c017a191717297d6f796be28095b",
+  "state": "testing",
+  "createdUTC": "2026-12-16T12:52:01.252250+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/392/GenErikDJ.app.dSYM",
+    "sha256": "a523ebd29e1e06fbdaa6cf532e20f99afe1c75e3bab966f6eb3d4869fa70238f",
+    "uuids": {
+      "arm64": "BA9F936F-5751-3095-A3C7-115B3308785D"
+    }
+  },
+  "installedUTC": "2026-12-16T12:52:16.870907+00:00",
+  "launchedUTC": "2026-12-16T12:52:17.227680+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

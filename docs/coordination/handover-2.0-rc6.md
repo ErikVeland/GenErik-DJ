@@ -1,6 +1,6 @@
 # GenErik DJ 2.0 RC 6
 
-**Build 391**, from app source `785ec6e2`, is the latest RC 6 test app installed on the A10X. RC 6 started with signed iPad test build 356 and reports version 2.0.0 with developer controls enabled. [Current installation](../testing/builds/391.json) · [Original RC build](../testing/builds/356.json)
+**Build 392**, from app source `93cfb54c`, is the latest RC 6 test app installed on the A10X. RC 6 started with signed iPad test build 356 and reports version 2.0.0 with developer controls enabled. [Current installation](../testing/builds/392.json) · [Original RC build](../testing/builds/356.json)
 
 Erik reported a clean, paired two-deck mix on build 377 and TDJ1 with the original Z1. The Inspector Norse Hot Cue freeze did not recur. Erik signed off the FX drawers on build 379 and Deck B waveform visibility on build 380. Frame pacing with both decks playing, visual Pause feedback and first Play latency remain open. [Physical results](tdj1-performance-2.0.md)
 
@@ -54,6 +54,8 @@ Build 369 makes the suggested first downbeat follow the edited bar in the Sectio
 Builds 371 to 373 keep cue names, colours and cleared slots through section preparation. Build 374 removes the full Music catalogue scan from the live recommendation lookup. Build 375 keeps the detail waveform in step after a nearby live Hot Cue. The full Mac transition on build 375 source saved 477,568 frames with zero drops and matched the build 373 recording byte for byte. [Browser timing](tdj1-performance-2.0.md#ready-the-recommendation-seed-without-scanning-the-catalogue) · [Waveform replay](tdj1-performance-2.0.md#waveform-position-after-a-nearby-hot-cue)
 
 Builds 376 and 377 corrected the recording name field and loop display, discarded silent takes and brightened loop edges. Build 378 moved Music waveform presentation ahead of playback preparation. Builds 379 and 380 fixed the FX drawer overlap and the Deck B waveform handoff. Builds 381 and 382 reduce live UI work. The latest report measures display callbacks separately for one and multiple scrolling waveforms. [Current iPad work](tdj1-performance-2.0.md#build-381-one-deck-and-two-deck-playback)
+
+Build 392 follows TDJ1's first-move anchor for a playing waveform and reveals a prepared local Music waveform while audio opens. The archive and host checks passed. The A10X accepted launch. Throw feel and time to cue need a normal mix on the iPad. [Throw evidence](tdj1-performance-2.0.md#latch-the-waveform-on-the-first-move) · [Music evidence](tdj1-performance-2.0.md#show-the-saved-music-waveform-during-audio-opening)
 
 ## Public release gates
 
