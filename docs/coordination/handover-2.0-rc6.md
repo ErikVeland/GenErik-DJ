@@ -63,11 +63,13 @@ Build 394 records Music selection, Play and the first Deck B cue signal sent to 
 
 ## Saturday 19 December live set
 
-Use build 394 as the live candidate. The A10X lists build 394 and the original iPad Traktor DJ 1.6.8.67. Use Traktor DJ as the live fallback. Build 393 is the Mac rollback archive. Both GenErik DJ archives passed signature and package checks, and their profiles cover the iPad and the set.
+Use build 395 as the live candidate. It installed and launched on the A10X. Its signature and package checks passed, and its profile covers the set. Use the original iPad Traktor DJ 1.6.8.67 as the live fallback. Build 394 is the GenErik DJ rollback archive. [Build record](../testing/builds/395.json)
 
 The five-minute Mac playback and recording rehearsal passed on build 394 source. It completed 28,126 audio callbacks and 15,000 control batches with zero deadline misses. The recorder saved all 14,400,000 frames with zero drops or silent gaps inside the take. The full transition replay preserved Deck A's output through the load and three Hot Cue recalls. Its recording matched build 382 byte for byte. Evidence is in `TestBuilds/r1090-saturday-394/`. [Build record](../testing/builds/394.json)
 
-At the booth, confirm **Z1 · Auto** under **Output** in the Sound panel. Use downloaded tracks. Use Hot Cues or beat jumps for large moves. Fast waveform throws still feel different from TDJ1 on both playing and stopped decks. A sustained set through the physical Z1 on build 394 remains unverified. [Throw feedback](../testing/builds/393.json)
+Build 395 keeps an audible scratch voice during a throw in both directions on playing and stopped decks. The Mac replay kept the other deck sample-identical during the throws. The recorded Z1 transition matched build 394 byte for byte. Physical throw feel and a sustained set through the physical Z1 remain unverified. [Throw evidence](tdj1-performance-2.0.md#scratch-audio-during-a-waveform-throw)
+
+At the booth, confirm **Z1 · Auto** under **Output** in the Sound panel. Use downloaded tracks.
 
 ## Public release gates
 

@@ -1,0 +1,44 @@
+{
+  "notes": "R1091 Smooth audible waveform throws on playing and stopped decks and land at the last tracked move.",
+  "sourceCommit": "70fd1786dd6a5d6025ff438af95ef583fb413a66",
+  "sourceSHA256": "6346178e14b883ec01e46a29df2d5304c40b3eeea2570de4ab43b4af2d85c88b",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 158.9,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-395.log",
+  "build": 395,
+  "app": "TestBuilds/ipad/395/GenErikDJ.app",
+  "appSHA256": "9d55f79b3e18b1c4e4958204a2c7f681042162839b0539c8b0e984712349a932",
+  "state": "testing",
+  "createdUTC": "2026-12-16T14:31:15.119994+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/395/GenErikDJ.app.dSYM",
+    "sha256": "7e90b42b1d3702aaa004e2b14db3a2b327658c332c46e7c8159228bbefe6eb6c",
+    "uuids": {
+      "arm64": "365D7269-1490-3AF1-ADD5-C69334BCA06C"
+    }
+  },
+  "installedUTC": "2026-12-16T14:33:25.045275+00:00",
+  "launchedUTC": "2026-12-16T14:33:25.503134+00:00",
+  "launchVerification": "iPadOS accepted launch on the A10X. Physical throw feel remains unverified.",
+  "requestIDs": [
+    "R1091",
+    "R1090"
+  ],
+  "verification": "All 16 archived controller cases and eight variable-rate renderer cases passed. Eight focused Mac tests passed. All four rendered throws kept scratch audio audible and peer output sample-identical. The 477,568-frame Z1 transition recording had zero drops and matched build 394 byte for byte. The signed app installed on the A10X and iPadOS accepted launch.",
+  "liveCandidate": {
+    "setDate": "2026-12-19",
+    "request": "R1091",
+    "rollbackAppBuild": 394,
+    "provisioningExpiryUTC": "2027-12-12",
+    "remainingVerification": "Physical throw feel and sustained Z1 playback on the A10X.",
+    "evidence": {
+      "TestBuilds/r1091-final-throws/ordinary-commands.json": "eb4f11e7285191b2f93adcbca1917dbc3e6b20e11128e9e619390479a5e9e42e",
+      "TestBuilds/r1091-final-throws/native-scratch-dsp-verified.log": "0a9b3496e8f1856608cfe0bd811aff76cb40dc04bc2ca0cd70841cfca730658a",
+      "TestBuilds/r1091-final-throws/focused-final.log": "ee89f44810bd4f181091946bad20a333dcc30a502839eee9b0c2358cdfcf0004",
+      "TestBuilds/r1091-final-throws/z1-transition.log": "bd99bc7276f0bfa81daae92133ec29d8441b80f72b7a2d532f34f12aec43bdab"
+    }
+  }
+}

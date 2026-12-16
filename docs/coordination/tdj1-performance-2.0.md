@@ -226,6 +226,8 @@ The eight render cases use the variable-rate path in `0x1948dc` and `0x188068`. 
 
 GenErik now keeps one continuous scratch voice during the throw and smooths signed speed changes. The large waveform follows the finger and keeps the playhead centred during the drag. Both deck states use the first-move source and the last tracked position. GenErik retains its exact manual drop, with waveform snapping when enabled on a playing deck. The scratch response uses the archive's timing as a reference. Physical feel and sample-level equivalence remain open.
 
+All eight focused Mac tests passed. The four rendered throw cases kept scratch audio audible and the other deck's master sample-identical. They covered both directions and both deck states. The full Z1 transition and its three Hot Cue recalls passed. The 477,568-frame recording had zero dropped frames and matched build 394 byte for byte.
+
 #### Show the saved Music waveform during audio opening
 
 Erik reported that loading from Music was the largest slowdown in the build 377 mix. Build 378 returned to the deck after the opening waveform was ready. The browser still covered a saved waveform while the audio source opened.
