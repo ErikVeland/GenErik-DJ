@@ -63,10 +63,15 @@ struct PerformanceHealthReport: Encodable, Sendable {
 
     func write(to url: URL) throws {
         var ordered = self
-        ordered.samples.sort { $0.elapsedSeconds < $1.elapsedSeconds }
+        // After the buffer fills, the next write replaces the oldest sample.
+        if !samples.isEmpty {
+            let oldest = totalSamples % samples.count
+            if oldest != 0 {
+                ordered.samples = Array(samples[oldest...] + samples[..<oldest])
+            }
+        }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(ordered).write(to: url, options: .atomic)
     }
@@ -91,7 +96,6 @@ struct PerformanceHealthReport: Encodable, Sendable {
     private var started: Double?
     private var lastTick: Double?
     private var nextSample = 0.0
-    private var replacement = 0
     private var musicCueOwner: UUID?
     private var musicCueGeneration: UInt64?
     private var musicCueChanged = false
@@ -169,15 +173,14 @@ struct PerformanceHealthReport: Encodable, Sendable {
         nextSample = uptime + interval
         let sample = capture(max(0, uptime - (started ?? uptime)))
         if report.firstSample == nil { report.firstSample = sample }
-        report.totalSamples += 1
         if let bytes = sample.footprintBytes { report.peakFootprintBytes = max(report.peakFootprintBytes ?? 0, bytes) }
         report.worstThermalState = max(report.worstThermalState, sample.thermalState)
         if report.samples.count < sampleLimit {
             report.samples.append(sample)
         } else {
-            report.samples[replacement] = sample
-            replacement = (replacement + 1) % sampleLimit
+            report.samples[report.totalSamples % sampleLimit] = sample
         }
+        report.totalSamples += 1
         return report
     }
 }

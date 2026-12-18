@@ -71,3 +71,23 @@ import Testing
     let samples = try #require(object["samples"] as? [[String: Any]])
     #expect(samples.compactMap { $0["elapsedSeconds"] as? Double } == [60, 90, 9900])
 }
+
+@Test @MainActor func eightHourReportKeepsTheLatestSixHoursInOrder() throws {
+    let health = PerformanceHealthRecorder()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let url = root.appendingPathComponent("report.json")
+    for tick in 0...960 {
+        _ = health.observe(at: Double(tick * 30)) { elapsed in
+            .init(elapsedSeconds: elapsed, footprintBytes: nil, thermalState: 0, sampleRate: 48000,
+                  audio: nil, streaming: .init(), recordingCapturedFrames: 0, recordingDroppedFrames: 0,
+                  recording: false, output: "test", controllers: [])
+        }
+        guard [0, 719, 720, 960].contains(tick) else { continue }
+        try health.report.write(to: url)
+        let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let samples = try #require(object["samples"] as? [[String: Any]])
+        #expect(object["totalSamples"] as? Int == tick + 1)
+        #expect(samples.compactMap { $0["elapsedSeconds"] as? Int } == (max(0, tick - 719)...tick).map { $0 * 30 })
+    }
+}
