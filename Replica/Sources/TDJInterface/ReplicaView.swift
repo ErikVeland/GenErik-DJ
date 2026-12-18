@@ -394,7 +394,7 @@ private let surface = PerformancePalette.panel
                                     }
                                 }
                             ).environment(\.loadDeckTargets, .init(upper: upper, lower: lower))
-                            .frame(height: libraryPanel.contentHeight, alignment: .top)
+                            .frame(height: isPhone ? libraryPanel.contentHeight : libraryPanel.tabletContentHeight, alignment: .top)
                             .frame(
                                 width: workspace.libraryArea.width, height: workspace.libraryArea.height,
                                 alignment: .top

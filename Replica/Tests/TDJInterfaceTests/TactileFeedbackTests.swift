@@ -77,3 +77,31 @@ import Testing
     let flickClosed = panel.endDrag(velocity: -700, maximumExtent: 500)
     #expect(flickClosed)
 }
+
+@Test func tabletLibraryRetainsLayoutAcrossSwitches() {
+    var panel = LibraryPanelState()
+    panel.updateViewport(width: 1112, height: 760, presented: false)
+    #expect(panel.tabletContentHeight == 0)
+    panel.setPresented(true)
+    let height = panel.extent
+    #expect(height > 132)
+    for _ in 0..<10 {
+        panel.setPresented(false)
+        #expect(panel.extent == 0)
+        #expect(!panel.acceptsContentInput)
+        #expect(panel.tabletContentHeight == height)
+        panel.beginDrag()
+        panel.updateDrag(translation: 80)
+        #expect(panel.extent == 80)
+        #expect(panel.tabletContentHeight == height)
+        panel.cancelDrag()
+        panel.setPresented(true)
+        #expect(panel.extent == height)
+    }
+    panel.present(fullyExpanded: true)
+    panel.setPresented(false)
+    panel.updateViewport(width: 1112, height: 540, presented: false)
+    #expect(panel.tabletContentHeight == panel.maximumExtent)
+    panel.updateViewport(width: 760, height: 1112, presented: false)
+    #expect(panel.tabletContentHeight == 0)
+}

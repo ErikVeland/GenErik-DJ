@@ -119,6 +119,11 @@ struct LibraryPanelState {
     var extent: Double { panel.extent }
     var isAtStop: Bool { panel.isAtStop(maximumExtent: maximumExtent) }
     var contentHeight: Double { max(extent, panel.dragOrigin ?? extent) }
+    // Keep the song list at its last open height while the outer panel clips it.
+    var tabletContentHeight: Double {
+        guard extent == 0 || panel.dragOrigin == 0 else { return contentHeight }
+        return max(contentHeight, min(maximumExtent, panel.rememberedExtent))
+    }
     var isDragging: Bool { panel.isDragging }
     var acceptsContentInput: Bool { extent > 0 && extent >= min(panel.minimumExtent, maximumExtent) }
     private var initialExtent: Double {
