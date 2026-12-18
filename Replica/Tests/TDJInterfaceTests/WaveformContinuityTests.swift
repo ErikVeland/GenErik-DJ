@@ -96,15 +96,6 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
                                                    size: strip.bitmapSize, scale: 2, pixelWidth: strip.bitmapPixels))
         cache.store(bitmap, for: frame, configuration: configuration)
     }
-    let resized = WaveformRasterWindow.Configuration(
-        analysis: configuration.analysis, decodedFrames: nil, bandMaximum: nil, sections: [],
-        size: CGSize(width: 234, height: 80), scale: 2, span: tile.span)
-    #expect(cache.resizePreview(for: tile, target: resized) == configuration)
-    #expect(cache.resizePreview(for: tile, target: configuration) == nil)
-    let zoomed = WaveformRasterWindow.Configuration(
-        analysis: configuration.analysis, decodedFrames: nil, bandMaximum: nil, sections: [],
-        size: resized.size, scale: 2, span: tile.span * 2)
-    #expect(cache.resizePreview(for: tile, target: zoomed) == nil)
     var looping = cache
     let end = ScrollingWaveformTile(playhead: 336_000, viewportSpan: 96_000)
     let retained = end.preparationWindow(loopStart: tile.anchor)

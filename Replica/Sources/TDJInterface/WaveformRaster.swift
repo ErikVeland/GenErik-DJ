@@ -120,15 +120,6 @@ struct WaveformRasterWindow {
         return images[tile.index]
     }
 
-    func resizePreview(for tile: ScrollingWaveformTile, target: Configuration) -> Configuration? {
-        guard let current = configuration, current.size != target.size,
-              current.analysis == target.analysis, current.decodedFrames == target.decodedFrames,
-              current.bandMaximum == target.bandMaximum, current.sections == target.sections,
-              current.scale == target.scale, current.span == target.span,
-              coversViewport(of: tile, configuration: current) else { return nil }
-        return current
-    }
-
     func coversViewport(of tile: ScrollingWaveformTile, configuration: Configuration) -> Bool {
         configuration == self.configuration && tile.visibleStrips.allSatisfy { images[$0.index] != nil }
     }

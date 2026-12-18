@@ -207,14 +207,10 @@ private struct WaveformTileOffset: ViewModifier {
             bandMaximum: usableBand?.maximum, sections: sections, size: size, scale: max(1, displayScale), span: tile.span)
         let request = WaveformRasterWindow.Request(configuration: configuration, index: tile.index, loopStart: loopStart)
         let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: configuration.scale)
-        let preview = cache.resizePreview(for: tile, target: configuration)
-        let displayed = preview ?? configuration
         ZStack {
-            if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: displayed) {
-                WaveformRasterSurface(tile: tile, layout: strip, size: size,
-                                      crop: WaveformRasterStripLayout(tile: tile, tileSize: displayed.size,
-                                                                      scale: displayed.scale).contentsRect, strips: tile.presentationWindow.map {
-                    ($0, cache.image(for: $0, configuration: displayed))
+            if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: configuration) {
+                WaveformRasterSurface(tile: tile, layout: strip, size: size, strips: tile.presentationWindow.map {
+                    ($0, cache.image(for: $0, configuration: configuration))
                 })
                 if let grid {
                     Canvas { context, bounds in
@@ -233,15 +229,7 @@ private struct WaveformTileOffset: ViewModifier {
             .task(id: request, priority: .utility) {
                 guard snapshotIndexes.isEmpty else { return }
                 let window = tile.preparationWindow(loopStart: loopStart)
-                // Keep the old strips visible until the new viewport is ready.
-                var replacement = WaveformRasterWindow()
-                if preview != nil {
-                    try? await Task.sleep(for: .milliseconds(50))
-                    guard !Task.isCancelled else { return }
-                    replacement.retain(window, configuration: configuration)
-                } else {
-                    cache.retain(window, configuration: configuration)
-                }
+                cache.retain(window, configuration: configuration)
                 let index = await WaveformIndexes.shared.load(analysis)
                 let source = WaveformRasterSource(index: index, framesPerBin: analysis.waveformFramesPerBin,
                                                   band: usableBand, decodedFrames: analysis.waveformDecodedFrames,
@@ -253,16 +241,7 @@ private struct WaveformTileOffset: ViewModifier {
                         source, left: strip.left(of: candidate), span: strip.bitmapSpan,
                         size: strip.bitmapSize, scale: configuration.scale, pixelWidth: strip.bitmapPixels)
                     guard !Task.isCancelled else { return }
-                    if let bitmap {
-                        if preview != nil {
-                            replacement.store(bitmap, for: candidate, configuration: configuration)
-                        } else {
-                            cache.store(bitmap, for: candidate, configuration: configuration)
-                        }
-                    }
-                }
-                if preview != nil, !Task.isCancelled, replacement.coversViewport(of: tile, configuration: configuration) {
-                    cache = replacement
+                    if let bitmap { cache.store(bitmap, for: candidate, configuration: configuration) }
                 }
             }
     }
@@ -272,13 +251,13 @@ private struct WaveformTileOffset: ViewModifier {
     let tile: ScrollingWaveformTile
     let layout: WaveformRasterStripLayout
     let size: CGSize
-    let crop: CGRect
     let strips: [(ScrollingWaveformTile, CGImage?)]
     @Environment(\.waveformCenter) private var center
 
     func makeUIView(context: Context) -> Surface { Surface(frame: .zero) }
 
     func updateUIView(_ view: Surface, context: Context) {
+        let crop = layout.contentsRect
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // Move all strips together. Replace images and reset their positions in this transaction.

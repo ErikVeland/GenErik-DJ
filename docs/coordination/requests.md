@@ -6,8 +6,8 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
-| R1104 | A10X panel motion | Avoid waveform redraws during a pane resize. | Reuse matching strips until the new size is ready. Compare moving panels, Loop In and waveform clarity. |
-| R1103 | A10X display | The moving panel test missed 8,351 control deadlines. Paired playback had 462 display gaps of 50 ms or more. | Move each deck’s five strips together. Repeat the same workload. Check Loop In and manual throws on the iPad. |
+| R1104 | A10X panel motion | Avoid waveform redraws during a pane resize. | Reverted 1a4510193. The A10X recorded 547 gaps of at least 50 ms. The longest was 2.277 s. The run had no audio overruns, gaps or recording drops. |
+| R1103 | A10X display | The moving panel test missed 8,351 control deadlines. Paired playback had 462 display gaps of 50 ms or more. | 832868702 recorded 7,543 missed controls and 519 gaps of at least 50 ms. The longest gap fell to 894 ms. One startup failed before the repeat. Check Loop In and manual throws. |
 | R1102 | A10X diagnostics | Keep the silent interface test independent of Apple Music. | iPadOS stopped the 01:04 run for Music access. Use the synthetic provider and skip device library notifications for it. Repeat the panel test. |
 | R1101 | A10X diagnostics | Run silent sustained playback checks without replacing the DJ app. | Separate the diagnostic bundle ID and load embedded frameworks. The first isolated launch exited before reporting. Check the signed app and collect device results. |
 | R1100 | A10X library | Erik reports freezes when switching between the library and decks. Audio seems continuous. | Build 402 includes the library height change. Its source checksum matches 6f63fc13a. The layout, two scrolling waveform checks and Z1 mix passed on the host. Check repeated taps and drags during paired playback, waveform motion and touch response. Sync, throws and loop exits remain open. |
