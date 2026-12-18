@@ -1,0 +1,26 @@
+{
+  "notes": "R1093 Update each waveform strip and its position together. Check both decks during normal playback and repeated loop wraps.",
+  "sourceCommit": "262c29f5d3a6a16d66b8d2412fe0200b8a283772",
+  "sourceSHA256": "d3845380e33fd70e3f3f660f76b85a29c2e1d5dc956cb46cfc222c0f1592ec1e",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 129.42,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-397.log",
+  "build": 397,
+  "app": "TestBuilds/ipad/397/GenErikDJ.app",
+  "appSHA256": "b9874ce06aa3c4a6f2cfaf1b83b5e304a22663aa435e71f5ad418418b4b09957",
+  "state": "testing",
+  "createdUTC": "2026-12-18T06:14:16.407639+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/397/GenErikDJ.app.dSYM",
+    "sha256": "18f00c09deec44a4c3a4785b72c1cca1560618116127c563b9ac602f7eaa7a11",
+    "uuids": {
+      "arm64": "DB6B819C-478E-3CBF-BA03-F1072813075F"
+    }
+  },
+  "installedUTC": "2026-12-18T06:18:25.667669+00:00",
+  "launchedUTC": "2026-12-18T06:18:26.338776+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
