@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1105 | Sustained A10X check | Check two decks for one hour with a fixed panel layout. | Use the existing 3,600-second limit. Check audio, recording, control deadlines, thermal state, memory and display gaps. |
 | R1104 | A10X panel motion | Avoid waveform redraws during a pane resize. | Reverted 1a4510193. The A10X recorded 547 gaps of at least 50 ms. The longest was 2.277 s. The run had no audio overruns, gaps or recording drops. |
 | R1103 | A10X display | The moving panel test missed 8,351 control deadlines. Paired playback had 462 display gaps of 50 ms or more. | 832868702 recorded 7,543 missed controls and 519 gaps of at least 50 ms. The longest gap fell to 894 ms. One startup failed before the repeat. Check Loop In and manual throws. |
 | R1102 | A10X diagnostics | Keep the silent interface test independent of Apple Music. | iPadOS stopped the 01:04 run for Music access. Use the synthetic provider and skip device library notifications for it. Repeat the panel test. |

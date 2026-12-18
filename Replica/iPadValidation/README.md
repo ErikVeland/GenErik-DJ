@@ -7,6 +7,7 @@ An authorised device session can launch one supported preset through `--audio-ch
 | loop60 | 60 seconds | 48 kHz, detected grid | Diagnostic controls |
 | loop300 | 300 seconds | 48 kHz, detected grid | Diagnostic controls |
 | sequential300 | 300 seconds | 48 kHz, sequential reading | Diagnostic controls |
+| ui3600 | 3,600 seconds | 48 kHz, detected grid | Static shared interface |
 | ui60 | 60 seconds | 48 kHz, detected grid | Static shared interface |
 | ui-loop300-panels | 300 seconds | 48 kHz, detected grid | Moving panels |
 | ui-sequential300-panels | 300 seconds | 48 kHz, sequential reading | Moving panels |

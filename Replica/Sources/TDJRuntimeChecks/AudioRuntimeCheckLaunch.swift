@@ -2,7 +2,7 @@ import Foundation
 
 /// Explicit presets for launching the separate diagnostic app on an authorised device.
 public enum AudioRuntimeCheckLaunch: String, Sendable {
-    case loop60, loop300, sequential300, ui60
+    case loop60, loop300, sequential300, ui60, ui3600
     case loop60Near2x44100 = "loop60-near2x-44100"
     case loop300Near2x44100 = "loop300-near2x-44100"
     case uiLoop300PanelsNear2x44100 = "ui-loop300-panels-near2x-44100"
@@ -13,10 +13,11 @@ public enum AudioRuntimeCheckLaunch: String, Sendable {
     case uiSequential300Panels = "ui-sequential300-panels"
 
     public var durationSeconds: Double {
-        self == .loop60 || self == .ui60 || self == .loop60Near2x || self == .loop60Near2x44100 ? 60 : 300
+        if self == .ui3600 { return 3600 }
+        return self == .loop60 || self == .ui60 || self == .loop60Near2x || self == .loop60Near2x44100 ? 60 : 300
     }
     public var sequential: Bool { self == .sequential300 || self == .uiSequential300Panels }
-    public var liveInterface: Bool { self == .ui60 || panelMotion }
+    public var liveInterface: Bool { self == .ui60 || self == .ui3600 || panelMotion }
     public var panelMotion: Bool {
         self == .uiLoop300Panels || self == .uiSequential300Panels || self == .uiLoop300PanelsNear2x
             || self == .uiLoop300PanelsNear2x44100
@@ -34,7 +35,7 @@ public enum AudioRuntimeCheckLaunch: String, Sendable {
     public enum InvalidArgument: Error, LocalizedError {
         case unsupportedOrRepeated
         public var errorDescription: String? {
-            "Choose one supported audio check: loop60, loop300, sequential300, ui60, ui-loop300-panels, ui-sequential300-panels, loop60-near2x, loop300-near2x, ui-loop300-panels-near2x, loop60-near2x-44100, loop300-near2x-44100 or ui-loop300-panels-near2x-44100."
+            "Choose one supported audio check: loop60, loop300, sequential300, ui60, ui3600, ui-loop300-panels, ui-sequential300-panels, loop60-near2x, loop300-near2x, ui-loop300-panels-near2x, loop60-near2x-44100, loop300-near2x-44100 or ui-loop300-panels-near2x-44100."
         }
     }
 

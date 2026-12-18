@@ -173,3 +173,10 @@ private func nearDoubleRig(_ track: Track) throws -> (SampleTransport, [DeckID: 
     #expect(observation.report.observedWorkloadMatches)
     #expect(observation.report.actualInitialSpeedA == 2 && observation.report.actualInitialSpeedB == 2)
 }
+
+@Test func hourCheckUsesTheLiveInterfaceAndStandardLoopWorkload() throws {
+    let mode = try #require(try AudioRuntimeCheckLaunch.parse(arguments: ["app", "--audio-check=ui3600"]))
+    #expect(mode.durationSeconds == 3600)
+    #expect(mode.liveInterface && !mode.panelMotion && !mode.sequential)
+    #expect(mode.keylockStress == .detectedGrid && mode.fixtureSampleRate == 48000)
+}
