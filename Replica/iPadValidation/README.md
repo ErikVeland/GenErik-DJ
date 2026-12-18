@@ -19,7 +19,7 @@ An authorised device session can launch one supported preset through `--audio-ch
 
 This is a separate iPad diagnostic app. It uses the shared `TDJRuntimeChecks` library and the production audio callback and recorder. It does not change the DJ app or its data.
 
-The app has a distinct bundle ID, `org.generikdj.replica.audiocheck`, and its own Documents container. Each run uses a new `Documents/GenErikDJ-AudioChecks/run-<timestamp>-<UUID>` folder. Existing runs are never overwritten. No Music library or microphone permission is requested.
+The app has a distinct bundle ID, `org.generikdj.replica.runtimecheck`, and its own Documents container. Each run uses a new `Documents/GenErikDJ-AudioChecks/run-<timestamp>-<UUID>` folder. Existing runs are never overwritten. No Music library or microphone permission is requested.
 
 ## Checks
 
