@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1095 | A10X display | Starting B while A plays still causes a glitch on build 398. | Keep prepared deck track reads independent of library history updates. Check the first paired start and compare display gaps and audio counters on the A10X. The report cannot identify the cause of the delay. |
 | R1094 | A10X display | Build 397 still flashes at Loop In. | Keep the visible Loop In strips in the cache while the loop is active. Check repeated short and long loops on each deck, including audio continuity and touch response. |
 | R1093 | A10X display | Both decks briefly show a different waveform position. The largest flash occurs at Loop In. | Update each cached image and its position together. Check normal scrolling and repeated wraps on both decks. Confirm that audio, touch and frame pacing stay smooth. |
 | R1092 | A10X Sync | Decks can lose alignment on loop exit. | Route two-finger downward dismissal through the same beat scheduler as the dock button. Verify both exits with a short fixed-grid loop and both decks playing. The reported gesture is unknown. |

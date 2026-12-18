@@ -1235,9 +1235,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if usesIPadRecommendationHistory { openIPadRecommendationHistory() }
     }
     public func track(_ deck: DeckID) -> Track? {
-        libraryObservation.access(self, keyPath: \.library)
         guard let id = loaded[deck] else { return nil }
         let pin = loadPreparations[deck]
+        // A history write does not change the prepared track.
+        if pin?.track.id != id { libraryObservation.access(self, keyPath: \.library) }
         let waveform = loadedWaveforms[id]
         if let cached = loadedTrackCache[deck], cached.0 == id { return cached.1 }
         var track = pin?.track.id == id ? pin?.track : storedLibrary.track(id: id)

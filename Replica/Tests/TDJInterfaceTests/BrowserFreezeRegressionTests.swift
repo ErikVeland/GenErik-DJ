@@ -13,7 +13,7 @@ private final class BrowserFreezeCounter: @unchecked Sendable {
     var value: Int { lock.withLock { count } }
 }
 
-@MainActor private func browserFreezeFixture() async throws -> (ReplicaModel, URL) {
+@MainActor func browserFreezeFixture() async throws -> (ReplicaModel, URL) {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

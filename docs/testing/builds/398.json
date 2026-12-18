@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 133.1,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-18",
+      "request": "R1095",
+      "report": "Erik reported improvement and a remaining glitch when starting B while A plays. The A10X report D4D68703-D28B-4FDD-899C-E73FD8539CA1 recorded four display callback gaps of at least 50 ms in 1343 paired intervals. The longest gap lasted 341 ms and ended 2.094 s into paired playback. Across 5629 audio callbacks the report recorded no deadline overruns, timestamp gaps, render failures or missing output frames."
+    }
+  ],
   "log": "TestBuilds/ipad/build-398.log",
   "build": 398,
   "app": "TestBuilds/ipad/398/GenErikDJ.app",
