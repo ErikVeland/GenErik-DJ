@@ -211,9 +211,17 @@ private func unifiedProjection(
     let window = LibraryBrowserRowWindow(count: result.entries.count, offset: 58000, viewportHeight: 900)
     let visible = Array(result.entries[window.range])
     #expect(visible.count <= 128 && visible.contains { $0.id == "iosMusic:1000" })
+    let clock = ContinuousClock()
+    let started = clock.now
     let filtered = try await unifiedProjection(
         tracks: [], catalog: .init(items: items, playlists: []), search: "Song 114999")
+    let rebuilt = clock.now
+    let reused = try await result.filteringAllEntries(search: "Song 114999", sort: nil, reversed: false)
+    let finished = clock.now
+    print("115,000 songs. Rebuild \(started.duration(to: rebuilt)). Reuse \(rebuilt.duration(to: finished)).")
     #expect(filtered.entries.map(\.id) == ["iosMusic:114999"])
+    #expect(reused.entries.map(\.id) == filtered.entries.map(\.id))
+    #expect(reused.allEntries.count == items.count)
 }
 
 @Test func unifiedDistinctArtistGroupsRetainSelectionAndPlaylistTargets() async throws {
@@ -371,4 +379,19 @@ private func unifiedProjection(
     #expect(occurrence.track?.title == "File 1")
     #expect(occurrence.nativeItem == item)
     #expect(LibraryBrowserEntry(nativeItem: item).track == nil)
+}
+
+@Test func unifiedSearchRestoresHiddenRowsWhenTheQueryChanges() async throws {
+    let items = [unifiedItem("a", title: "Dub 10"), unifiedItem("b", title: "Dub 2"),
+                 unifiedItem("c", title: "House"), unifiedItem("d", title: "Dub 2")]
+    let catalog = MusicLibraryCatalog(items: items, playlists: [])
+    let first = try await unifiedProjection(tracks: [], catalog: catalog, search: "House")
+    let next = try await first.filteringAllEntries(search: "dub", sort: .title, reversed: true)
+    let rebuilt = try await LibraryBrowserProjection.build(
+        tracks: [], suggestionIDs: nil, search: "dub", sort: .title, reversed: true,
+        category: .songs, group: nil, playlists: .init(), catalog: catalog)
+    #expect(next.entries.map(\.id) == rebuilt.entries.map(\.id))
+    #expect(next.entries.count == 3)
+    let cleared = try await next.filteringAllEntries(search: " ", sort: nil, reversed: false)
+    #expect(cleared.entries.map(\.id) == items.map(\.id))
 }

@@ -133,6 +133,7 @@ struct BrowserView: View {
     }
     @State private var searching = true
     @State private var displayedRequest: LibraryBrowserRequest?
+    @State private var displayedLibraryGeneration: UInt64?
     private var request: LibraryBrowserRequest {
         .init(
             revision: model.library.revision, version: model.collectionPlaylists.version,
@@ -267,16 +268,25 @@ struct BrowserView: View {
             let current = request
             searching = true
             do {
-                let librarySource = model.libraryReadSource()
-                let catalogSource = model.catalogReadSource()
-                let hints = model.browserHints
-                let result = try await LibraryBrowserProjection.build(
-                    librarySource: librarySource, catalogSource: catalogSource, suggestionIDs: current.suggestionIDs,
-                    search: current.query, sort: current.sort, reversed: current.reversed, category: current.category, group: current.group,
-                    playlists: model.collectionPlaylists.value, previous: projection, hints: hints)
+                let generation = model.localCueInputGeneration
+                let result: LibraryBrowserProjection
+                if let projection, generation == displayedLibraryGeneration,
+                   current.canFilterAllEntries(from: displayedRequest) {
+                    result = try await projection.filteringAllEntries(
+                        search: current.query, sort: current.sort, reversed: current.reversed)
+                } else {
+                    let librarySource = model.libraryReadSource()
+                    let catalogSource = model.catalogReadSource()
+                    let hints = model.browserHints
+                    result = try await LibraryBrowserProjection.build(
+                        librarySource: librarySource, catalogSource: catalogSource, suggestionIDs: current.suggestionIDs,
+                        search: current.query, sort: current.sort, reversed: current.reversed, category: current.category, group: current.group,
+                        playlists: model.collectionPlaylists.value, previous: projection, hints: hints)
+                }
                 guard !Task.isCancelled, current == request else { return }
                 if current.resetsScroll(comparedTo: displayedRequest) { projectionToken = UUID() }
                 displayedRequest = current
+                displayedLibraryGeneration = generation
                 projection = result
                 searching = false
             } catch is CancellationError {} catch {

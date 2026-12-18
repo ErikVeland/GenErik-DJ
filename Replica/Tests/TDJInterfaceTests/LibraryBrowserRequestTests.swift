@@ -46,3 +46,22 @@ private func browserRequest(
     #expect(LibraryHeaderSwipeAction.resolve(horizontal: 0, vertical: 60, searchFocused: true) == .dismissKeyboard)
     #expect(LibraryHeaderSwipeAction.resolve(horizontal: 0, vertical: 60, searchFocused: false) == .closeLibrary)
 }
+
+@Test func librarySearchReusesOnlyMatchingUnscopedRows() {
+    let version = UUID()
+    let initial = browserRequest(version: version)
+    var search = browserRequest(version: version, query: "House", sort: .artist)
+    search.reversed = true
+    #expect(search.canFilterAllEntries(from: initial))
+    #expect(!search.canFilterAllEntries(from: nil))
+    var hints = initial
+    hints.hintsVersion += 1
+    for changed in [
+        hints, browserRequest(revision: 2, version: version), browserRequest(version: UUID()),
+        browserRequest(version: version, catalogueVersion: 2), browserRequest(version: version, category: .artists),
+        browserRequest(version: version, group: "chosen"), browserRequest(version: version, suggestionIDs: ["a"])
+    ] {
+        #expect(!search.canFilterAllEntries(from: changed))
+        #expect(!changed.canFilterAllEntries(from: search))
+    }
+}

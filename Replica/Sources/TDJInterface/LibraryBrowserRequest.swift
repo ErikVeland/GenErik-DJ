@@ -13,6 +13,13 @@ struct LibraryBrowserRequest: Hashable {
     let suggestionIDs: [String]?
     var hintsVersion: UInt64 = 0
 
+    func canFilterAllEntries(from previous: Self?) -> Bool {
+        guard let previous, group == nil, suggestionIDs == nil else { return false }
+        return previous.group == nil && previous.suggestionIDs == nil && category == previous.category
+            && revision == previous.revision && version == previous.version
+            && catalogueVersion == previous.catalogueVersion && hintsVersion == previous.hintsVersion
+    }
+
     func resetsScroll(comparedTo previous: Self?) -> Bool {
         guard let previous else { return true }
         return query != previous.query || sort != previous.sort || reversed != previous.reversed || category != previous.category

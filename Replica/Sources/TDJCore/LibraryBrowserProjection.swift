@@ -200,6 +200,41 @@ public struct LibraryBrowserProjection: Sendable {
                 }
             }
         }
+        let result = try matchingEntries(
+            candidates, words: words, sort: suggestionIDs == nil || !words.isEmpty ? sort : nil,
+            reversed: reversed, check: check)
+        try check()
+        let source = try LibraryGroupSource.prepared(
+            groups: groups, sortByName: false, reusing: previous?.groupSource, checkCancellation: check)
+        let targets = try LibraryGroupSource.prepared(
+            groups: playlistTargets, sortByName: false, reusing: previous?.playlistTargets, checkCancellation: check)
+        return Self(
+            storage: .init(
+                entries: result, allEntries: all, groups: groups, groupSource: source, playlistTargets: targets,
+                selectedGroup: source.group(for: group)))
+    }
+
+    package func filteringAllEntries(search: String, sort: CollectionSort?, reversed: Bool) async throws -> Self {
+        try await Self.worker.run { check in
+            let words = search.split(whereSeparator: \.isWhitespace).map(String.init)
+            let rows = try Self.matchingEntries(allEntries, words: words, sort: sort, reversed: reversed, check: check)
+            return Self(storage: .init(
+                entries: rows, allEntries: allEntries, groups: groups, groupSource: groupSource,
+                playlistTargets: playlistTargets, selectedGroup: selectedGroup))
+        }
+    }
+
+    private static func matchingEntries(
+        _ candidates: [LibraryBrowserEntry], words: [String], sort: CollectionSort?, reversed: Bool,
+        check: @Sendable () throws -> Void
+    ) throws -> [LibraryBrowserEntry] {
+        try check()
+        if words.isEmpty && sort == nil { return candidates }
+        var steps = 0
+        func tick() throws {
+            steps &+= 1
+            if steps & 255 == 0 { try check() }
+        }
         var indices: [Int] = []
         for index in candidates.indices {
             try tick()
@@ -212,7 +247,7 @@ public struct LibraryBrowserProjection: Sendable {
                 indices.append(index)
             }
         }
-        if let sort, suggestionIDs == nil || !words.isEmpty {
+        if let sort {
             indices = try indices.sorted { a, b in
                 try tick()
                 let left = candidates[a]
@@ -258,16 +293,9 @@ public struct LibraryBrowserProjection: Sendable {
             try tick()
             result.append(candidates[index])
         }
-        try check()
-        let source = try LibraryGroupSource.prepared(
-            groups: groups, sortByName: false, reusing: previous?.groupSource, checkCancellation: check)
-        let targets = try LibraryGroupSource.prepared(
-            groups: playlistTargets, sortByName: false, reusing: previous?.playlistTargets, checkCancellation: check)
-        return Self(
-            storage: .init(
-                entries: result, allEntries: all, groups: groups, groupSource: source, playlistTargets: targets,
-                selectedGroup: source.group(for: group)))
+        return result
     }
+
     public static func selectedIDs(selection: Set<String>, tracks: [Track], catalog: MusicLibraryCatalog?) async throws
         -> [String]
     {
