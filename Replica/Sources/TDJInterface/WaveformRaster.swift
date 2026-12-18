@@ -108,6 +108,7 @@ struct WaveformRasterWindow {
     struct Request: Equatable {
         let configuration: Configuration
         let index: Double
+        let loopStart: Double?
     }
 
     private var configuration: Configuration?

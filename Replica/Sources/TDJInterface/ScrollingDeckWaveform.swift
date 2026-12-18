@@ -34,6 +34,16 @@ struct ScrollingWaveformTile {
 
     var preparationWindow: [Self] { [0, 1, -1, 2, -2].map(strip) }
 
+    func preparationWindow(loopStart: Double?) -> [Self] {
+        var window = preparationWindow
+        guard let loopStart else { return window }
+        let entry = Self(playhead: loopStart, viewportSpan: viewportSpan)
+        for strip in entry.visibleStrips where abs(strip.index - index) > 2 {
+            window.append(strip)
+        }
+        return window
+    }
+
     private func strip(at offset: Int) -> Self {
         .init(index: index + Double(offset), viewportSpan: viewportSpan)
     }
@@ -121,7 +131,7 @@ private struct WaveformTileOffset: ViewModifier {
         }
         ZStack {
             ScrollingWaveformArtwork(track: track, grid: tileGrid, map: tileGrid == nil ? nil : map,
-                                     band: band, sections: showsSectionColours ? sections : [], tile: tile,
+                                     band: band, sections: showsSectionColours ? sections : [], tile: tile, loopStart: loop?.start,
                                      size: CGSize(width: tileWidth, height: size.height))
                 .equatable().frame(width: tileWidth, height: size.height)
                 .environment(\.waveformCenter, center)
@@ -175,6 +185,7 @@ private struct WaveformTileOffset: ViewModifier {
     let band: BandWaveform?
     let sections: [ArrangementSection]
     let tile: ScrollingWaveformTile
+    let loopStart: Double?
     let size: CGSize
     @Environment(\.displayScale) private var displayScale
     @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
@@ -185,7 +196,7 @@ private struct WaveformTileOffset: ViewModifier {
             && lhs.track.analysis.waveformDecodedFrames == rhs.track.analysis.waveformDecodedFrames
             && lhs.band?.maximum == rhs.band?.maximum && lhs.band?.frameCount == rhs.band?.frameCount
             && lhs.sections == rhs.sections && lhs.grid == rhs.grid && lhs.map == rhs.map && lhs.size == rhs.size
-            && lhs.tile.index == rhs.tile.index && lhs.tile.span == rhs.tile.span
+            && lhs.loopStart == rhs.loopStart && lhs.tile.index == rhs.tile.index && lhs.tile.span == rhs.tile.span
     }
 
     var body: some View {
@@ -194,7 +205,7 @@ private struct WaveformTileOffset: ViewModifier {
         let configuration = WaveformRasterWindow.Configuration(
             analysis: WaveformIndexKey(analysis), decodedFrames: analysis.waveformDecodedFrames,
             bandMaximum: usableBand?.maximum, sections: sections, size: size, scale: max(1, displayScale), span: tile.span)
-        let request = WaveformRasterWindow.Request(configuration: configuration, index: tile.index)
+        let request = WaveformRasterWindow.Request(configuration: configuration, index: tile.index, loopStart: loopStart)
         let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: configuration.scale)
         ZStack {
             if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: configuration) {
@@ -217,7 +228,7 @@ private struct WaveformTileOffset: ViewModifier {
         }.allowsHitTesting(false).accessibilityHidden(true)
             .task(id: request, priority: .utility) {
                 guard snapshotIndexes.isEmpty else { return }
-                let window = tile.preparationWindow
+                let window = tile.preparationWindow(loopStart: loopStart)
                 cache.retain(window, configuration: configuration)
                 let index = await WaveformIndexes.shared.load(analysis)
                 let source = WaveformRasterSource(index: index, framesPerBin: analysis.waveformFramesPerBin,

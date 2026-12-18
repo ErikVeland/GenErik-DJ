@@ -96,6 +96,19 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
                                                    size: strip.bitmapSize, scale: 2, pixelWidth: strip.bitmapPixels))
         cache.store(bitmap, for: frame, configuration: configuration)
     }
+    var looping = cache
+    let end = ScrollingWaveformTile(playhead: 336_000, viewportSpan: 96_000)
+    let retained = end.preparationWindow(loopStart: tile.anchor)
+    #expect(retained.count == 8)
+    #expect(tile.preparationWindow(loopStart: tile.anchor).count == 5)
+    looping.retain(retained, configuration: configuration)
+    #expect(looping.coversViewport(of: tile, configuration: configuration))
+    for strip in tile.visibleStrips {
+        #expect(looping.image(for: strip, configuration: configuration) === cache.image(for: strip, configuration: configuration))
+    }
+    looping.retain(end.preparationWindow(loopStart: nil), configuration: configuration)
+    #expect(!looping.coversViewport(of: tile, configuration: configuration))
+
     let forward = ScrollingWaveformTile(playhead: 72_001, viewportSpan: 96_000)
     let backward = ScrollingWaveformTile(playhead: 23_999, viewportSpan: 96_000)
     #expect(cache.coversViewport(of: forward, configuration: configuration))

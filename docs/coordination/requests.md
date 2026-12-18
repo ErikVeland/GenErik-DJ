@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1094 | A10X display | Build 397 still flashes at Loop In. | Keep the visible Loop In strips in the cache while the loop is active. Check repeated short and long loops on each deck, including audio continuity and touch response. |
 | R1093 | A10X display | Both decks briefly show a different waveform position. The largest flash occurs at Loop In. | Update each cached image and its position together. Check normal scrolling and repeated wraps on both decks. Confirm that audio, touch and frame pacing stay smooth. |
 | R1092 | A10X Sync | Decks can lose alignment on loop exit. | Route two-finger downward dismissal through the same beat scheduler as the dock button. Verify both exits with a short fixed-grid loop and both decks playing. The reported gesture is unknown. |
 | R1091 | Saturday 19 December live set. | Match the audible and visible waveform throw on playing and stopped decks. Verify it in replay and install one final build. | Build 395 installed and launched on the A10X. The archive and Mac replays passed. Physical throw feel remains open. [Throw evidence](tdj1-performance-2.0.md#scratch-audio-during-a-waveform-throw) · [Build record](../testing/builds/395.json) |

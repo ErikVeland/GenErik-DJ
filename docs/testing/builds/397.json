@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 129.42,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-18",
+      "request": "R1094",
+      "report": "Erik still sees a waveform glitch when playback returns to Loop In."
+    }
+  ],
   "log": "TestBuilds/ipad/build-397.log",
   "build": 397,
   "app": "TestBuilds/ipad/397/GenErikDJ.app",
