@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1104 | A10X panel motion | Avoid waveform redraws during a pane resize. | Reuse matching strips until the new size is ready. Compare moving panels, Loop In and waveform clarity. |
 | R1103 | A10X display | The moving panel test missed 8,351 control deadlines. Paired playback had 462 display gaps of 50 ms or more. | Move each deck’s five strips together. Repeat the same workload. Check Loop In and manual throws on the iPad. |
 | R1102 | A10X diagnostics | Keep the silent interface test independent of Apple Music. | iPadOS stopped the 01:04 run for Music access. Use the synthetic provider and skip device library notifications for it. Repeat the panel test. |
 | R1101 | A10X diagnostics | Run silent sustained playback checks without replacing the DJ app. | Separate the diagnostic bundle ID and load embedded frameworks. The first isolated launch exited before reporting. Check the signed app and collect device results. |
