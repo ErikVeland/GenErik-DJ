@@ -1714,6 +1714,7 @@ enum RecordingOutputIndicator {
     @Environment(\.scenePhase) private var scenePhase
     @State private var level: Float = -1
     @State private var isCharging = false
+    @State private var connectedFull = false
     #if os(macOS)
         @State private var observation: MacBatteryObservation?
         private let readBattery: @MainActor () -> MacBatterySource?
@@ -1729,14 +1730,14 @@ enum RecordingOutputIndicator {
                 HStack(spacing: 5) {
                     Image(systemName: reading.symbol)
                         .foregroundStyle(reading.tint)
-                    if let symbol = reading.chargingSymbol {
+                    if let symbol = connectedFull ? "powerplug.fill" : reading.chargingSymbol {
                         Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
                     }
                     Text("\(reading.percent)%").monospacedDigit()
                 }.padding(.horizontal, 14).overlay(alignment: .leading) { Divider().frame(height: 22) }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Battery")
-                    .accessibilityValue(isCharging ? "\(reading.percent)%, charging" : "\(reading.percent)%")
+                    .accessibilityValue(connectedFull ? "\(reading.percent)%, connected to power" : isCharging ? "\(reading.percent)%, charging" : "\(reading.percent)%")
             }
         }.onAppear {
             #if os(iOS)
@@ -1749,6 +1750,14 @@ enum RecordingOutputIndicator {
             refresh()
         }
         #if os(iOS)
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(5), tolerance: .milliseconds(500)) }
+                    catch { return }
+                    refresh()
+                }
+            }
             .onReceive(
                 NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)
                     .merge(with: NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification))
@@ -1768,8 +1777,11 @@ enum RecordingOutputIndicator {
     private func refresh() {
         #if os(iOS)
             let device = UIDevice.current
-            level = device.batteryLevel
-            isCharging = device.batteryState == .charging
+            let state = device.batteryState
+            let reading = device.batteryLevel
+            if level != reading { level = reading }
+            if isCharging != (state == .charging) { isCharging = state == .charging }
+            if connectedFull != (state == .full) { connectedFull = state == .full }
         #elseif os(macOS)
             let reading = readBattery()
             level = reading?.level ?? -1
