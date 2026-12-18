@@ -358,3 +358,17 @@ private func unifiedProjection(
     )
     #expect(result.entries.map(\.id) == [b.id, a.id, c.id])
 }
+
+@Test func unifiedRowsKeepPreparedTracksOutOfInlineStorage() throws {
+    #expect(MemoryLayout<LibraryBrowserEntry>.stride < MemoryLayout<Track>.stride)
+    let item = unifiedItem("alias")
+    var track = try unifiedTrack(1, sources: [item.source])
+    let row = LibraryBrowserEntry(nativeItem: item, track: track)
+    let occurrence = row.withOccurrenceID("second")
+    track.title = "Edited"
+    #expect(occurrence.id == "second")
+    #expect(occurrence.membershipID == row.membershipID)
+    #expect(occurrence.track?.title == "File 1")
+    #expect(occurrence.nativeItem == item)
+    #expect(LibraryBrowserEntry(nativeItem: item).track == nil)
+}

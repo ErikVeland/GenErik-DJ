@@ -77,42 +77,43 @@ public struct LibraryBrowserProjection: Sendable {
             steps &+= 1
             if steps & 255 == 0 { try check() }
         }
-        var byTrack: [String: Track] = [:]
-        var bySourceID: [String: Track] = [:]
-        for track in tracks {
+        var byTrack: [String: Int] = [:]
+        var bySourceID: [String: Int] = [:]
+        for (index, track) in tracks.enumerated() {
             try tick()
-            if byTrack[track.id] == nil { byTrack[track.id] = track }
+            if byTrack[track.id] == nil { byTrack[track.id] = index }
             for source in track.musicLibrarySources ?? [] where bySourceID[source.id] == nil {
-                bySourceID[source.id] = track
+                bySourceID[source.id] = index
             }
         }
-        var native: [LibraryBrowserEntry] = []
-        var byNative: [String: LibraryBrowserEntry] = [:]
+        var all: [LibraryBrowserEntry] = []
+        var byNative: [String: Int] = [:]
         var represented: Set<String> = []
-        var itemsBySource: [MusicLibrarySource: MusicLibraryItem] = [:]
+        var itemsBySource: [MusicLibrarySource: Int] = [:]
         for item in catalog?.items ?? [] {
             try tick()
             guard item.isOnDevice || (item.source.platform == .iosMusic && item.availability == .notDownloaded) else { continue }
             guard byNative[item.id] == nil else { continue }
-            let track = bySourceID[item.source.id]
+            let track = bySourceID[item.source.id].map { tracks[$0] }
             let entry = LibraryBrowserEntry(nativeItem: item, track: track, hint: hints[item.id])
             guard entry.canLoad else { continue }
-            native.append(entry)
-            byNative[item.id] = entry
-            itemsBySource[item.source] = item
+            byNative[item.id] = all.count
+            itemsBySource[item.source] = all.count
+            all.append(entry)
             if let track { represented.insert(track.id) }
         }
         func nativeEntry(_ id: String) throws -> LibraryBrowserEntry? {
             try tick()
-            return byNative[id]
+            return byNative[id].map { all[$0] }
         }
         func canonical(_ track: Track) -> LibraryBrowserEntry? {
             guard track.nativeLibraryOnly == true else { return .init(track: track) }
-            let items = (track.musicLibrarySources ?? []).compactMap { itemsBySource[$0] }
+            let items = (track.musicLibrarySources ?? []).compactMap { source in
+                itemsBySource[source].flatMap { all[$0].nativeItem }
+            }
             if let item = items.first(where: \.isOnDevice) { return .init(track: track, nativeItem: item) }
             return nil
         }
-        var all = native
         for track in tracks where !represented.contains(track.id) {
             try tick()
             if let entry = canonical(track) { all.append(entry) }
@@ -140,9 +141,9 @@ public struct LibraryBrowserProjection: Sendable {
             }.map { .init(id: $0, name: $0.isEmpty ? "Unknown" : $0) }
         }
         func resolveEntry(_ id: String) throws -> LibraryBrowserEntry? {
-            if let track = byTrack[id] { return canonical(track) }
+            if let index = byTrack[id] { return canonical(tracks[index]) }
             if let native = try nativeEntry(id) { return native }
-            return bySourceID[id].flatMap(canonical)?.withOccurrenceID(id)
+            return bySourceID[id].flatMap { canonical(tracks[$0]) }?.withOccurrenceID(id)
         }
         func resolve(_ ids: [String]) throws -> [LibraryBrowserEntry] {
             var result: [LibraryBrowserEntry] = []
