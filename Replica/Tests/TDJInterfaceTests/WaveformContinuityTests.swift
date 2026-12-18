@@ -133,6 +133,19 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     #expect(abs(sharedStart - precedingEnd) < 1e-9)
 }
 
+@Test func waveformStripsFollowThePlayheadAcrossLoopWraps() {
+    let width = 1064.5
+    let span = 120_000.0
+    for center in [329_999.0, 330_001, 30_001, 29_999] {
+        let tile = ScrollingWaveformTile(playhead: center, viewportSpan: span)
+        for strip in tile.visibleStrips {
+            let x = strip.offset(at: center, width: width)
+            let expected = tile.offset(at: center, width: width) + (strip.index - tile.index) * width / 2
+            #expect(abs(x - expected) < 1e-9)
+        }
+    }
+}
+
 @Test func waveformRasterKeepsSectionBoundaryAndHeadroom() throws {
     let analysis = displayAnalysis(count: 240)
     let source = WaveformRasterSource(

@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 196.95,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-18",
+      "request": "R1093",
+      "report": "Both waveforms flash. The largest flash occurs when playback returns to Loop In. Erik lifted the freeze until development and testing are complete."
+    }
+  ],
   "log": "TestBuilds/ipad/build-396.log",
   "build": 396,
   "app": "TestBuilds/ipad/396/GenErikDJ.app",

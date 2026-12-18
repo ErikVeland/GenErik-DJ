@@ -73,6 +73,27 @@ enum DeckWaveformPosition {
 import SwiftUI
 import UIKit
 
+private struct WaveformCenterKey: EnvironmentKey {
+    static let defaultValue = 0.0
+}
+
+private extension EnvironmentValues {
+    var waveformCenter: Double {
+        get { self[WaveformCenterKey.self] }
+        set { self[WaveformCenterKey.self] = newValue }
+    }
+}
+
+private struct WaveformTileOffset: ViewModifier {
+    let tile: ScrollingWaveformTile
+    let width: Double
+    @Environment(\.waveformCenter) private var center
+
+    func body(content: Content) -> some View {
+        content.offset(x: tile.offset(at: center, width: width / ScrollingWaveformTile.widthMultiplier))
+    }
+}
+
 @MainActor struct ScrollingDeckWaveform: View {
     let model: ReplicaModel
     let deck: DeckID
@@ -103,8 +124,11 @@ import UIKit
                                      band: band, sections: showsSectionColours ? sections : [], tile: tile,
                                      size: CGSize(width: tileWidth, height: size.height))
                 .equatable().frame(width: tileWidth, height: size.height)
-                .overlay { WaveformLoopOverlay(loop: loop, span: tile.span, center: tile.anchor) }
-                .offset(x: tileOffset)
+                .environment(\.waveformCenter, center)
+                .overlay {
+                    WaveformLoopOverlay(loop: loop, span: tile.span, center: tile.anchor)
+                        .offset(x: tileOffset)
+                }
             if tileGrid == nil, let grid {
                 Canvas { context, bounds in
                     WaveformView.drawBeats(WaveformLayers.beatLines(
@@ -174,19 +198,21 @@ import UIKit
         let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: configuration.scale)
         ZStack {
             if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: configuration) {
-                WaveformRasterSurface(tile: tile, layout: strip, size: size, configuration: configuration, cache: cache)
+                WaveformRasterSurface(layout: strip, size: size, strips: tile.presentationWindow.map {
+                    ($0, cache.image(for: $0, configuration: configuration))
+                })
                 if let grid {
                     Canvas { context, bounds in
                         WaveformView.drawBeats(WaveformLayers.beatLines(
                             grid: grid, adaptiveMap: map, left: tile.anchor - tile.span / 2, span: tile.span,
                             width: 1), in: &context, size: bounds)
-                    }
+                    }.modifier(WaveformTileOffset(tile: tile, width: size.width))
                 }
             } else {
                 WaveformView(track: track, grid: grid, centerFrame: tile.anchor,
                              visibleSeconds: tile.span / analysis.sampleRate, adaptiveMap: map,
                              band: band, sections: sections, resolution: snapshotIndexes.isEmpty ? .preview : .display)
-                    .equatable()
+                    .equatable().modifier(WaveformTileOffset(tile: tile, width: size.width))
             }
         }.allowsHitTesting(false).accessibilityHidden(true)
             .task(id: request, priority: .utility) {
@@ -211,11 +237,10 @@ import UIKit
 }
 
 @MainActor private struct WaveformRasterSurface: UIViewRepresentable {
-    let tile: ScrollingWaveformTile
     let layout: WaveformRasterStripLayout
     let size: CGSize
-    let configuration: WaveformRasterWindow.Configuration
-    let cache: WaveformRasterWindow
+    let strips: [(ScrollingWaveformTile, CGImage?)]
+    @Environment(\.waveformCenter) private var center
 
     func makeUIView(context: Context) -> Surface { Surface(frame: .zero) }
 
@@ -223,11 +248,12 @@ import UIKit
         let crop = layout.contentsRect
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for candidate in tile.presentationWindow {
-            let frame = CGRect(x: (size.width - layout.width) / 2 + (candidate.index - tile.index) * layout.width,
+        // Place each image from its own source position in the same transaction.
+        for (candidate, image) in strips {
+            let frame = CGRect(x: (size.width - layout.width) / 2 + candidate.offset(at: center, width: layout.width * 2),
                                y: 0, width: layout.width, height: layout.height)
             view.update(slot: candidate.presentationSlot, frame: frame, crop: crop,
-                        image: cache.image(for: candidate, configuration: configuration))
+                        image: image)
         }
         CATransaction.commit()
     }
