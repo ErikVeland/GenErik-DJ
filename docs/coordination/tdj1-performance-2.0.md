@@ -613,3 +613,34 @@ Both writers received the same 8,192 stereo frames at 44.1 kHz. The archived TDJ
 The current GenErik recorder produced an interrupted 24-bit AIFF with a zero-frame header too. Its recovery action created a playable 8,192-frame copy with all 49,152 PCM bytes intact. The archived writer and GenErik results are in `TestBuilds/r994-paired-recording-exit-368/`. The first GenErik forced-exit run is in `TestBuilds/r1058-interrupted-recording/`. [Build record](../testing/builds/368.json)
 
 For the A10X S04 check, quit each app during a disposable take and reopen its recording browser. Check which take it finds and whether it plays. In GenErik use **Recover interrupted recordings** after **End Performance** if required. S04 remains open for the TDJ1 relaunch and the physical recovery result.
+
+## Build 403 sustained A10X checks
+
+R1099 and R1101–R1106, 19 December 2026, Brisbane. Build 403 came from clean source `67b9e4423`. iPadOS accepted the install and launch. The measurements below came from the separate signed diagnostic on iPad7,3. It used the shared interface, callback and recorder. It silenced hardware output.
+
+The `ui3600` runs kept the panels fixed. Both runs exercised two looping decks, cue recalls, effects, recording, background analysis and repeated searches of 115,219 synthetic tracks. Both reached serious thermal state. Both failed the existing control deadlines.
+
+| Measurement | Before overlay change, 1e673c401 | After overlay change, 67b9e4423 |
+| --- | ---: | ---: |
+| Audio callbacks | 337,601 | 337,562 |
+| Audio overruns, timestamp gaps, render failures | 0 | 0 |
+| Missing output frames and dropped recording frames | 0 | 0 |
+| Late control batches | 100,515 of 118,754 | 104,182 of 143,223 |
+| Late share | 84.6% | 72.7% |
+| Paired display gaps of at least 50 ms | 15,769 | 3,629 |
+| Longest paired gap | 17.54 s | 13.23 s |
+| First ten minutes, callbacks per second | 42 | 43 |
+| Last ten minutes, callbacks per second | 19 | 36 |
+| Peak sampled memory, decimal GB | 1.41 | 1.35 |
+| Completed background analyses and searches | 432 and 534 | 379 and 466 |
+
+The longest gap ended about 288 seconds into the repeat. Capture the main thread during the first five minutes and again near the end. Separate the effect of background work from interface updates. The runs completed different numbers of background jobs. These measurements do not establish the cause of the stalls or measure presented frames.
+
+### Earlier checks and limits
+
+- The first diagnostic could not load Whisper. The next run stopped when the shared interface accessed Music. R1101 and R1102 fixed both launch problems. The temporary test ID was `org.generikdj.replica.r1099check`.
+- The 60-second run without the DJ interface met all 3,000 control deadlines. The fixed interface missed 996 of 2,685 on `832868702`. One startup on that source failed source preparation. The retry passed. Preserve the startup failure for investigation.
+- Five minutes of moving panels produced 462 gaps of at least 50 ms on `3e97d47b1`, 519 on `832868702` and 547 on `1a4510193`. The longest gaps were 1.342, 0.894 and 2.277 seconds. Reverted the resize experiment in `9504acd8a`.
+- The device service timed out or crashed during several transfers. The reports were retrieved on retry. Local evidence is in `TestBuilds/r1099/`. The `hour` and `repeat` folders contain the device reports and source fingerprints. The `motion` folder includes the failed startup. The `resize` folder retains the rejected result.
+- Thirteen focused host checks passed for waveform positions, cue flags, loop edges and two-deck audio. The report test used a simulated clock. The 720-sample buffer retains about six hours at 30-second intervals. Forced samples shorten that window.
+- Physical touch, waveform readability, library switches, the 64-minute load, Loop In, paired starts and an uninterrupted eight-hour A10X set remain open. No listening test or direct TDJ1 comparison ran overnight.

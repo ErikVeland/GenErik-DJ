@@ -1,0 +1,26 @@
+{
+  "notes": "R1103 and R1106 Move each deck's waveform strips together and skip inactive overlays. The resize experiment was reverted. Verify Loop In, hot cues, paired starts and library switches. Sustained A10X responsiveness remains open.",
+  "sourceCommit": "67b9e4423a409ab13d0b7f51a0e9f4113a05ec40",
+  "sourceSHA256": "d4bc3ebeb1d492e72bee479aa5a1b6f2216b6463c06041d915bd016458badb57",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 97.53,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-403.log",
+  "build": 403,
+  "app": "TestBuilds/ipad/403/GenErikDJ.app",
+  "appSHA256": "94ee4a2d03ab9ee83dbbeeef340b56284f0001360c62b1a87378f8b056b1d986",
+  "state": "testing",
+  "createdUTC": "2026-12-18T19:04:13.519538+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/403/GenErikDJ.app.dSYM",
+    "sha256": "023f9406c78d9b5251a56affeef061439814424f399ffe235f9e1ee4d3b23acf",
+    "uuids": {
+      "arm64": "F2EFCEEF-51B6-3223-A760-7F8AAB2D7034"
+    }
+  },
+  "installedUTC": "2026-12-18T19:18:03.275656+00:00",
+  "launchedUTC": "2026-12-18T19:18:03.751841+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

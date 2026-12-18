@@ -1,5 +1,7 @@
 # Current work
 
+**Build 403** installed and launched on the A10X. The one-hour silent diagnostic still failed responsiveness. Both runs had clean audio counters. The longest paired display gap was 13.23 seconds on the latest source. Do not treat this as gig acceptance. [Device measurements](tdj1-performance-2.0.md#build-403-sustained-a10x-checks) · [Build record](../testing/builds/403.json)
+
 **Build 402** installed and launched on the A10X after the first install timed out. The saved source checksum matches 6f63fc13a, including R1099 and R1100. Six host checks passed. The eight-hour clock test checks report order only. Check library switches, paired starts and the 64-minute mix during playback. [Build record](../testing/builds/402.json)
 
 **Build 401** installed and launched on the A10X. With one deck playing, load the same 64-minute mix on the other deck. Check when the pending deck appears and whether both waveforms and controls respond throughout the load. Listen for any break in the playing deck. The deck-screen freeze remains open. [Build record](../testing/builds/401.json)
