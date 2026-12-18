@@ -644,3 +644,11 @@ The longest gap ended about 288 seconds into the repeat. Capture the main thread
 - The device service timed out or crashed during several transfers. The reports were retrieved on retry. Local evidence is in `TestBuilds/r1099/`. The `hour` and `repeat` folders contain the device reports and source fingerprints. The `motion` folder includes the failed startup. The `resize` folder retains the rejected result.
 - Thirteen focused host checks passed for waveform positions, cue flags, loop edges and two-deck audio. The report test used a simulated clock. The 720-sample buffer retains about six hours at 30-second intervals. Forced samples shorten that window.
 - Physical touch, waveform readability, library switches, the 64-minute load, Loop In, paired starts and an uninterrupted eight-hour A10X set remain open. No listening test or direct TDJ1 comparison ran overnight.
+
+### Eight-hour Mac transport result
+
+R1099 failed the zero-miss requirement. The run lasted 28,800 seconds from 00:55 to 08:55 Brisbane time on 19 December. The verified `render-395` harness used synthetic audio. Its transport source hashes matched `f13152fe4`. The transport sources did not change through build 403.
+
+Two of 2,700,000 render blocks missed the 10.667 ms deadline. The first miss was block 1,834,269. Wall time reached 12.348 ms. The 99th percentile was 1.001 ms. Maximum render CPU time was 3.742 ms. The counters do not identify the cause of the delay.
+
+The harness issued 361,926 commands and loaded 161 generations. Both decks played for 822,048 blocks. No control deadline was missed. All 1,382,400,000 captured frames drained with no recording drops. This run did not exercise the iPad display, physical touch or hardware output. Local evidence is in `TestBuilds/r1099/host.log`, `transport-check` and `harness-check`.
