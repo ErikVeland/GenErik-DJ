@@ -1,5 +1,7 @@
 # Current work
 
+**Build 405** is signed and staged. It includes the build 404 memory change. The iPad browser can now reuse the full song list when the query or sort changes. Build 403 remains on the A10X. [Search comparison](tdj1-performance-2.0.md#build-405-library-search) · [Build record](../testing/builds/405.json)
+
 **Build 404** is signed and staged. Build 403 remains on the A10X. The Mac browser test used 89% less maximum resident memory with 115,000 unprepared Music items. Check repeated library switches, playlist order and cueing during paired playback. [Measurements](tdj1-performance-2.0.md#build-404-library-memory) · [Build record](../testing/builds/404.json)
 
 **Build 403** installed and launched on the A10X. The one-hour silent diagnostic still failed responsiveness. Both runs had clean audio counters. The longest paired display gap was 13.23 seconds on the latest source. Do not treat this as gig acceptance. [Device measurements](tdj1-performance-2.0.md#build-403-sustained-a10x-checks) · [Build record](../testing/builds/403.json)

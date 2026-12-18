@@ -1,0 +1,23 @@
+{
+  "notes": "R1108 Reuse library rows for search and sorting. Includes the build 404 memory change. Check repeated searches, catalogue updates and paired waveform motion. A10X responsiveness remains open.",
+  "sourceCommit": "d8e53c1159f16d7c079cffd96e400cd260d5359f",
+  "sourceSHA256": "79d0f487a7271643b0260a98a010da000aca8ea91d9d32928aa8918e0e834793",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 134.82,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-405.log",
+  "build": 405,
+  "app": "TestBuilds/ipad/405/GenErikDJ.app",
+  "appSHA256": "593c76d7f425897e039340cb718b0d9a157ed897c344ecdbc8ad9511d6de8613",
+  "state": "ready",
+  "createdUTC": "2026-12-18T23:08:02.158365+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/405/GenErikDJ.app.dSYM",
+    "sha256": "d4cdee157671e7fcfbf78e0ce096192cae5f1a88455ec2abe4a6ae014837c4a2",
+    "uuids": {
+      "arm64": "F4D545FB-BB85-3169-B94D-B5863AA2C986"
+    }
+  }
+}

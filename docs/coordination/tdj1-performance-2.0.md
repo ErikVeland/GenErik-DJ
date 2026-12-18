@@ -667,3 +667,11 @@ The Mac debug test `unifiedProjectionKeepsLargeCatalogueRowsBoundedAfterSearch` 
 Local logs are in `TestBuilds/r1107/`. The other 26 checks covered library behaviour, a blocked long mix, waveform motion and two-deck audio. Signing and runtime paths passed.
 
 The sustained diagnostic uses a different search path. These results do not resolve its display gaps. Compare device memory and callback gaps while switching between decks and a large library. Check prepared tracks, duplicate playlist rows and cue response while the other deck plays.
+
+## Build 405 library search
+
+R1108, source `d8e53c115`. The iPad browser reuses the complete library rows for ungrouped search and sort changes. A change to the library, catalogue, playlist version, preparation hints or category forces a rebuild. Playlist groups and ranked suggestions keep their own selection rules.
+
+The Mac debug test searched 115,000 synthetic Music items for `Song 114999`. A rebuild took 5.534 seconds. A second search with row reuse took 3.956 seconds. Both returned the same song. This single comparison ran in that order. It does not measure iPad latency.
+
+Twelve focused host checks passed. Local logs are in `TestBuilds/r1108/`. Check rapid query changes, clearing a search, sorting and catalogue updates while both decks play. Check waveform motion and cue response. The sustained diagnostic uses a different search path.
