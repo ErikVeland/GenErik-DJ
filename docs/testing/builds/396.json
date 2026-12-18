@@ -1,0 +1,27 @@
+{
+  "notes": "R1092 Align two-finger downward loop dismissal with the Loop button. Check both decks with Sync on and Flux off. R1093 Deck B flashes remain open.",
+  "sourceCommit": "9ee256cc517e81ff14ac23871e94fbc2b33f12e8",
+  "sourceSHA256": "0a4e91d1b0c8614a5f79e6b5a49440963cfc085357818fb6677b7ad395b0e9a6",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 196.95,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-396.log",
+  "build": 396,
+  "app": "TestBuilds/ipad/396/GenErikDJ.app",
+  "appSHA256": "1de6e6aecf37472e45f58fea2b2a7375ce0c6b7923f4914877ef1871e45528d6",
+  "state": "testing",
+  "createdUTC": "2026-12-18T05:55:44.990461+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/396/GenErikDJ.app.dSYM",
+    "sha256": "a2ca160a0f26b37845ab2438d144f4d183e6a39a06273ab6c28ded7ad622b5e3",
+    "uuids": {
+      "arm64": "F56FCC91-1942-3556-AB6B-FFB4F09CE187"
+    }
+  },
+  "installedUTC": "2026-12-18T05:57:58.996042+00:00",
+  "launchedUTC": "2026-12-18T05:57:59.558715+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation.",
+  "verification": "Both streamed dismissal cases passed on the host after correction of the test sample rate conversion. The first install timed out after 20 seconds. The saved app installed on retry. Physical Sync and display checks remain open."
+}

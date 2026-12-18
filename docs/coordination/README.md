@@ -1,10 +1,12 @@
 # Current work
 
+**Build 396** installed and launched on the A10X after Erik lifted the freeze for one Sync test. Check two-finger downward loop dismissal against the Loop button. Deck B waveform flashes remain open. [Build record](../testing/builds/396.json)
+
 **2.0 work order.** The paired two-deck mix passed on the A10X. Erik signed off the FX drawers on build 379 and Deck B waveform visibility on build 380. The current priorities are TDJ1 waveform throws and Music-library cueing during a mix. Individual dropped frames stay in the device notes. [Mix evidence](tdj1-performance-2.0.md) · [Vendor workflow and release gates](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md)
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 395** is installed on the A10X for Saturday 19 December. It keeps the scratch sound continuous during a waveform throw on a playing or stopped deck. The archive and Mac replays passed. Physical throw feel and Music-to-Z1 cue timing remain open. [Current build](../testing/builds/395.json) · [Throw evidence](tdj1-performance-2.0.md#scratch-audio-during-a-waveform-throw)
+**Build 395** was the frozen candidate for Saturday 19 December. It keeps the scratch sound continuous during a waveform throw on a playing or stopped deck. The archive and Mac replays passed. Physical throw feel and Music-to-Z1 cue timing remain open. [Current build](../testing/builds/395.json) · [Throw evidence](tdj1-performance-2.0.md#scratch-audio-during-a-waveform-throw)
 
 **Build 390.** Erik reported a large stall just before the decks aligned and a difference in the feel of fast waveform drags. The device report measured a 357 ms display callback gap just before both decks entered playback. [Device report](tdj1-performance-2.0.md#build-390-pre-alignment-stall-and-fast-drags) · [Build record](../testing/builds/390.json)
 
