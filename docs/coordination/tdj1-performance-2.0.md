@@ -652,3 +652,18 @@ R1099 failed the zero-miss requirement. The run lasted 28,800 seconds from 00:55
 Two of 2,700,000 render blocks missed the 10.667 ms deadline. The first miss was block 1,834,269. Wall time reached 12.348 ms. The 99th percentile was 1.001 ms. Maximum render CPU time was 3.742 ms. The counters do not identify the cause of the delay.
 
 The harness issued 361,926 commands and loaded 161 generations. Both decks played for 822,048 blocks. No control deadline was missed. All 1,382,400,000 captured frames drained with no recording drops. This run did not exercise the iPad display, physical touch or hardware output. Local evidence is in `TestBuilds/r1099/host.log`, `transport-check` and `harness-check`.
+
+## Build 404 library memory
+
+R1107 stores prepared tracks outside the row. Lookups use indices into the source tracks and the complete row list. Repeated playlist rows share immutable track data.
+
+The Mac debug test `unifiedProjectionKeepsLargeCatalogueRowsBoundedAfterSearch` loaded 115,000 unprepared Music items. It kept the full results while filtering to one song. Each version ran once with the same Swift test filter and `/usr/bin/time -l`.
+
+| Source | Maximum resident bytes | Test duration |
+| --- | ---: | ---: |
+| Build 403 source, 67b9e4423 | 3,012,427,776 | 9.034 s |
+| Build 404 source, cda063c7f | 319,848,448 | 6.676 s |
+
+Local logs are in `TestBuilds/r1107/`. The other 26 checks covered library behaviour, a blocked long mix, waveform motion and two-deck audio. Signing and runtime paths passed.
+
+The sustained diagnostic uses a different search path. These results do not resolve its display gaps. Compare device memory and callback gaps while switching between decks and a large library. Check prepared tracks, duplicate playlist rows and cue response while the other deck plays.

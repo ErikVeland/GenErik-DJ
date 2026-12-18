@@ -6,7 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
-| R1107 | A10X library memory | Reduce memory pressure during large library searches and deck switches. | Store prepared tracks outside the row and use indices for lookups. Check 115,000 songs, aliases and playlist order. A10X memory, touch and playback checks remain open. |
+| R1107 | A10X library memory | Reduce memory pressure during large library searches and deck switches. | Build 404 staged. All 27 focused host checks passed. A10X memory, touch and playback checks remain open. [Browser measurements](tdj1-performance-2.0.md#build-404-library-memory) |
 | R1106 | A10X waveform overlays | Reduce display work while both decks scroll. | Build 403 installed. The repeat still missed 72.7% of control deadlines. [Results and remaining checks](tdj1-performance-2.0.md#build-403-sustained-a10x-checks) |
 | R1105 | Sustained A10X check | Check two decks for one hour with a fixed panel layout. | Two one-hour A10X runs had clean audio counters and failed control timing. See R1106. |
 | R1104 | A10X panel motion | Avoid waveform redraws during a pane resize. | Reverted 1a4510193. The A10X recorded 547 gaps of at least 50 ms. The longest was 2.277 s. The run had no audio overruns, gaps or recording drops. |

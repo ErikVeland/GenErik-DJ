@@ -1,0 +1,23 @@
+{
+  "notes": "R1107 Reduce browser memory use for large Music libraries. Verify library switches, playlist order, cueing and uninterrupted playback on the A10X. Sustained responsiveness remains open.",
+  "sourceCommit": "cda063c7f4c07f67d40997605007c5680abeaf3e",
+  "sourceSHA256": "043b0b37754c1cf46acee4ae57008b7cf3b898c1032b55d75522bf27d07be9c6",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 139.06,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-404.log",
+  "build": 404,
+  "app": "TestBuilds/ipad/404/GenErikDJ.app",
+  "appSHA256": "08e44ca2285c0fb4f3c57ca052a8c9b6017aa64b1fdf78b6a976553d9d69df19",
+  "state": "ready",
+  "createdUTC": "2026-12-18T23:02:14.504272+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/404/GenErikDJ.app.dSYM",
+    "sha256": "9d748860909f430b40abc05a9a010db569332c7cf78051cfd976868942469b5b",
+    "uuids": {
+      "arm64": "F9897AE7-F575-32E1-A25F-6DFB265548CB"
+    }
+  }
+}
