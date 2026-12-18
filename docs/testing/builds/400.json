@@ -1,0 +1,26 @@
+{
+  "notes": "R1097 Save transitions immediately and defer the library refresh during playback. Check both waveforms when B starts while A plays.",
+  "sourceCommit": "48b2bdd10efb83e95dd2aa737c8d588b122ba47b",
+  "sourceSHA256": "405c62e5dbab350c7a9dc6869820809f72e0dce67fddf0ed67c94a088d9faddd",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 111.3,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-400.log",
+  "build": 400,
+  "app": "TestBuilds/ipad/400/GenErikDJ.app",
+  "appSHA256": "9cf3370c0dc895ca78d40f0165f742624ee646ec704e593f58e5aeb617d7123e",
+  "state": "testing",
+  "createdUTC": "2026-12-18T07:36:19.664671+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/400/GenErikDJ.app.dSYM",
+    "sha256": "cdcdf91b6680d93ec66eaf59ed7b11c52ab113c5b4380134a84f6f169ef3e9c2",
+    "uuids": {
+      "arm64": "E240B61D-8CB5-3AE1-9108-DDFCEF430E9C"
+    }
+  },
+  "installedUTC": "2026-12-18T07:37:52.067725+00:00",
+  "launchedUTC": "2026-12-18T07:37:52.830409+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

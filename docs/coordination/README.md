@@ -1,5 +1,7 @@
 # Current work
 
+**Build 400** installed and launched on the A10X. The paired history test confirmed immediate storage and deferred publication. Check both waveforms when B starts while A plays. No build 399 timing report was available. [Build record](../testing/builds/400.json)
+
 **Build 399** installed and launched on the A10X after a disconnected install and retry. The paired history test stalled during import and passed with prepared fixtures. The battery presentation test passed. Check Deck B starts during Deck A playback and compare battery readings with iPadOS when power changes. [Build record](../testing/builds/399.json)
 
 **Build 398** installed and launched on the A10X. Build 397 still flashed at Loop In. The host test confirmed that the cache retains Loop In images across long loops and releases them after Loop Off. Check short and long loops on both decks. Sync on exit remains open. Erik lifted the freeze until development and testing are complete. [Build record](../testing/builds/398.json)
