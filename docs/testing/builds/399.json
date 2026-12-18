@@ -1,0 +1,26 @@
+{
+  "notes": "R1095 Keep prepared tracks independent of history writes when Deck B starts. R1096 Refresh battery readings while active and show a plug at full charge.",
+  "sourceCommit": "056b4af7130912d8f6305e7a97d1053948c426b5",
+  "sourceSHA256": "749288373de7641fd51308153b3e3c19b0de108bb90c465d6b85d3028573445f",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 123.59,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-399.log",
+  "build": 399,
+  "app": "TestBuilds/ipad/399/GenErikDJ.app",
+  "appSHA256": "fada81ee5b0247071d19ff387ce44010390694b5ccd3cb24e8e57e1f29e034d3",
+  "state": "testing",
+  "createdUTC": "2026-12-18T07:26:37.187651+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/399/GenErikDJ.app.dSYM",
+    "sha256": "ce78ece1fd1106ed521938cc0ac5217891554f5ddee0cea8db2c241b24d13060",
+    "uuids": {
+      "arm64": "69FBC7B0-D5C5-3B0F-9EA9-CABA257CF7C8"
+    }
+  },
+  "installedUTC": "2026-12-18T07:29:39.746172+00:00",
+  "launchedUTC": "2026-12-18T07:29:40.629215+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

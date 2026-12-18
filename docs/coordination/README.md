@@ -1,5 +1,7 @@
 # Current work
 
+**Build 399** installed and launched on the A10X after a disconnected install and retry. The paired history test stalled during import and passed with prepared fixtures. The battery presentation test passed. Check Deck B starts during Deck A playback and compare battery readings with iPadOS when power changes. [Build record](../testing/builds/399.json)
+
 **Build 398** installed and launched on the A10X. Build 397 still flashed at Loop In. The host test confirmed that the cache retains Loop In images across long loops and releases them after Loop Off. Check short and long loops on both decks. Sync on exit remains open. Erik lifted the freeze until development and testing are complete. [Build record](../testing/builds/398.json)
 
 **2.0 work order.** The paired two-deck mix passed on the A10X. Erik signed off the FX drawers on build 379 and Deck B waveform visibility on build 380. The current priorities are TDJ1 waveform throws and Music-library cueing during a mix. Individual dropped frames stay in the device notes. [Mix evidence](tdj1-performance-2.0.md) · [Vendor workflow and release gates](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md)
