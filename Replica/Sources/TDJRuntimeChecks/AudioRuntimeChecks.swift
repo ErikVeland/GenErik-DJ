@@ -423,16 +423,14 @@ public enum AudioRuntimeChecks {
             let workspace = root.appendingPathComponent("Workspace", isDirectory: true)
             let controller = try PlaybackController(validationMode: true)
             cleanupController = controller
-            let preparationLibrary =
-                controlConfiguration.preparationImport
-                ? RuntimePreparationLibrary(source: source, duration: sourceSeconds) : nil
+            let preparationLibrary = RuntimePreparationLibrary(source: source, duration: sourceSeconds)
             let model = try ReplicaModel(
                 root: workspace, playback: controller, musicLibraryProvider: preparationLibrary)
             cleanupModel = model
             let filterSession = controlConfiguration.modelFilter ? RuntimeFilterContactSession() : nil
             defer { filterSession?.cancelAll(model: model) }
             progress("Preparing playback audio")
-            if let preparationLibrary {
+            if controlConfiguration.preparationImport {
                 await model.refreshMusicLibrary()
                 await model.importMusicLibraryItems([preparationLibrary.item.id])
             } else {

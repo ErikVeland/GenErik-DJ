@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1102 | A10X diagnostics | Keep the silent interface test independent of Apple Music. | iPadOS stopped the 01:04 run for Music access. Use the synthetic provider and skip device library notifications for it. Repeat the panel test. |
 | R1101 | A10X diagnostics | Run silent sustained playback checks without replacing the DJ app. | Separate the diagnostic bundle ID and load embedded frameworks. The first isolated launch exited before reporting. Check the signed app and collect device results. |
 | R1100 | A10X library | Erik reports freezes when switching between the library and decks. Audio seems continuous. | Build 402 includes the library height change. Its source checksum matches 6f63fc13a. The layout, two scrolling waveform checks and Z1 mix passed on the host. Check repeated taps and drags during paired playback, waveform motion and touch response. Sync, throws and loop exits remain open. |
 | R1099 | A10X sustained playback | Keep audio, touch and waveforms responsive for eight hours. | Remove repeated sorting from performance reports. Check report order across buffer wraps. The A10X set, paired start and long mix checks remain open. |

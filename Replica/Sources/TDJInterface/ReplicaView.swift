@@ -463,8 +463,14 @@ private let surface = PerformancePalette.panel
             .onReceive(NotificationCenter.default.publisher(for: .MPMediaLibraryDidChange)) { _ in
                 model.musicLibraryDidChange()
             }
-            .onAppear { MPMediaLibrary.default().beginGeneratingLibraryChangeNotifications() }
-            .onDisappear { MPMediaLibrary.default().endGeneratingLibraryChangeNotifications() }
+            .onAppear {
+                guard model.musicLibraryProvider is LocalMusicLibrary else { return }
+                MPMediaLibrary.default().beginGeneratingLibraryChangeNotifications()
+            }
+            .onDisappear {
+                guard model.musicLibraryProvider is LocalMusicLibrary else { return }
+                MPMediaLibrary.default().endGeneratingLibraryChangeNotifications()
+            }
             #endif
             .preferredColorScheme(.dark).task {
                 ReplicaLifecycle.register(model)
