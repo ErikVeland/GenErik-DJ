@@ -675,3 +675,13 @@ R1108, source `d8e53c115`. The iPad browser reuses the complete library rows for
 The Mac debug test searched 115,000 synthetic Music items for `Song 114999`. A rebuild took 5.534 seconds. A second search with row reuse took 3.956 seconds. Both returned the same song. This single comparison ran in that order. It does not measure iPad latency.
 
 Twelve focused host checks passed. Local logs are in `TestBuilds/r1108/`. Check rapid query changes, clearing a search, sorting and catalogue updates while both decks play. Check waveform motion and cue response. The sustained diagnostic uses a different search path.
+
+## Build 406 audio timing
+
+R1109, source `32b5f95a3`. The eight-hour Mac run missed two deadlines. The first miss occurred at block 1,834,269. The second occurred between blocks 1,968,751 and 1,974,375. The cause remains unknown.
+
+Two experimental changes reduced repeated work in the fader code. Both produced identical master and cue samples in a 64-second offline replay. Median CPU time improved by less than 1% in each comparison. I removed both changes. The first replay used invalid timestamps. Local logs and the corrected replay are in `TestBuilds/r1109/`.
+
+Build 406 saves up to 64 callback faults once per performance report. It includes the count of omitted faults and a clock reference. Nine focused host tests passed. They cover report buffer wrap, invalid timestamps and a gap too large to encode. Signing and framework checks passed.
+
+Build 403 remains on the iPad. Compare callback times with display stalls on the A10X. Check audible output, cue response, touch and waveform readability during a full eight-hour set. The silent tests cannot establish live acceptance.
