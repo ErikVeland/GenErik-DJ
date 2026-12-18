@@ -111,6 +111,7 @@ public final class AudioCallbackMetrics: @unchecked Sendable {
                 event.expected_sample_time_valid && event.expected_sample_time.isFinite
                 ? event.expected_sample_time : nil
             let gap = event.flags & UInt32(TDJ_CALLBACK_TIMING_SAMPLE_GAP) != 0
+            let delta = sample.flatMap { value in expected.map { value - $0 } }
             anomalies.append(
                 .init(
                     callbackIndex: event.callback_index, beganMachTicks: event.began_ticks,
@@ -119,7 +120,7 @@ public final class AudioCallbackMetrics: @unchecked Sendable {
                     previousBeganMachTicks: event.previous_callback_valid ? event.previous_began_ticks : nil,
                     previousEndedMachTicks: event.previous_callback_valid ? event.previous_ended_ticks : nil,
                     previousFrames: event.previous_callback_valid ? event.previous_frames : nil,
-                    sampleGapFrames: gap ? sample.flatMap { sample in expected.map { sample - $0 } } : nil,
+                    sampleGapFrames: gap && delta?.isFinite == true ? delta : nil,
                     deadlineOverrun: event.flags & UInt32(TDJ_CALLBACK_TIMING_DEADLINE) != 0,
                     invalidTimestamp: event.flags & UInt32(TDJ_CALLBACK_TIMING_INVALID_TIME) != 0))
         }

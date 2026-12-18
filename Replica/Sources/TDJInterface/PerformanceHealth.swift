@@ -13,10 +13,31 @@ struct PerformanceHealthReport: Encodable, Sendable {
         var playToZ1CueRenderMilliseconds: Double?
         var selectionToZ1CueRenderMilliseconds: Double?
     }
+    struct AudioTiming: Encodable, Sendable {
+        let referenceMachTicks: UInt64
+        let referenceUnixSeconds: Double
+        let nanosecondsPerTick: Double
+        let events: [AudioCallbackTimingAnomaly]
+        let eventsDropped: UInt64
+        let threadCPUProbe: AudioCallbackCPUProbeSummary?
+
+        init?(_ summary: AudioCallbackSummary) {
+            guard let events = summary.timingAnomalies, !events.isEmpty else { return nil }
+            var timebase = mach_timebase_info_data_t()
+            guard mach_timebase_info(&timebase) == KERN_SUCCESS, timebase.denom > 0 else { return nil }
+            referenceMachTicks = mach_absolute_time()
+            referenceUnixSeconds = Date().timeIntervalSince1970
+            nanosecondsPerTick = Double(timebase.numer) / Double(timebase.denom)
+            self.events = events
+            eventsDropped = summary.timingAnomaliesDropped ?? 0
+            threadCPUProbe = summary.threadCPUProbe
+        }
+    }
     struct Audio: Codable, Sendable {
         let callbacks: UInt64
         let deadlineOverruns: UInt64
         let timestampGaps: UInt64
+        let invalidTimestamps: UInt64
         let renderFailures: UInt64
         let maximumMicroseconds: Double
         let minimumFrames: UInt32
@@ -25,6 +46,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
             callbacks = value.callbacks
             deadlineOverruns = value.deadlineOverruns
             timestampGaps = value.timestampGaps
+            invalidTimestamps = value.invalidTimestamps
             renderFailures = value.renderFailures
             maximumMicroseconds = value.maximumMicroseconds
             minimumFrames = value.minimumFrames
@@ -57,6 +79,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
     var peakFootprintBytes: UInt64?
     var worstThermalState = 0
     var maximumMonitorGapSeconds = 0.0
+    var audioTiming: AudioTiming?
     var firstSample: Sample?
     var samples: [Sample] = []
     var musicCueTimings: [MusicCueTiming] = []
@@ -162,7 +185,8 @@ struct PerformanceHealthReport: Encodable, Sendable {
     }
 
     func observe(at uptime: Double, force: Bool = false,
-                 capture: (Double) -> PerformanceHealthReport.Sample) -> PerformanceHealthReport? {
+                 audio: @autoclosure () -> AudioCallbackSummary? = nil,
+                 capture: (Double, PerformanceHealthReport.Audio?) -> PerformanceHealthReport.Sample) -> PerformanceHealthReport? {
         if let lastTick, uptime >= lastTick {
             report.maximumMonitorGapSeconds = max(report.maximumMonitorGapSeconds, uptime - lastTick)
         }
@@ -171,7 +195,9 @@ struct PerformanceHealthReport: Encodable, Sendable {
         musicCueChanged = false
         if started == nil { started = uptime }
         nextSample = uptime + interval
-        let sample = capture(max(0, uptime - (started ?? uptime)))
+        let summary = audio()
+        if let summary { report.audioTiming = PerformanceHealthReport.AudioTiming(summary) }
+        let sample = capture(max(0, uptime - (started ?? uptime)), summary.map(PerformanceHealthReport.Audio.init))
         if report.firstSample == nil { report.firstSample = sample }
         if let bytes = sample.footprintBytes { report.peakFootprintBytes = max(report.peakFootprintBytes ?? 0, bytes) }
         report.worstThermalState = max(report.worstThermalState, sample.thermalState)
@@ -192,10 +218,11 @@ extension ReplicaModel {
 
     func savePerformanceHealth(force: Bool = false) {
         guard !playback.offline, playback.core.performanceWorkGate.isProtected || force else { return }
-        guard let report = performanceHealth.observe(at: ProcessInfo.processInfo.systemUptime, force: force, capture: { elapsed in
+        guard let report = performanceHealth.observe(at: ProcessInfo.processInfo.systemUptime, force: force,
+                                                audio: playback.callbackSummary, capture: { elapsed, audio in
             .init(elapsedSeconds: elapsed, footprintBytes: PerformanceHealthReport.footprintBytes(),
                   thermalState: ProcessInfo.processInfo.thermalState.rawValue, sampleRate: playback.core.sampleRate,
-                  audio: playback.callbackSummary.map(PerformanceHealthReport.Audio.init),
+                  audio: audio,
                   streaming: playback.core.streamingSummary(),
                   recordingCapturedFrames: playback.core.recording.capturedFrames,
                   recordingDroppedFrames: playback.core.recording.droppedFrames,

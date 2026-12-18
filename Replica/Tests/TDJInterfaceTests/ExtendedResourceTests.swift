@@ -42,10 +42,10 @@ import Testing
 @Test @MainActor func extendedHealthReportIsBoundedAndRetainsEarlierPeaks() throws {
     let health = PerformanceHealthRecorder(sampleLimit: 3, interval: 30)
     var captures = 0
-    func capture(_ elapsed: Double) -> PerformanceHealthReport.Sample {
+    func capture(_ elapsed: Double, _ audio: PerformanceHealthReport.Audio?) -> PerformanceHealthReport.Sample {
         captures += 1
         return .init(elapsedSeconds: elapsed, footprintBytes: elapsed == 0 ? 1000 : 100,
-                     thermalState: elapsed == 0 ? 3 : 0, sampleRate: 48000, audio: nil,
+                     thermalState: elapsed == 0 ? 3 : 0, sampleRate: 48000, audio: audio,
                      streaming: .init(), recordingCapturedFrames: 0, recordingDroppedFrames: 0,
                      recording: false, output: "test", controllers: [])
     }
@@ -78,9 +78,9 @@ import Testing
     defer { try? FileManager.default.removeItem(at: root) }
     let url = root.appendingPathComponent("report.json")
     for tick in 0...960 {
-        _ = health.observe(at: Double(tick * 30)) { elapsed in
+        _ = health.observe(at: Double(tick * 30)) { elapsed, audio in
             .init(elapsedSeconds: elapsed, footprintBytes: nil, thermalState: 0, sampleRate: 48000,
-                  audio: nil, streaming: .init(), recordingCapturedFrames: 0, recordingDroppedFrames: 0,
+                  audio: audio, streaming: .init(), recordingCapturedFrames: 0, recordingDroppedFrames: 0,
                   recording: false, output: "test", controllers: [])
         }
         guard [0, 719, 720, 960].contains(tick) else { continue }
@@ -89,5 +89,56 @@ import Testing
         let samples = try #require(object["samples"] as? [[String: Any]])
         #expect(object["totalSamples"] as? Int == tick + 1)
         #expect(samples.compactMap { $0["elapsedSeconds"] as? Int } == (max(0, tick - 719)...tick).map { $0 * 30 })
+    }
+}
+
+@Test @MainActor func performanceReportKeepsOneBoundedAudioTimelineAcrossBufferWraps() throws {
+    let health = PerformanceHealthRecorder(sampleLimit: 2)
+    let metrics = try AudioCallbackMetrics(sampleRate: 48000)
+    var reads = 0
+    func read() -> AudioCallbackSummary {
+        reads += 1
+        return metrics.summary()
+    }
+    func observe(_ time: Double) {
+        _ = health.observe(at: time, audio: read()) { elapsed, audio in
+            .init(elapsedSeconds: elapsed, footprintBytes: nil, thermalState: 0, sampleRate: 48000,
+                  audio: audio, streaming: .init(), recordingCapturedFrames: 0, recordingDroppedFrames: 0,
+                  recording: false, output: "test", controllers: [])
+        }
+    }
+    observe(0)
+    #expect(health.report.audioTiming == nil)
+    for second in 1..<30 { observe(Double(second)) }
+    #expect(reads == 1)
+    metrics.end(began: metrics.begin(), frames: 512, sampleTime: 0, validTime: true)
+    metrics.end(began: metrics.begin(), frames: 512, sampleTime: 1536, validTime: true)
+    for time in [-Double.greatestFiniteMagnitude, Double.greatestFiniteMagnitude] {
+        metrics.end(began: metrics.begin(), frames: 512, sampleTime: time, validTime: true)
+    }
+    observe(30)
+    let timing = try #require(health.report.audioTiming)
+    let gap = try #require(timing.events.first { $0.callbackIndex == 2 })
+    #expect(gap.sampleGapFrames == 1024)
+    let extreme = try #require(timing.events.first { $0.callbackIndex == 4 })
+    #expect(extreme.sampleGapFrames == nil)
+    #expect(timing.referenceMachTicks >= gap.endedMachTicks && timing.nanosecondsPerTick > 0)
+    for _ in 0..<80 { metrics.end(began: metrics.begin(), frames: 512, sampleTime: .nan, validTime: false) }
+    observe(60)
+    observe(90)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let url = root.appendingPathComponent("report.json")
+    try health.report.write(to: url)
+    let report = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    let timeline = try #require(report["audioTiming"] as? [String: Any])
+    #expect((timeline["events"] as? [[String: Any]])?.count == 64)
+    #expect(timeline["eventsDropped"] as? UInt64 == metrics.summary().timingAnomaliesDropped)
+    let samples = try #require(report["samples"] as? [[String: Any]])
+    #expect(samples.count == 2)
+    for sample in samples {
+        let audio = try #require(sample["audio"] as? [String: Any])
+        #expect(audio["events"] == nil)
+        #expect(audio["invalidTimestamps"] as? Int == 80)
     }
 }
