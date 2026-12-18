@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1098 | A10X live loading | A 64-minute mix stalled on the library and deck screens on build 400. The peer emergency loop kept playing. | Show the pending deck before opening a local long mix. The separate deck-screen freeze needs a device trace and repeat check. Do not interrupt live output to install a build. |
 | R1097 | A10X display | Both waveforms still stutter on paired start. | Save transition history immediately. Defer its library and suggestion refresh until playback stops or history is flushed. Check both waveforms, audio and touch on the first paired start. |
 | R1096 | A10X battery | Erik reported incorrect charge status and percentage. | Refresh on notifications and every five seconds while active. Compare the readout with iPadOS before and after connecting power. |
 | R1095 | A10X display | Starting B while A plays still causes a glitch on build 398. | Keep prepared deck track reads independent of library history updates. Check the first paired start and compare display gaps and audio counters on the A10X. The report cannot identify the cause of the delay. |

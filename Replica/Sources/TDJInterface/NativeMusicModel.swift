@@ -658,6 +658,10 @@ extension ReplicaModel {
         }
         preparingNativeMusic.insert(deck)
         pendingNativeSelection[deck] = selection
+        if !recalling, let selection, selection.isOnDevice, NativeAnalysisPlan.isMix(duration: selection.duration) {
+            // Show the pending deck without waiting for Music to open a long mix.
+            revealDeck(for: libraryPresentation)
+        }
         if let selection, let known = preparedTrack(for: selection) {
             pendingNativeWaveforms[deck] = known
             nativePreviewTasks[deck] = Task { [weak self] in

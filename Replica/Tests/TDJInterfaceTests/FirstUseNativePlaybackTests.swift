@@ -195,6 +195,39 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test @MainActor func longNativeMixShowsPendingDeckWhileSourceIsBlockedAndPeerKeepsPlaying() async throws {
+    let (model, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.loadNativeMusic(provider.item, deck: .a)
+    model.pressPlay(deck: .a)
+    await model.flushWrites()
+    try #require(model.playback.core.snapshot()?.a.phase == .playing)
+
+    let blocked = AsyncStream<Void>.makeStream()
+    defer { blocked.continuation.finish() }
+    provider.openingGate = blocked.stream
+    let mix = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "long-mix"), title: "Long mix",
+        artist: "Fixture", duration: 64 * 60, assetURL: provider.item.assetURL, availability: .available)
+    model.showLibrary()
+    model.loadNativeMusic(mix, deck: .b)
+
+    #expect(!model.browserVisible)
+    #expect(model.pendingNativeSelection[.b]?.id == mix.id)
+    #expect(model.preparingNativeMusic.contains(.b))
+    #expect(model.loaded[.b] == nil)
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    #expect(model.playback.core.renderOffline(frames: 512).left.contains { $0 != 0 })
+
+    model.showLibrary()
+    blocked.continuation.finish()
+    await model.flushWrites()
+    #expect(model.browserVisible)
+    #expect(model.track(.b)?.title == mix.title)
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func failedNativeSelectionBlocksPreviousDeckPlaybackUntilSuccessfulLoad() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }
