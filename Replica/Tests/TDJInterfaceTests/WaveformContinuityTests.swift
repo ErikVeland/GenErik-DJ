@@ -310,3 +310,15 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
         }
     }
 }
+
+@Test func sharedWaveformTranslationMatchesSourcePositionsAfterSeeksAndWraps() {
+    let span = 120_000.0
+    let width = 1023.5
+    for frame in [-31000.0, 0, 29999, 30001, 169344000, 24000] {
+        let tile = ScrollingWaveformTile(playhead: frame, viewportSpan: span)
+        for strip in tile.presentationWindow {
+            let x = tile.offset(at: frame, width: width) + (strip.index - tile.index) * width / 2
+            #expect(abs(x - strip.offset(at: frame, width: width)) < 1e-8)
+        }
+    }
+}

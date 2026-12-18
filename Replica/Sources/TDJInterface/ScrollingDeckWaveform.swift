@@ -209,7 +209,7 @@ private struct WaveformTileOffset: ViewModifier {
         let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: configuration.scale)
         ZStack {
             if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: configuration) {
-                WaveformRasterSurface(layout: strip, size: size, strips: tile.presentationWindow.map {
+                WaveformRasterSurface(tile: tile, layout: strip, size: size, strips: tile.presentationWindow.map {
                     ($0, cache.image(for: $0, configuration: configuration))
                 })
                 if let grid {
@@ -248,6 +248,7 @@ private struct WaveformTileOffset: ViewModifier {
 }
 
 @MainActor private struct WaveformRasterSurface: UIViewRepresentable {
+    let tile: ScrollingWaveformTile
     let layout: WaveformRasterStripLayout
     let size: CGSize
     let strips: [(ScrollingWaveformTile, CGImage?)]
@@ -259,9 +260,11 @@ private struct WaveformTileOffset: ViewModifier {
         let crop = layout.contentsRect
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // Place each image from its own source position in the same transaction.
+        // Move all strips together. Replace images and reset their positions in this transaction.
+        let translation = tile.offset(at: center, width: layout.width * 2)
+        view.layer.sublayerTransform = CATransform3DMakeTranslation(translation, 0, 0)
         for (candidate, image) in strips {
-            let frame = CGRect(x: (size.width - layout.width) / 2 + candidate.offset(at: center, width: layout.width * 2),
+            let frame = CGRect(x: (size.width - layout.width) / 2 + (candidate.index - tile.index) * layout.width,
                                y: 0, width: layout.width, height: layout.height)
             view.update(slot: candidate.presentationSlot, frame: frame, crop: crop,
                         image: image)
