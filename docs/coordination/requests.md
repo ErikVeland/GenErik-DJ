@@ -6,6 +6,8 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1093 | A10X display | Deck B briefly shows another waveform position during normal playback. | Open. Compare the displayed frame with the audio position during steady playback. Check for stale frames without delaying touch or audio. |
+| R1092 | A10X Sync | Decks can lose alignment on loop exit. | Route two-finger downward dismissal through the same beat scheduler as the dock button. Verify both exits with a short fixed-grid loop and both decks playing. The reported gesture is unknown. |
 | R1091 | Saturday 19 December live set. | Match the audible and visible waveform throw on playing and stopped decks. Verify it in replay and install one final build. | Build 395 installed and launched on the A10X. The archive and Mac replays passed. Physical throw feel remains open. [Throw evidence](tdj1-performance-2.0.md#scratch-audio-during-a-waveform-throw) · [Build record](../testing/builds/395.json) |
 | R1090 | Saturday 19 December live set. | Prepare the first real-world candidate without another round of manual testing. | Build 394 passed the full Mac transition and five-minute rehearsal. Build 395 supersedes it for the set. Traktor DJ is available on the iPad as the live fallback. [Handover](handover-2.0-rc6.md#saturday-19-december-live-set) |
 | R1089 | Measure the incoming Music deck. | Capture Music selection, Deck B Play and the first Deck B cue signal on the original Z1 headphone output. | A normal A10X mix will supply the timing. [Evidence](tdj1-performance-2.0.md#time-the-music-load-to-z1-headphone-cue) |

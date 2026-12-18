@@ -185,7 +185,7 @@ import Testing
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
-func dismissingAStreamedLoopResumesTheFluxSelectedPlayhead(flux: Bool) async throws {
+func dismissingAStreamedLoopHonoursSyncAndFlux(flux: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(streaming: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
@@ -204,7 +204,7 @@ func dismissingAStreamedLoopResumesTheFluxSelectedPlayhead(flux: Bool) async thr
     let before = try #require(model.playbackSnapshot?.a)
     #expect(before.phase == .playing && before.synced && before.loopEnabled)
     #expect(before.sourceFrame != before.continuingFrame)
-    let expected = flux ? before.continuingFrame : before.sourceFrame
+    var expected = before.continuingFrame
 
     let loop = WaveformGestureSession()
     let p = SurfacePoint(id: 1, x: 0.25, y: 0.2)
@@ -223,9 +223,20 @@ func dismissingAStreamedLoopResumesTheFluxSelectedPlayhead(flux: Bool) async thr
     send(.ended, [loweredQ], ending: [2])
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
+    if !flux {
+        let waiting = try #require(model.playbackSnapshot)
+        #expect(waiting.a.loopEnabled && waiting.a.pendingJumpIsLoop)
+        #expect(waiting.a.pendingJumpBeat == ceil(waiting.masterBeat))
+        let outputRate = model.playback.core.sampleRate
+        let wait = Int(ceil((waiting.a.pendingJumpBeat - waiting.masterBeat) * outputRate * 60 / waiting.masterBPM))
+        _ = model.playback.core.renderOffline(frames: wait + 512)
+        model.refreshPlayback()
+        expected = waiting.a.pendingJumpFrame + 512 * waiting.a.speed * track.analysis.sampleRate / outputRate
+    }
     let released = try #require(model.playbackSnapshot?.a)
     #expect(released.phase == .playing && released.synced && !released.loopEnabled)
-    #expect(released.sourceFrame == expected && released.continuingFrame == expected)
+    #expect(abs(released.sourceFrame - expected) <= (flux ? 0 : released.speed))
+    #expect(abs(released.continuingFrame - expected) <= (flux ? 0 : released.speed))
     var hasSignal = false
     for _ in 0..<48 {
         let output = model.playback.core.renderOffline(frames: 512)

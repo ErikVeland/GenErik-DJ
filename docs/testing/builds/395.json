@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 158.9,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-18",
+      "request": "R1092, R1093",
+      "report": "Erik reported possible drift on loop exit and brief flashes of a different waveform position on Deck B during normal playback. He authorised one test build during the freeze."
+    }
+  ],
   "log": "TestBuilds/ipad/build-395.log",
   "build": 395,
   "app": "TestBuilds/ipad/395/GenErikDJ.app",

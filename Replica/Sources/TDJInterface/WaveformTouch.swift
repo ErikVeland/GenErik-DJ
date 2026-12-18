@@ -714,7 +714,9 @@ enum GridWaveformTap {
                     model.perform(.loop, deck: deck, enabled: false, quantum: 1)
                 } else {
                     drag.release = event.remaining.contains(where: { drag.contains($0.id) }) ? .oneLifted : .finished
-                    if drag.release == .finished && drag.dismiss { model.perform(.loop, deck: deck, enabled: false) }
+                    if drag.release == .finished && drag.dismiss {
+                        model.perform(.loop, deck: deck, enabled: false, quantum: 1)
+                    }
                 }
             }
             loopDrag = drag
