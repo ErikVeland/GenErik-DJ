@@ -1,0 +1,26 @@
+{
+  "notes": "R1099 Remove repeated sorting from performance reports. Six host checks passed including simulated eight-hour reporting and a two-deck mix. A10X sustained playback remains open.",
+  "sourceCommit": "f13152fe4de39e9dd21efb38b354f641ec3f103e",
+  "sourceSHA256": "127c2d7bacec1f8dc0b5ea0d26437ebd2ef3e81b711923909400df4992c4e7d1",
+  "developerAccess": true,
+  "uncommittedAppChanges": "M Replica/Sources/TDJInterface/ReplicaView.swift\n M Replica/Sources/TDJInterface/TouchPanelState.swift",
+  "buildSeconds": 105.48,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-402.log",
+  "build": 402,
+  "app": "TestBuilds/ipad/402/GenErikDJ.app",
+  "appSHA256": "8f6b5f5785861347ec49bd15dc687cb5bd47e5665665325a31aa69f86bec936a",
+  "state": "testing",
+  "createdUTC": "2026-12-18T14:56:41.526402+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/402/GenErikDJ.app.dSYM",
+    "sha256": "5b712ddabe2a1a0a8382aceacea6202ebf85f2af7dbc4c03f1c7130cea4ca59a",
+    "uuids": {
+      "arm64": "5FCC52D0-06AC-3031-B368-7C4EAB91C8F4"
+    }
+  },
+  "installedUTC": "2026-12-18T14:58:11.417537+00:00",
+  "launchedUTC": "2026-12-18T14:58:12.014775+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

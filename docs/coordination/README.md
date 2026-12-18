@@ -1,5 +1,7 @@
 # Current work
 
+**Build 402** installed and launched on the A10X after the first install timed out. The saved source checksum matches 6f63fc13a, including R1099 and R1100. Six host checks passed. The eight-hour clock test checks report order only. Check library switches, paired starts and the 64-minute mix during playback. [Build record](../testing/builds/402.json)
+
 **Build 401** installed and launched on the A10X. With one deck playing, load the same 64-minute mix on the other deck. Check when the pending deck appears and whether both waveforms and controls respond throughout the load. Listen for any break in the playing deck. The deck-screen freeze remains open. [Build record](../testing/builds/401.json)
 
 **Build 400** installed and launched on the A10X. The paired history test confirmed immediate storage and deferred publication. Check both waveforms when B starts while A plays. No build 399 timing report was available. [Build record](../testing/builds/400.json)
