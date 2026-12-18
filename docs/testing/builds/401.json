@@ -1,0 +1,27 @@
+{
+  "notes": "R1098: Show the pending deck immediately for a local long mix. Two host checks passed. Second-screen freeze and A10X playback still need device testing.",
+  "sourceCommit": "8241b11653180ba617ce24550bdd907759afb532",
+  "sourceSHA256": "748a6b2fa30023177c478efe7616e29172812f9b8753fbbbd1962a8dcd2bce23",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 95.92,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-401.log",
+  "build": 401,
+  "app": "TestBuilds/ipad/401/GenErikDJ.app",
+  "appSHA256": "39929ad80bda4989da79317e02d23fdd774848254586b05ebd8cc94c61ca594b",
+  "state": "testing",
+  "launchedUTC": "2026-12-18T14:51:44Z",
+  "launchVerification": "iPadOS accepted the launch on retry. Erik checks continued operation.",
+  "deploymentNotes": "The first install timed out after 20 seconds. The retry succeeded. The first launch timed out. iPadOS blocked the next launch because the iPad was locked.",
+  "createdUTC": "2026-12-18T08:07:24.234274+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/401/GenErikDJ.app.dSYM",
+    "sha256": "f6e5e8afadcb0ba270fab3887a01d7e1f50943a0d1a9a8976b127ba8ccd5693b",
+    "uuids": {
+      "arm64": "F792C879-B186-39C3-9F40-F3602B192938"
+    }
+  },
+  "installedUTC": "2026-12-18T14:51:03.338690+00:00"
+}

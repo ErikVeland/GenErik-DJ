@@ -1,5 +1,7 @@
 # Current work
 
+**Build 401** installed and launched on the A10X. With one deck playing, load the same 64-minute mix on the other deck. Check when the pending deck appears and whether both waveforms and controls respond throughout the load. Listen for any break in the playing deck. The deck-screen freeze remains open. [Build record](../testing/builds/401.json)
+
 **Build 400** installed and launched on the A10X. The paired history test confirmed immediate storage and deferred publication. Check both waveforms when B starts while A plays. No build 399 timing report was available. [Build record](../testing/builds/400.json)
 
 **Build 399** installed and launched on the A10X after a disconnected install and retry. The paired history test stalled during import and passed with prepared fixtures. The battery presentation test passed. Check Deck B starts during Deck A playback and compare battery readings with iPadOS when power changes. [Build record](../testing/builds/399.json)
