@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 123.59,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-18",
+      "request": "R1097",
+      "report": "Both waveforms still stutter when Deck B starts during Deck A playback. Build 399 was installed. No build 399 performance report was available for comparison."
+    }
+  ],
   "log": "TestBuilds/ipad/build-399.log",
   "build": 399,
   "app": "TestBuilds/ipad/399/GenErikDJ.app",

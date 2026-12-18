@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 import TDJCore
-import TDJInterface
+@testable import TDJInterface
 import Testing
 
 @Test @MainActor func audiblePairIsRetainedOnceAndSurvivesModelRestart() async throws {
@@ -24,6 +24,10 @@ import Testing
     await model.flushTransportRequests()
     _ = model.playback.core.renderOffline(frames: 96000)
     model.refreshPlayback()
+    await model.historyWrites?.value
+    #expect(!model.library.events.contains { $0.kind == .transition })
+    let saved = try WorkspaceStore(root: root).load()
+    #expect(saved.events.filter { $0.kind == .transition }.count == 1)
     await model.flushHistoryWrites()
     #expect(model.library.events.filter { $0.kind == .transition }.count == 1)
     model.refreshPlayback()

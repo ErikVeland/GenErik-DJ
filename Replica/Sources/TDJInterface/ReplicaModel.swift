@@ -1051,7 +1051,21 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         persistRecommendationHistory()
         refreshSuggestions()
     }
-    public func flushHistoryWrites() async { await historyWrites?.value }
+    @ObservationIgnored private var pendingTransitionLibrary: LibrarySnapshot?
+
+    public func flushHistoryWrites() async {
+        await historyWrites?.value
+        publishTransitionLibrary()
+    }
+
+    private func publishTransitionLibrary() {
+        guard let saved = pendingTransitionLibrary else { return }
+        pendingTransitionLibrary = nil
+        guard saved.revision > storedLibrary.revision else { return }
+        adoptLibrary(saved)
+        refreshSuggestions()
+    }
+
     private func retainPerformedPair(_ snapshot: PlaybackSnapshot) {
         guard snapshot.pairedFrames > 0, let a = committedTrackIDs[.a], let b = committedTrackIDs[.b], a != b,
             playback.generations[.a] == snapshot.a.generation, playback.generations[.b] == snapshot.b.generation
@@ -1068,7 +1082,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         historyWrites = Task {
             await previous?.value
             do {
-                adoptLibrary(try await service.record(event))
+                let saved = try await service.record(event)
+                // Save the transition now. Refresh the library view when playback stops.
+                if event.kind == .transition, playbackSnapshot?.anyDeckActive == true {
+                    pendingTransitionLibrary = saved
+                    return
+                }
+                adoptLibrary(saved)
                 refreshSuggestions()
             } catch {
                 if let failedPair { recordedGenerationPairs.remove(failedPair) }
@@ -2686,6 +2706,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             prepareFreezeAudio(snapshot)
             retainPerformanceRecommendations(snapshot)
             retainPerformedPair(snapshot)
+            if pendingTransitionLibrary != nil && !snapshot.anyDeckActive { publishTransitionLibrary() }
             if usesIPadRecommendationHistory { retainIPadRecommendations(snapshot) }
             maintainRecovery(snapshot)
             #if os(macOS) || os(iOS)
