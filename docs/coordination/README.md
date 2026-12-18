@@ -1,6 +1,6 @@
 # Current work
 
-**Build 397** installed and launched on the A10X. Erik lifted the freeze until development and testing are complete. Both waveform strip geometry checks passed. The device connection dropped during installation. The saved app installed on retry. Check both decks for flashes during playback and at Loop In. The build 396 Sync check remains open. [Build record](../testing/builds/397.json)
+**Build 398** installed and launched on the A10X. Build 397 still flashed at Loop In. The host test confirmed that the cache retains Loop In images across long loops and releases them after Loop Off. Check short and long loops on both decks. Sync on exit remains open. Erik lifted the freeze until development and testing are complete. [Build record](../testing/builds/398.json)
 
 **2.0 work order.** The paired two-deck mix passed on the A10X. Erik signed off the FX drawers on build 379 and Deck B waveform visibility on build 380. The current priorities are TDJ1 waveform throws and Music-library cueing during a mix. Individual dropped frames stay in the device notes. [Mix evidence](tdj1-performance-2.0.md) · [Vendor workflow and release gates](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md)
 

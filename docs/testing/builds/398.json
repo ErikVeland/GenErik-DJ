@@ -1,0 +1,26 @@
+{
+  "notes": "R1094 Keep Loop In images ready while the loop plays. Check repeated short and long loops on both decks.",
+  "sourceCommit": "8a417b46e853c9540b2d6c0a89d1a6a6bc73f478",
+  "sourceSHA256": "1f0ad87fa7d5d955c5805ccc05a5ce6f8d46feebba101fe07468eae01ed43578",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 133.1,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-398.log",
+  "build": 398,
+  "app": "TestBuilds/ipad/398/GenErikDJ.app",
+  "appSHA256": "426d543f7b8047689c745e1944b399d3cb95cb69db24da490809d5213112eb58",
+  "state": "testing",
+  "createdUTC": "2026-12-18T07:02:12.770900+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/398/GenErikDJ.app.dSYM",
+    "sha256": "d1bae627ed0ec8a0ddb62610677b1ef5b8d7aa6f4715bcd9307d8eedbc1794eb",
+    "uuids": {
+      "arm64": "8C942FF5-F667-345D-A0A2-255AC20B8434"
+    }
+  },
+  "installedUTC": "2026-12-18T07:04:22.446652+00:00",
+  "launchedUTC": "2026-12-18T07:04:22.976538+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
