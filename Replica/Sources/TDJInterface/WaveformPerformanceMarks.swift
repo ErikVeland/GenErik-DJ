@@ -6,11 +6,15 @@ struct WaveformLoopBounds: Equatable {
     let end: Double
 }
 
-@MainActor struct WaveformLoopOverlay: View {
+@MainActor struct WaveformLoopOverlay: View, Equatable {
     let loop: WaveformLoopBounds?
     let span: Double
     let center: Double
     @State private var cache = WaveformPerformanceMarkCache()
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.loop == rhs.loop && lhs.span == rhs.span && lhs.center == rhs.center
+    }
 
     var body: some View {
         if let loop {

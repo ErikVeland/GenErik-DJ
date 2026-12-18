@@ -136,8 +136,10 @@ private struct WaveformTileOffset: ViewModifier {
                 .equatable().frame(width: tileWidth, height: size.height)
                 .environment(\.waveformCenter, center)
                 .overlay {
-                    WaveformLoopOverlay(loop: loop, span: tile.span, center: tile.anchor)
-                        .offset(x: tileOffset)
+                    if let loop {
+                        WaveformLoopOverlay(loop: loop, span: tile.span, center: tile.anchor)
+                            .equatable().offset(x: tileOffset)
+                    }
                 }
             if tileGrid == nil, let grid {
                 Canvas { context, bounds in
@@ -159,10 +161,14 @@ private struct WaveformTileOffset: ViewModifier {
                     ArrangementSectionRail(sections: sections, center: tile.anchor, span: tile.span, overview: false)
                         .equatable().frame(width: tileWidth, height: size.height).offset(x: tileOffset)
                 }
-                ArrangementWaveformHints(model: model, deck: deck, center: center, span: span)
-                    .frame(width: size.width, height: size.height)
+                if model.controlDisplay[deck].waveformHints != nil {
+                    ArrangementWaveformHints(model: model, deck: deck, center: center, span: span)
+                        .frame(width: size.width, height: size.height)
+                }
             }
-            PerformanceOverlay(model: model, deck: deck, span: span, center: center)
+            if model.hotcuePadsVisible.contains(deck) || model.frozen.contains(deck) {
+                PerformanceOverlay(model: model, deck: deck, span: span, center: center)
+            }
         }.frame(width: size.width, height: size.height).clipped()
             .onChange(of: position.playingGeneration, initial: true) { _, generation in
                 guard let generation, let frames = model.performanceDisplayFrames else {
