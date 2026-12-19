@@ -2109,6 +2109,7 @@ enum RecordingOutputIndicator {
     let track: Track
     let visibleSeconds: Double
     @AppStorage(DeckToolSettings.sectionWaveformColours) private var sectionColours = true
+    @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     @State private var band: (String, BandWaveform)?
     @Environment(\.snapshotBandWaveforms) private var snapshotBands
     @Environment(\.scenePhase) private var scenePhase
@@ -2123,12 +2124,13 @@ enum RecordingOutputIndicator {
             #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .pad {
                 let position = waveformPosition(transport)
+                let overlays = ScrollingOverlayState(model: model, deck: deck, trackID: track.id, mixingHints: mixingHints)
                 GeometryReader { geometry in
                     if geometry.size.height > 0, geometry.size.width > 0 {
                         ScrollingDeckWaveform(
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
                             grid: timing?.fixed, map: timing?.adaptive, band: bands, sections: sections,
-                            showsSectionColours: sectionColours, loop: loop, position: position, size: geometry.size
+                            showsSectionColours: sectionColours, loop: loop, position: position, size: geometry.size, overlays: overlays
                         ).id(model.loadIdentity(deck)).onAppear { [load = model.loadIdentity(deck)] in
                             model.performanceHealth.waveformMounted(load, deck: deck)
                         }

@@ -154,3 +154,29 @@ import Testing
         #expect(abs(end - (loop.end - visibleLeft) / viewportSpan * viewportWidth) < 1e-9)
     }
 }
+
+@Test @MainActor func scrollingOverlayKeepsDeckAndCueStateIndependentOfFrameChanges() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    func overlay(_ deck: DeckID) -> ScrollingOverlayState {
+        .init(model: model, deck: deck, trackID: "mix", mixingHints: true)
+    }
+    let cue = PerformanceCue(frame: 1024)
+    model.performance.cues["mix"] = [1: cue]
+    #expect(overlay(.a).cues.isEmpty)
+    model.hotcuePadsVisible.insert(.a)
+    let live = overlay(.a)
+    #expect(live.cues == [1: cue] && overlay(.b).cues.isEmpty)
+    for frame in 0..<120 {
+        model.viewport[.a] = Double(frame * 512)
+        #expect(overlay(.a) == live)
+    }
+    model.performance.cues["mix"] = [:]
+    #expect(live.cues == [1: cue] && overlay(.a).cues.isEmpty)
+    model.frozen.insert(.a)
+    model.editing.insert(.b)
+    #expect(overlay(.a).frozen && !overlay(.a).editing)
+    #expect(!overlay(.b).frozen && overlay(.b).editing)
+    await model.finishForShutdown()
+}

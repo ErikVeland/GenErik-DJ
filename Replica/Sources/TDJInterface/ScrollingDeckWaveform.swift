@@ -79,6 +79,23 @@ enum DeckWaveformPosition {
     }
 }
 
+// The parent observes deck changes. A clock tick only moves the prepared overlay values.
+struct ScrollingOverlayState: Equatable {
+    let editing: Bool
+    let pending: Bool
+    let frozen: Bool
+    let hints: ArrangementWaveformMarkers?
+    let cues: [Int: PerformanceCue]
+
+    @MainActor init(model: ReplicaModel, deck: DeckID, trackID: String, mixingHints: Bool) {
+        editing = model.editing.contains(deck)
+        pending = model.pendingNativeSelection[deck] != nil
+        frozen = model.frozen.contains(deck)
+        hints = mixingHints && !pending && !editing ? model.controlDisplay[deck].waveformHints : nil
+        cues = !frozen && model.hotcuePadsVisible.contains(deck) ? model.performance.cues[trackID] ?? [:] : [:]
+    }
+}
+
 #if os(iOS)
 import SwiftUI
 import UIKit
@@ -117,6 +134,8 @@ private struct WaveformTileOffset: ViewModifier {
     let loop: WaveformLoopBounds?
     let position: DeckWaveformPosition
     let size: CGSize
+    let overlays: ScrollingOverlayState
+    @State private var cueCache = WaveformPerformanceMarkCache()
     @StateObject private var clock = WaveformDisplayClock()
 
     var body: some View {
@@ -154,20 +173,25 @@ private struct WaveformTileOffset: ViewModifier {
                 Rectangle().fill(Color(white: 0.8)).frame(width: 1)
                     .offset(x: (leadIn - center) / span * size.width)
             }
-            if model.editing.contains(deck) {
+            if overlays.editing {
                 ArrangementWaveformOverlay(model: model, deck: deck, track: track, center: center, span: span)
-            } else if model.pendingNativeSelection[deck] == nil {
+            } else if !overlays.pending {
                 if !sections.isEmpty {
                     ArrangementSectionRail(sections: sections, center: tile.anchor, span: tile.span, overview: false)
                         .equatable().frame(width: tileWidth, height: size.height).offset(x: tileOffset)
                 }
-                if model.controlDisplay[deck].waveformHints != nil {
-                    ArrangementWaveformHints(model: model, deck: deck, center: center, span: span)
+                if let hints = overlays.hints {
+                    ArrangementHintMarkers(markers: hints, center: center, span: span, overview: false)
                         .frame(width: size.width, height: size.height)
                 }
             }
-            if model.hotcuePadsVisible.contains(deck) || model.frozen.contains(deck) {
+            if overlays.frozen {
                 PerformanceOverlay(model: model, deck: deck, span: span, center: center)
+            } else if !overlays.cues.isEmpty {
+                Canvas { context, bounds in
+                    cueCache.prepare(loop: nil, cues: overlays.cues, span: span, size: bounds)
+                        .drawCues(centeredAt: center, in: context)
+                }.clipped().allowsHitTesting(false)
             }
         }.frame(width: size.width, height: size.height).clipped()
             .onChange(of: position.playingGeneration, initial: true) { _, generation in
