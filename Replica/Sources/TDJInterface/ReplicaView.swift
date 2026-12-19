@@ -252,8 +252,11 @@ private let surface = PerformancePalette.panel
                     let workspace = PerformanceWorkspaceGeometry(
                         width: space.size.width, height: workspaceSize.height, libraryExtent: libraryPanel.extent,
                         handleExtent: workspaceHandle)
+                    let layoutHeight = workspace.deckLayoutHeight(
+                        keepHiddenLayout: skipLivePanelAnimation && !fourDecks && !libraryPanel.isDragging)
+                    let hiddenDecks = layoutHeight > workspace.deckArea.height
                     let split = deckSplit.geometry(
-                        width: workspace.deckArea.width - 2 * deckInset, height: workspace.deckArea.height,
+                        width: workspace.deckArea.width - 2 * deckInset, height: layoutHeight,
                         handleExtent: handleExtent)
                     let pairedPreviewHeight = innerBottomInset.map { _ in
                         AdaptiveDeckGeometry.pairedPreviewHeight(upper: split.a.height, lower: split.b.height)
@@ -354,8 +357,10 @@ private let surface = PerformancePalette.panel
                                         ).id(lower).frame(height: split.b.height).contentShape(Rectangle()).clipped()
                                     }
                                 }
-                            }.padding(.horizontal, deckInset).frame(
-                                width: workspace.deckArea.width, height: workspace.deckArea.height)
+                            }.padding(.horizontal, deckInset)
+                                .frame(width: workspace.deckArea.width, height: layoutHeight)
+                                .frame(height: workspace.deckArea.height, alignment: .top)
+                                .clipped().allowsHitTesting(!hiddenDecks).accessibilityHidden(hiddenDecks)
                             if !innerPhone {
                                 TouchPanelHandle(
                                     presented: libraryPanel.extent > 0, maximumExtent: libraryPanel.maximumExtent,

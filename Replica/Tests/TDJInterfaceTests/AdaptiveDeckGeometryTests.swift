@@ -147,3 +147,14 @@ func duoFrontControlRowMeetsTheDisplayEdges(width: Double, controlsHeight: Doubl
         #expect(layout.library.maxY == layout.controls.minY)
     }
 }
+
+@Test func expandedLibraryCanKeepTheHiddenDeckLayoutWithoutCoveringTheBrowser() {
+    let closed = PerformanceWorkspaceGeometry(width: 1112, height: 834, libraryExtent: 0)
+    let expanded = PerformanceWorkspaceGeometry(width: 1112, height: 834, libraryExtent: 790)
+    let partial = PerformanceWorkspaceGeometry(width: 1112, height: 834, libraryExtent: 320)
+    #expect(expanded.deckArea.height == 0)
+    #expect(expanded.libraryArea.height == 790)
+    #expect(expanded.deckLayoutHeight(keepHiddenLayout: true) == closed.deckArea.height)
+    #expect(expanded.deckLayoutHeight(keepHiddenLayout: false) == 0)
+    #expect(partial.deckLayoutHeight(keepHiddenLayout: true) == partial.deckArea.height)
+}

@@ -70,6 +70,11 @@ struct PerformanceWorkspaceGeometry {
     let deckArea: CGRect
     let libraryArea: CGRect
 
+    func deckLayoutHeight(keepHiddenLayout: Bool) -> CGFloat {
+        guard keepHiddenLayout, deckArea.height == 0 else { return deckArea.height }
+        return libraryArea.height
+    }
+
     init(width: Double, height: Double, libraryExtent: Double, handleExtent: Double = 44) {
         let available = height.isFinite ? max(0, height) : 0
         let maximum = AdaptivePerformanceLayout.maximumLibraryExtent(available: available, handleExtent: handleExtent)
