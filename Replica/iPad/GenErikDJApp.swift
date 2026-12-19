@@ -106,6 +106,18 @@ import UIKit
         let args = ProcessInfo.processInfo.arguments
         let ids = args.filter { $0.hasPrefix("--music-id=") }.map { String($0.dropFirst("--music-id=".count)) }
         do {
+            if args.contains("--analysis-audit") {
+                status = "Checking saved analysis"
+                let root = URL.documentsDirectory.appendingPathComponent("GenErikDJ-Development")
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let catalog = try await LocalMusicLibrary().catalog()
+                try await Task.detached(priority: .utility) {
+                    try await DeviceAnalysisAudit.run(root: root, catalog: catalog, output: directory)
+                }.value
+                status = "Analysis check finished"
+                try status.write(to: directory.appendingPathComponent("outcome.txt"), atomically: true, encoding: .utf8)
+                return
+            }
             guard ids.count >= 2, ids.count <= 4, ids.allSatisfy({ UInt64($0) != nil }),
                   LocalMusicLibrary().allowsCachedCatalog else { throw MusicLibraryError.permissionDenied }
             let root = URL.documentsDirectory.appendingPathComponent("GenErikDJ-Development")
