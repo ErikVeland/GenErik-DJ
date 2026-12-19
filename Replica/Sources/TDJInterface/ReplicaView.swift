@@ -2040,13 +2040,17 @@ enum RecordingOutputIndicator {
                 Text(failure).lineLimit(nil).font(.callout).foregroundStyle(.orange).padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
             } else if model.pendingNativeSelection[deck] != nil {
-                if let preview = model.pendingNativeWaveforms[deck], !preview.analysis.waveform.isEmpty {
-                    WaveformView(
-                        track: preview, grid: preview.grid, centerFrame: 0,
-                        visibleSeconds: visibleSeconds, playheadFrame: 0,
-                        sections: model.sectionColourRanges(deck: deck, track: preview))
-                } else {
-                    Color.black
+                Group {
+                    if let preview = model.pendingNativeWaveforms[deck], !preview.analysis.waveform.isEmpty {
+                        WaveformView(
+                            track: preview, grid: preview.grid, centerFrame: 0,
+                            visibleSeconds: visibleSeconds, playheadFrame: 0,
+                            sections: model.sectionColourRanges(deck: deck, track: preview))
+                    } else {
+                        Color.black
+                    }
+                }.onAppear { [owner = model.nativeMusic.loadOwners[deck]] in
+                    if let owner { model.performanceHealth.markLoad(owner, "pendingMounted") }
                 }
             } else if let track {
                 HStack(spacing: 0) {
@@ -2125,7 +2129,9 @@ enum RecordingOutputIndicator {
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
                             grid: timing?.fixed, map: timing?.adaptive, band: bands, sections: sections,
                             showsSectionColours: sectionColours, loop: loop, position: position, size: geometry.size
-                        ).id(model.loadIdentity(deck))
+                        ).id(model.loadIdentity(deck)).onAppear { [load = model.loadIdentity(deck)] in
+                            model.performanceHealth.waveformMounted(load, deck: deck)
+                        }
                     }
                 }
             } else {

@@ -4,6 +4,30 @@ import Foundation
 import TDJCore
 
 struct PerformanceHealthReport: Encodable, Sendable {
+    struct NativeLoad: Encodable, Sendable {
+        let owner: UUID
+        let deck: DeckID
+        let peerPlaying: Bool
+        var sourceIdentity: String?
+        var audioFingerprint: String?
+        var frameCount: Int64?
+        var sampleRate: Double?
+        var stages: [NativeLoadStage]
+        var firstDisplayAfterPending: Double?
+        var worstDisplayIntervalSeconds: Double?
+        var touchEvents = 0
+        var worstTouchToHandlerSeconds: Double?
+        var worstTouchToNextDisplaySeconds: Double?
+    }
+
+    struct DisplayGap: Encodable, Sendable {
+        let endUptimeSeconds: Double
+        let intervalSeconds: Double
+    }
+
+    var nativeLoads: [NativeLoad] = []
+    var longestDisplayGaps: [DisplayGap] = []
+
     struct MusicCueTiming: Encodable, Sendable {
         let selectionUptimeNanoseconds: UInt64
         var playPressUptimeNanoseconds: UInt64?
@@ -136,6 +160,92 @@ struct PerformanceHealthReport: Encodable, Sendable {
 
     static func musicCueClock() -> UInt64 { tdj_cue_timing_now_ns() }
 
+    private struct Window {
+        let owner: UUID
+        var pendingMounted = false
+        var ending = false
+        var earliestTouch: Double?
+    }
+
+    private var windows: [DeckID: Window] = [:]
+
+    func finishLoad(_ owner: UUID, deck: DeckID) {
+        guard windows[deck]?.owner == owner else { return }
+        windows[deck]?.ending = true
+    }
+
+    func acceptedTouch(at timestamp: Double, handledAt: Double) {
+        guard timestamp.isFinite, handledAt.isFinite, handledAt >= timestamp else { return }
+        for (deck, window) in windows {
+            guard let i = report.nativeLoads.lastIndex(where: { $0.owner == window.owner }),
+                  let start = report.nativeLoads[i].stages.first?.uptimeSeconds, timestamp >= start else { continue }
+            report.nativeLoads[i].touchEvents += 1
+            let prior = report.nativeLoads[i].worstTouchToHandlerSeconds ?? 0
+            report.nativeLoads[i].worstTouchToHandlerSeconds = max(prior, handledAt - timestamp)
+            windows[deck]?.earliestTouch = min(window.earliestTouch ?? timestamp, timestamp)
+        }
+    }
+
+    func deliveredDuringLoad(at time: Double, previous: Double?) -> Bool {
+        for (deck, window) in windows {
+            guard let i = report.nativeLoads.lastIndex(where: { $0.owner == window.owner }) else {
+                windows[deck] = nil
+                continue
+            }
+            if let previous, time > previous {
+                let prior = report.nativeLoads[i].worstDisplayIntervalSeconds ?? 0
+                report.nativeLoads[i].worstDisplayIntervalSeconds = max(prior, time - previous)
+            }
+            if window.pendingMounted, report.nativeLoads[i].firstDisplayAfterPending == nil {
+                report.nativeLoads[i].firstDisplayAfterPending = time
+            }
+            if let touch = window.earliestTouch, time >= touch {
+                let prior = report.nativeLoads[i].worstTouchToNextDisplaySeconds ?? 0
+                report.nativeLoads[i].worstTouchToNextDisplaySeconds = max(prior, time - touch)
+                windows[deck]?.earliestTouch = nil
+            }
+            if window.ending { windows[deck] = nil }
+        }
+        return !windows.isEmpty
+    }
+
+    private var waveformOwners: [DeckID: (load: UUID, owner: UUID)] = [:]
+
+    func beginLoad(_ owner: UUID, deck: DeckID, peerPlaying: Bool, stage: NativeLoadStage) {
+        waveformOwners[deck] = nil
+        windows[deck] = Window(owner: owner)
+        if report.nativeLoads.count == 16 { report.nativeLoads.removeFirst() }
+        report.nativeLoads.append(.init(owner: owner, deck: deck, peerPlaying: peerPlaying, stages: [stage]))
+    }
+
+    func markLoad(_ owner: UUID, _ name: String) {
+        guard let index = report.nativeLoads.lastIndex(where: { $0.owner == owner }),
+              !report.nativeLoads[index].stages.contains(where: { $0.name == name }) else { return }
+        report.nativeLoads[index].stages.append(NativeLoadStage(name))
+        let deck = report.nativeLoads[index].deck
+        if name == "pendingMounted", windows[deck]?.owner == owner { windows[deck]?.pendingMounted = true }
+    }
+
+    func opened(_ opening: NativePlaybackOpening, owner: UUID) {
+        guard let index = report.nativeLoads.lastIndex(where: { $0.owner == owner }) else { return }
+        report.nativeLoads[index].sourceIdentity = opening.analysis.contentSHA256
+        report.nativeLoads[index].audioFingerprint = opening.audioFingerprint
+        report.nativeLoads[index].frameCount = opening.analysis.frameCount
+        report.nativeLoads[index].sampleRate = opening.analysis.sampleRate
+        report.nativeLoads[index].stages.append(contentsOf: opening.stages)
+        markLoad(owner, "openingReturned")
+    }
+
+    func bindWaveform(_ load: UUID, deck: DeckID, owner: UUID) {
+        waveformOwners[deck] = (load, owner)
+    }
+
+    func waveformMounted(_ load: UUID?, deck: DeckID) {
+        guard let pending = waveformOwners[deck], pending.load == load else { return }
+        waveformOwners[deck] = nil
+        markLoad(pending.owner, "waveformMounted")
+    }
+
     func recordMusicSelection(owner: UUID, at time: UInt64) {
         musicCueOwner = owner
         musicCueGeneration = nil
@@ -218,7 +328,7 @@ extension ReplicaModel {
 
     func savePerformanceHealth(force: Bool = false) {
         guard !playback.offline, playback.core.performanceWorkGate.isProtected || force else { return }
-        guard let report = performanceHealth.observe(at: ProcessInfo.processInfo.systemUptime, force: force,
+        guard var report = performanceHealth.observe(at: ProcessInfo.processInfo.systemUptime, force: force,
                                                 audio: playback.callbackSummary, capture: { elapsed, audio in
             .init(elapsedSeconds: elapsed, footprintBytes: PerformanceHealthReport.footprintBytes(),
                   thermalState: ProcessInfo.processInfo.thermalState.rawValue, sampleRate: playback.core.sampleRate,
@@ -231,6 +341,7 @@ extension ReplicaModel {
                   displayByWaveforms: performanceDisplayFrames?.waveformTiming,
                   displayPlaybackPhases: performanceDisplayFrames?.playbackTiming)
         }) else { return }
+        report.longestDisplayGaps = performanceDisplayFrames?.longestGaps ?? []
         let url = performanceReportURL
         performanceHealthWriter.enqueue(report, write: { [weak self] report in
             try report.write(to: url)

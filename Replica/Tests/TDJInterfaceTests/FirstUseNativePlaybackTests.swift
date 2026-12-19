@@ -224,6 +224,16 @@ import Testing
     await model.flushWrites()
     #expect(model.browserVisible)
     #expect(model.track(.b)?.title == mix.title)
+    let trace = try #require(model.performanceHealth.report.nativeLoads.last)
+    #expect(trace.deck == .b && trace.peerPlaying)
+    #expect(trace.audioFingerprint != nil)
+    let stages = trace.stages.map(\.name)
+    #expect(stages.starts(with: ["selection", "pendingPublished", "providerRequested", "sourceResolved"]))
+    #expect(stages.suffix(3) == ["transportRequested", "transportCommitted", "loadReturned"])
+    #expect(trace.stages.allSatisfy { $0.thread != 0 })
+    #expect(trace.stages.first { $0.name == "readStart" }?.mainThread == false)
+    #expect(trace.stages.first { $0.name == "transportCommitted" }?.mainThread == true)
+    #expect(trace.stages.map(\.uptimeSeconds) == trace.stages.map(\.uptimeSeconds).sorted())
     #expect(model.playback.core.snapshot()?.a.phase == .playing)
     await model.finishForShutdown()
 }
@@ -686,4 +696,79 @@ private extension LibraryService {
     #expect(recalled.fluxEnabled)
     #expect(provider.directOpens == 1 && provider.exports == 0)
     await reopened.finishForShutdown()
+}
+
+@Test @MainActor func nativeLoadHistoryBoundsEventsAndRejectsStaleWaveformMounts() {
+    let health = PerformanceHealthRecorder()
+    for _ in 0..<40 {
+        health.beginLoad(UUID(), deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
+    }
+    let owner = UUID()
+    let load = UUID()
+    health.beginLoad(owner, deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
+    health.bindWaveform(load, deck: .a, owner: owner)
+    health.waveformMounted(UUID(), deck: .a)
+    health.waveformMounted(load, deck: .b)
+    #expect(health.report.nativeLoads.last?.stages.count == 1)
+    health.waveformMounted(load, deck: .a)
+    health.waveformMounted(load, deck: .a)
+    #expect(health.report.nativeLoads.count == 16)
+    #expect(health.report.nativeLoads.last?.stages.map(\.name) == ["selection", "waveformMounted"])
+}
+
+@Test @MainActor func longNativeMixColdAndWarmLoadsKeepPeerLoopAndAudioIdentity() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let url = root.appendingPathComponent("mix.caf")
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8000))
+    buffer.frameLength = 8000
+    buffer.floatChannelData![0].initialize(repeating: 0.15, count: 8000)
+    do {
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        for _ in 0..<(64 * 60) { try file.write(from: buffer) }
+    }
+    let provider = DirectNativeLibrary(url: url)
+    let mix = MusicLibraryItem(source: provider.item.source, title: "Mix", artist: "Fixture",
+                               duration: 3840, assetURL: url, availability: .available)
+    let model = try ReplicaModel(root: root.appendingPathComponent("workspace"),
+                                 playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let core = model.playback.core
+    let reference = try SampleTransport()
+    let pcm = (0..<96000).map { Float(($0 / 2) % 128) / 256 }
+    let asset = try PCMAsset(interleavedStereo: pcm, sampleRate: 48000)
+    for engine in [core, reference] {
+        let generation = try engine.load(asset, deck: .a, grid: nil, synced: false)
+        try engine.play(deck: .a, generation: generation)
+        try engine.perform(.loop, deck: .a, generation: generation, value: 0, end: 8192)
+        _ = engine.renderOffline(frames: 512)
+    }
+    model.refreshPlayback()
+    for _ in 0..<2 {
+        model.showLibrary()
+        model.loadNativeMusic(mix, deck: .b)
+        #expect(model.pendingNativeSelection[.b]?.id == mix.id)
+        for _ in 0..<40 {
+            let output = core.renderOffline(frames: 512)
+            let expected = reference.renderOffline(frames: 512)
+            #expect(output.left == expected.left && output.right == expected.right)
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        await model.flushWrites()
+        #expect(model.track(.b)?.analysis.duration == 3840)
+        #expect(core.snapshot()?.a.loopEnabled == true && core.snapshot()?.a.phase == .playing)
+    }
+    let traces = model.performanceHealth.report.nativeLoads
+    try #require(traces.count == 2)
+    #expect(traces[0].sourceIdentity != nil && traces[0].sourceIdentity == traces[1].sourceIdentity)
+    #expect(traces[0].audioFingerprint != nil && traces[0].audioFingerprint == traces[1].audioFingerprint)
+    #expect(traces[0].stages.contains { $0.name == "registrationRequested" })
+    #expect(traces[1].stages.contains { $0.name == "registrationReused" })
+    for trace in traces {
+        let start = try #require(trace.stages.first?.uptimeSeconds)
+        print("Native mix", trace.stages.map { ($0.name, ($0.uptimeSeconds - start) * 1000, $0.thread) })
+    }
+    model.stopAudio()
+    await model.finishForShutdown()
 }

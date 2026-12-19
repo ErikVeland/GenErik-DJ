@@ -638,6 +638,7 @@ extension ReplicaModel {
         deck: DeckID, selection: MusicLibraryItem? = nil, libraryPresentation: LibraryLoadPresentation? = nil,
         recalledTrackID: String? = nil, resolve: @escaping @MainActor () async -> MusicLibraryItem?
     ) -> Task<Void, Never>? {
+        let selectionStage = NativeLoadStage("selection")
         let selectedAt = deck == .b && selection?.isOnDevice == true ? PerformanceHealthRecorder.musicCueClock() : nil
         let state = nativeMusic
         let recalling = recalledTrackID != nil
@@ -653,11 +654,15 @@ extension ReplicaModel {
         cancelDeckLoadIntent(deck: deck)
         let token = UUID()
         state.loadOwners[deck] = token
+        performanceHealth.beginLoad(token, deck: deck, peerPlaying: snapshot?[deck.opposite].phase == .playing,
+                                    stage: selectionStage)
+        performanceDisplayFrames?.loadRecorder = performanceHealth
         if let selectedAt, snapshot?.a.phase == .playing {
             performanceHealth.recordMusicSelection(owner: token, at: selectedAt)
         }
         preparingNativeMusic.insert(deck)
         pendingNativeSelection[deck] = selection
+        performanceHealth.markLoad(token, "pendingPublished")
         if !recalling, let selection, selection.isOnDevice, NativeAnalysisPlan.isMix(duration: selection.duration) {
             // Show the pending deck without waiting for Music to open a long mix.
             revealDeck(for: libraryPresentation)
@@ -685,6 +690,7 @@ extension ReplicaModel {
                 return
             }
             defer {
+                performanceHealth.finishLoad(token, deck: deck)
                 state.loads[token] = nil
                 state.rootLoads[token] = nil
                 if state.loadOwners[deck] == token {
@@ -711,7 +717,9 @@ extension ReplicaModel {
                 selectedTitle = item.title
                 if !recalling { status = "Preparing \(item.title)…" }
                 let direct: (source: PreparedMusicLibraryAudio, opening: NativePlaybackOpening)?
+                performanceHealth.markLoad(token, "providerRequested")
                 if item.isOnDevice, let source = try await musicLibraryProvider.playbackSource(item) {
+                    performanceHealth.markLoad(token, "sourceResolved")
                     let scoped = await state.files.run { source.url.startAccessingSecurityScopedResource() }
                     let opening = try await NativePlaybackOpening.open(
                         url: source.url, sourceIdentity: item.source.id,
@@ -721,6 +729,7 @@ extension ReplicaModel {
                         })
                     try Task.checkCancellation()
                     guard state.loadOwners[deck] == token else { throw CancellationError() }
+                    performanceHealth.opened(opening, owner: token)
                     if pendingNativeWaveforms[deck]?.analysis.waveform.isEmpty != false {
                         var preview = try Track(
                             title: item.title, artist: item.artist,
@@ -744,8 +753,10 @@ extension ReplicaModel {
                     if let known = preparedTrack(for: item), opening.matchesRegisteredSource(of: known),
                         recalledTrackID == nil || known.id == recalledTrackID
                     {
+                        performanceHealth.markLoad(token, "registrationReused")
                         track = known
                     } else {
+                        performanceHealth.markLoad(token, "registrationRequested")
                         if recalling { throw TransportError.nativeSourceChanged }
                         adoptLibrary(try await service.registerNativePlayback(
                             analysis: opening.analysis, metadata: source.metadata,
@@ -824,6 +835,7 @@ extension ReplicaModel {
     ) async throws {
         try Task.checkCancellation()
         guard nativeMusic.loadOwners[deck] == token else { throw CancellationError() }
+        performanceHealth.markLoad(token, "loadRequested")
         let attempt = NativeMusicLoadAttempt()
         let root = loadPreparedTrack(
             trackID: track.id, deck: deck, sourceURL: sourceURL, nativeMetadata: metadata, nativeLoadOwner: token,

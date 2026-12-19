@@ -69,6 +69,7 @@ struct MouseContactSession {
             configure(view, context: context)
         }
         private func configure(_ view: ContactView, context: Context) {
+            view.displayFrames = context.environment.performanceDisplayFrames
             view.setCapturesDrag(capturesDrag)
             view.systemCancellation = systemCancellation
             view.configureGeometry(
@@ -82,6 +83,7 @@ struct MouseContactSession {
         }
 
         final class ContactView: UIView {
+            weak var displayFrames: PerformanceDisplayFrames?
             var action: ((SurfaceEvent) -> Void)?
             var systemCancellation = TouchSurfaceSystemCancellation.cancelGesture
             private var contacts: [UITouch: Int] = [:]
@@ -158,6 +160,9 @@ struct MouseContactSession {
                     phase: phase, points: points, changed: changedIDs, ending: Set(ending.compactMap { contacts[$0] }),
                     referenceWidth: referenceWidth, timestamp: timestamp)
                 {
+                    if let timestamp, let recorder = displayFrames?.loadRecorder {
+                        recorder.acceptedTouch(at: timestamp, handledAt: ProcessInfo.processInfo.systemUptime)
+                    }
                     action?(event)
                 }
             }

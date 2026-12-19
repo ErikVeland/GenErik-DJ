@@ -1863,6 +1863,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 guard let requested = loadPreparations[deck], requested.token == token else { return }
                 let sourceTrack = requested.track
                 let preparedSourceTrack = sourceTrack
+                if let nativeLoadOwner {
+                    performanceHealth.bindWaveform(token, deck: deck, owner: nativeLoadOwner)
+                    performanceHealth.markLoad(nativeLoadOwner, "transportRequested")
+                }
                 try await playback.load(
                     track: preparedSourceTrack, store: store, deck: deck, sourceURL: sourceURL,
                     preparedAsset: preparedAsset, opening: opening,
@@ -1872,6 +1876,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     fluxEnabled: recallState?.fluxEnabled ?? false,
                     committed: { [weak self = self] generation in
                         guard let self else { return }
+                        if let nativeLoadOwner { self.performanceHealth.markLoad(nativeLoadOwner, "transportCommitted") }
                         if deck == .b, let nativeLoadOwner {
                             self.performanceHealth.acceptMusicCueLoad(owner: nativeLoadOwner, generation: generation)
                         }
@@ -1948,6 +1953,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         }
                     })
                 guard loadTokens[deck] == token, let current = loadPreparations[deck] else { return }
+                if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadReturned") }
                 let currentGrid = current.track.grid
                 if let grid = currentGrid, grid != sourceTrack.grid { try playback.updateGrid(grid, deck: deck) }
                 var committed = current

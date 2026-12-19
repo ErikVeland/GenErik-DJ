@@ -1,3 +1,4 @@
+import Foundation
 import TDJCore
 import Testing
 
@@ -169,6 +170,11 @@ import Testing
     display.deliverFrame(at: 20.02)
     #expect(display.playbackTiming.count == 3)
     #expect(display.playbackTiming.last?.arrivals.intervals == 1)
+    #expect(display.longestGaps.count == 1)
+    for second in 21...60 { display.deliverFrame(at: Double(second)) }
+    display.deliverFrame(at: 162)
+    #expect(display.longestGaps.count == 32)
+    #expect(display.longestGaps.contains { $0.endUptimeSeconds == 162 && $0.intervalSeconds == 102 })
 }
 
 @Test @MainActor func queuedSyncWaveformStartsBeforeTheNextPlaybackMonitorRefresh() throws {
@@ -309,4 +315,32 @@ import Testing
     #expect(right.frame == landed)
     #expect(abs((left.frame ?? 0) - peer - 352) < 1e-8)
     #expect(rendered.left.allSatisfy { $0.isFinite && abs($0) > 0.001 })
+}
+
+@Test @MainActor func nativeLoadMeasuresInputAndDisplayUntilFirstFrameAfterCompletion() throws {
+    let health = PerformanceHealthRecorder()
+    let frames = PerformanceDisplayFrames()
+    let client = DisplayFrameProbe()
+    frames.add(client)
+    let start = NativeLoadStage("selection")
+    let t = start.uptimeSeconds
+    let owner = UUID()
+    frames.deliverFrame(at: t - 0.01)
+    health.beginLoad(owner, deck: .b, peerPlaying: true, stage: start)
+    frames.loadRecorder = health
+    health.markLoad(owner, "pendingMounted")
+    frames.deliverFrame(at: t + 0.02)
+    health.acceptedTouch(at: t - 2, handledAt: t + 1)
+    health.acceptedTouch(at: t + 0.03, handledAt: t + 1)
+    health.acceptedTouch(at: t + 0.05, handledAt: t + 1)
+    health.finishLoad(owner, deck: .b)
+    frames.deliverFrame(at: t + 13.02)
+    frames.deliverFrame(at: t + 35)
+    let load = try #require(health.report.nativeLoads.last)
+    #expect(frames.loadRecorder == nil)
+    #expect(load.touchEvents == 2)
+    #expect(load.firstDisplayAfterPending == t + 0.02)
+    #expect(abs((load.worstDisplayIntervalSeconds ?? 0) - 13) < 0.0001)
+    #expect(abs((load.worstTouchToHandlerSeconds ?? 0) - 0.97) < 0.0001)
+    #expect(abs((load.worstTouchToNextDisplaySeconds ?? 0) - 12.99) < 0.0001)
 }

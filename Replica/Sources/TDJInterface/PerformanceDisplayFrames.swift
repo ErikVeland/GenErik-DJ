@@ -68,6 +68,7 @@ struct PlaybackDisplayPhaseTiming: Codable, Sendable {
         init(_ client: any PerformanceDisplayFrameClient) { self.client = client }
     }
 
+    weak var loadRecorder: PerformanceHealthRecorder?
     private var subscriptions: [Subscription] = []
     private var isActive: Bool
     private var isCaptured: Bool
@@ -75,6 +76,7 @@ struct PlaybackDisplayPhaseTiming: Codable, Sendable {
     private var lastWaveformCount = 0
     private var playingDecks: UInt8 = 0
     private var lastPlaybackDelivery: (time: Double, waveforms: UInt8)?
+    private(set) var longestGaps: [PerformanceHealthReport.DisplayGap] = []
     private(set) var timing = PerformanceDisplayFrameTiming()
     private(set) var waveformTiming = ScrollingWaveformTiming()
     private(set) var playbackTiming: [PlaybackDisplayPhaseTiming] = []
@@ -144,6 +146,9 @@ struct PlaybackDisplayPhaseTiming: Codable, Sendable {
     func deliverFrame(at time: Double, deliveredAt: Double? = nil) {
         guard isActive, !subscriptions.isEmpty || playingDecks != 0 else { return }
         let delivery = deliveredAt ?? time
+        if let loadRecorder, !loadRecorder.deliveredDuringLoad(at: delivery, previous: lastPlaybackDelivery?.time ?? lastDelivery) {
+            self.loadRecorder = nil
+        }
         let previousDelivery = subscriptions.isEmpty ? nil : lastDelivery
         lastDelivery = subscriptions.isEmpty ? nil : delivery
         let measuredDecks = playingDecks
@@ -171,6 +176,17 @@ struct PlaybackDisplayPhaseTiming: Codable, Sendable {
         lastWaveformCount = waveformCount
         if isActive, measuredDecks != 0, playingDecks == measuredDecks {
             if let prior = lastPlaybackDelivery, delivery > prior.time {
+                let interval = delivery - prior.time
+                if interval >= 0.05 {
+                    let gap = PerformanceHealthReport.DisplayGap(endUptimeSeconds: delivery, intervalSeconds: interval)
+                    if longestGaps.count < 32 {
+                        longestGaps.append(gap)
+                    } else if let index = longestGaps.indices.min(by: {
+                        longestGaps[$0].intervalSeconds < longestGaps[$1].intervalSeconds
+                    }), interval > longestGaps[index].intervalSeconds {
+                        longestGaps[index] = gap
+                    }
+                }
                 let allWaveforms = (prior.waveforms & deliveredWaveforms & measuredDecks) == measuredDecks
                 playbackTiming[playbackTiming.count - 1].record(
                     delivery - prior.time, allWaveforms: allWaveforms, work: CACurrentMediaTime() - workStarted)

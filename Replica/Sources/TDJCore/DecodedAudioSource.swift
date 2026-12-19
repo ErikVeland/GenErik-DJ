@@ -243,7 +243,22 @@ final class DecodedAudioSource: @unchecked Sendable {
     deinit { reader?.cancelReading() }
 }
 
+public struct NativeLoadStage: Encodable, Sendable {
+    public let name: String
+    public let uptimeSeconds: Double
+    public let thread: UInt32
+    public let mainThread: Bool
+
+    public init(_ name: String) {
+        uptimeSeconds = ProcessInfo.processInfo.systemUptime
+        thread = pthread_mach_thread_np(pthread_self())
+        mainThread = Thread.isMainThread
+        self.name = name
+    }
+}
+
 public struct NativePlaybackOpening: Sendable {
+    public let stages: [NativeLoadStage]
     private let decoder: DecodedAudioSource
     public let analysis: AudioAnalysis
     public let audioFingerprint: String
@@ -254,12 +269,16 @@ public struct NativePlaybackOpening: Sendable {
     public static func open(url: URL, sourceIdentity: String, cleanup: @escaping @Sendable () -> Void = {}) async throws
         -> Self
     {
+        let start = NativeLoadStage("decoderStart")
         let decoder = try await DecodedAudioSource.open(url: url, cleanup: cleanup)
+        let opened = NativeLoadStage("decoderReady")
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             guard decoder.frames > 0, decoder.rate >= 8000, decoder.rate <= 384000, (1...2).contains(decoder.channels)
             else { throw PCMStreamingError.unsupported }
+            let reading = NativeLoadStage("readStart")
             let data = try decoder.readOpening()
+            let decoded = NativeLoadStage("readEnd")
             var audioHash = SHA256()
             data.withUnsafeBytes { audioHash.update(bufferPointer: $0) }
             let audioFingerprint = audioHash.finalize().map { String(format: "%02x", $0) }.joined()
@@ -279,7 +298,8 @@ public struct NativePlaybackOpening: Sendable {
                 chroma: [], timbre: [])
             analysis.musicalAnalysisDeferred = true
             analysis.waveformDecodedFrames = Int64(data.count / 2)
-            return Self(decoder: decoder, analysis: analysis, audioFingerprint: audioFingerprint)
+            return Self(stages: [start, opened, reading, decoded, NativeLoadStage("previewReady")],
+                        decoder: decoder, analysis: analysis, audioFingerprint: audioFingerprint)
         }
         return try await withTaskCancellationHandler {
             try await worker.value
