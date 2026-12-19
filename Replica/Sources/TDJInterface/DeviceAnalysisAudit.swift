@@ -88,10 +88,13 @@ public enum DeviceAnalysisAudit {
                 } else if priority, let url = item.assetURL {
                     do {
                         let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
-                        if let track, track.nativeLibraryOnly == true,
-                            !opening.matchesRegisteredSource(of: track),
-                            !opening.matchesLinkedMusic(of: track, item: item, catalog: catalog) {
-                            issues.append("differentAudio")
+                        if let track, track.nativeLibraryOnly == true {
+                            if !track.hasRegisteredNativePlayback {
+                                issues.append("missingPlaybackIdentity")
+                            } else if !opening.matchesRegisteredSource(of: track),
+                                !opening.matchesLinkedMusic(of: track, item: item, catalog: catalog) {
+                                issues.append("unmatchedPlaybackIdentity")
+                            }
                         }
                     } catch {
                         try Task.checkCancellation()
