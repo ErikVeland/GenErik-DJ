@@ -1,6 +1,6 @@
 # Current work
 
-**Build 406** is signed and staged. Build 403 remains on the A10X. Live acceptance is open. [Audio timing evidence](tdj1-performance-2.0.md#build-406-audio-timing) · [Build record](../testing/builds/406.json)
+**Build 406** installed and launched on the A10X. The device reported version 406 and a running process. Live acceptance is open. [Audio timing evidence](tdj1-performance-2.0.md#build-406-audio-timing) · [Build record](../testing/builds/406.json)
 
 **Build 405** is signed and staged. It includes the build 404 memory change. The iPad browser can now reuse the full song list when the query or sort changes. Build 403 remains on the A10X. [Search comparison](tdj1-performance-2.0.md#build-405-library-search) · [Build record](../testing/builds/405.json)
 
