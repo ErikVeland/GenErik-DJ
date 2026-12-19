@@ -76,3 +76,15 @@ private func browserRequest(
     #expect(history.restore("warm-up", exists: ["track-8"].contains) == nil)
     #expect(history.restore("new", exists: { _ in true }) == nil)
 }
+
+
+@Test func libraryShortcutKeepsAnOpenPlaylistButDoesNotInterceptSuggestions() {
+    var panes = BrowserPaneStack()
+    #expect(!panes.keepsPlaylistOnLibraryReopen(showingSuggestions: false))
+    panes.select(.playlists)
+    panes.open(group: "music:crate")
+    #expect(panes.keepsPlaylistOnLibraryReopen(showingSuggestions: false))
+    #expect(!panes.keepsPlaylistOnLibraryReopen(showingSuggestions: true))
+    panes.back()
+    #expect(!panes.keepsPlaylistOnLibraryReopen(showingSuggestions: false))
+}

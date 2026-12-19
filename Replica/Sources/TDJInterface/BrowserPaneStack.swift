@@ -23,6 +23,10 @@ struct BrowserPaneStack: Equatable {
         group = id
         dragOffset = 0
     }
+    func keepsPlaylistOnLibraryReopen(showingSuggestions: Bool) -> Bool {
+        !showingSuggestions && category == .playlists && group != nil
+    }
+
     mutating func back() {
         group = nil
         dragOffset = 0

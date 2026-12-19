@@ -264,7 +264,14 @@ struct BrowserView: View {
                 playlistError = error.localizedDescription
             }
         }.onReceive(model.browserPresentationRequests) { _ in
-            open(.songs)
+            // The library shortcut reopens the current playlist. Suggestions still open Songs.
+            let preservesPlaylist = (section == .songs || section == .playlists)
+                && panes.keepsPlaylistOnLibraryReopen(showingSuggestions: model.suggestionDestination != nil)
+            if preservesPlaylist {
+                query = ""
+            } else {
+                open(.songs)
+            }
             if model.suggestionDestination != nil {
                 detailTab = .match
                 layout.showDetail()
