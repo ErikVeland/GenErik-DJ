@@ -1,0 +1,26 @@
+{
+  "notes": "R1111 Add an explicit silent Music load replay in an isolated developer workspace. Normal launches use the existing workspace.",
+  "sourceCommit": "b49365a39b8c97aedc415ceb8d0eb69a4bc13424",
+  "sourceSHA256": "f94629f1a9dcd5d25240bc4748fa13506d0f5c6f0bff41c731e35196d82a696c",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 27.04,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-408.log",
+  "build": 408,
+  "app": "TestBuilds/ipad/408/GenErikDJ.app",
+  "appSHA256": "96d45f5b52c15d788e1ed5bfdf6bedace6af817870f5b971d90951c0e4271335",
+  "state": "testing",
+  "createdUTC": "2026-12-19T03:50:22.359044+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/408/GenErikDJ.app.dSYM",
+    "sha256": "11f817188b6709d3f5861c67359c5a93208e0aecab14f221509c42e640cf4770",
+    "uuids": {
+      "arm64": "611D23F0-9A56-3279-A03C-1214D19FA4B8"
+    }
+  },
+  "installedUTC": "2026-12-19T05:02:00.874597+00:00",
+  "launchedUTC": "2026-12-19T05:02:01.682844+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
