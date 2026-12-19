@@ -4,7 +4,7 @@
 
 ## One hour with the build 407 waveform change
 
-The iPad ran [407](../testing/builds/407.json) from 829e63c24. The separate silent diagnostic ran the same shared code on iPad7,3 with iOS 17.7.11. It used ui3600, display sampling, shuffle seed 115219 and analysis every 16 seconds. The Mac restarted during the run. The iPad finished the test.
+The iPad ran [407](../testing/builds/407.json) from 829e63c24. The separate silent diagnostic ran the same shared code on iPad7,3 with iOS 17.7.11. It used ui3600, display sampling, a shuffled catalog of 115,219 tracks and analysis every 16 seconds. The Mac restarted during the run. The iPad finished the test.
 
 - Over 3,606 seconds, 337,565 audio callbacks peaked at 5.592 ms. The diagnostic recorded zero deadline misses, render failures, invalid timestamps, timing events, recording drops or timestamp gaps.
 - During playback, 3,829 of 149,861 display intervals reached 50 ms. The longest was 185.2 ms. Including setup and cleanup, the maximum was 983.4 ms. All 15 sampled gaps over 250 ms fell outside the control clock.
