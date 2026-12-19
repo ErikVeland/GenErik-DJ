@@ -414,6 +414,7 @@ private let surface = PerformancePalette.panel
                                 alignment: .top
                             ).clipped().allowsHitTesting(libraryPanel.acceptsContentInput || libraryPanel.isDragging).disabled(
                                 !libraryPanel.acceptsContentInput && !libraryPanel.isDragging
+                                    && !(skipLivePanelAnimation && libraryPanel.extent == 0)
                             ).accessibilityHidden(!libraryPanel.acceptsContentInput)
                         }.frame(width: space.size.width, height: workspaceSize.height, alignment: .topLeading)
                             .clipped().animation(

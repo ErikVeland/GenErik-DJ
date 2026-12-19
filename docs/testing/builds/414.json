@@ -1,0 +1,26 @@
+{
+  "notes": "R1111 Retain hidden deck geometry while the expanded iPad browser covers both playing surfaces.",
+  "sourceCommit": "5bb7dacd55c51ae666c80c13a14d645dac5ba92f",
+  "sourceSHA256": "ac2d236773dc1ba6f4ad7210ea34373c229c392cfdcd03eb33b21d411ff58fae",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 99.84,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-414.log",
+  "build": 414,
+  "app": "TestBuilds/ipad/414/GenErikDJ.app",
+  "appSHA256": "cc95e9e774a908bb6658afa51df53eaa01d927e0568c851001426a16c2a9b9a2",
+  "state": "testing",
+  "createdUTC": "2026-12-19T06:53:59.363163+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/414/GenErikDJ.app.dSYM",
+    "sha256": "c90a93df4ae7b79dae570cb2ee7b57186df7c2d8c42fd30a9eaf8213a606d176",
+    "uuids": {
+      "arm64": "C2F14C27-2CBA-3A3D-8057-540D96A0B8E1"
+    }
+  },
+  "installedUTC": "2026-12-19T07:50:48.703802+00:00",
+  "launchedUTC": "2026-12-19T07:50:49.124701+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
