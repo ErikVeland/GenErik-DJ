@@ -2086,9 +2086,9 @@ enum RecordingOutputIndicator {
                     }
                     DeckWaveformDrawing(model: model, deck: deck, track: track, visibleSeconds: visibleSeconds).overlay
                     {
-                        if model.preparingSourceActions.contains(deck) {
+                        if model.waveformPreparation[deck] == .audio {
                             Text("Preparing audio…").font(.caption).foregroundStyle(.secondary).allowsHitTesting(false)
-                        } else if model.preparingWaveforms.contains(track.id) {
+                        } else if model.waveformPreparation[deck] == .waveform {
                             Text("Preparing waveform…").font(.caption).foregroundStyle(.secondary).allowsHitTesting(
                                 false)
                         } else if track.analysis.waveformDecodedFrames != nil {
@@ -2279,8 +2279,6 @@ enum RecordingOutputIndicator {
     }
     private var track: Track? { model.track(deck) }
     private var playback: DeckControlDisplay? { model.controlDisplay[deck] }
-    private var preparing: Bool { model.preparingPlayback.contains(deck) }
-
 }
 
 @MainActor private struct MasterTempoButton: View {

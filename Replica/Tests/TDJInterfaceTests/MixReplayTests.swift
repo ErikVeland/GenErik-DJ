@@ -94,6 +94,10 @@ private final class ReplayRead: @unchecked Sendable {
                 _ = model.loadIdentity(.b)
                 _ = model.pendingNativeSelection[.b]
                 _ = model.isPreparingTrack(.b)
+                _ = model.nativeWaveformCacheReady[.b]
+                _ = model.trackLoadFailures[.b]
+                _ = model.waveformPreparation[.b]
+                _ = model.sectionColourRanges(deck: .b, track: track)
             } onChange: { peerRead.record() }
             model.showLibrary(fullyExpanded: true)
             model.loadNativeMusic(item, deck: .a)

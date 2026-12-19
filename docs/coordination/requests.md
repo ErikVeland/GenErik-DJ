@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1116 | Waveform and controls | Keep the playing deck responsive when another track receives sections or finishes waveform preparation. | [Mac observation checks and 240 loads passed](r1114-load-display.md). Repeat the A10X comparison after the gig. |
 | R1115 | Shutdown and load work | Stop arrangement analysis from retaining a closed session. | [Mac replays and idle checks passed](r1115-arrangement-shutdown.md). Check playback and touch on A10X after the gig. |
 | R1114 | Live UI | Reduce the remaining load and display stalls during the gig. | [Mac observation and load tests](r1114-load-display.md). Repeat the display and touch comparison on A10X after the gig. |
 | R1113 | Pool matching | Restore exact shared analysis lookup across the entire playlist library. | [Mac replay and fix](r1113-shared-analysis.md). Verify the signed environment, interrupted lookup and adoption after the gig. |

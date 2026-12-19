@@ -2,6 +2,7 @@ import AVFoundation
 import CTDJAudioSource
 import CTDJTransport
 import Foundation
+import Observation
 @testable import TDJCore
 import Testing
 
@@ -588,6 +589,10 @@ func savedNativeWaveformRepairsMissingOrShortColourCacheWhenIdle(shortCache: Boo
         (try? cache.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
     }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let peerCache = BrowserFreezeCounter()
+    let ownCache = BrowserFreezeCounter()
+    withObservationTracking { _ = model.nativeWaveformCacheReady[.a] } onChange: { peerCache.increment() }
+    withObservationTracking { _ = model.nativeWaveformCacheReady[.b] } onChange: { ownCache.increment() }
     let core = model.playback.core
     let peer = try PCMAsset(interleavedStereo: [Float](repeating: 0.25, count: 48_000 * 4), sampleRate: 48_000)
     let generation = try core.load(peer, deck: .a, grid: nil, synced: false)
@@ -612,6 +617,8 @@ func savedNativeWaveformRepairsMissingOrShortColourCacheWhenIdle(shortCache: Boo
     let bands = await BandWaveforms().load(track: track, store: store, core: core, patience: 0)
     #expect(bands != nil)
     #expect(model.nativeWaveformCacheReady[.b] == model.loadIdentity(.b))
+    #expect(peerCache.value == 0)
+    #expect(ownCache.value == 1)
     #expect(core.performanceWorkGate.isProtected)
     #expect(model.track(.b)?.analysis.configurationID == analysis.configurationID)
     #expect(model.track(.b)?.analysis.waveformDecodedFrames == nil)

@@ -17,7 +17,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     let performancePersistence = CoalescingFileWriter<PerformancePreparation>()
     let effectsPersistence = CoalescingFileWriter<[DeckID: [Int: EffectControl]]>()
     let queuePersistence = CoalescingFileWriter<[String]>()
-    var arrangements: [String: TrackArrangement] = [:]
+    let arrangements = TrackArrangementValues()
     @ObservationIgnored var sectionColourCaches: [DeckID: SectionColourCache] = [:]
     @ObservationIgnored var arrangementCueCaches: [DeckID: ArrangementCueCache] = [:]
     var structureAnalyzing: Set<String> = []
@@ -147,8 +147,29 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             waveformRevisions[deck] = (waveformRevisions[deck] ?? 0) &+ 1
         }
     }
-    public private(set) var preparingWaveforms: Set<String> = []
-    public private(set) var preparingSourceActions: Set<DeckID> = []
+    let waveformPreparation = DeckLoadValues<WaveformPreparation>(same: ==)
+    public private(set) var preparingWaveforms: Set<String> = [] {
+        didSet {
+            for deck in DeckID.allCases {
+                guard let id = loaded[deck], preparingWaveforms.contains(id) != oldValue.contains(id) else { continue }
+                updateWaveformPreparation(deck)
+            }
+        }
+    }
+    public private(set) var preparingSourceActions: Set<DeckID> = [] {
+        didSet {
+            for deck in preparingSourceActions.symmetricDifference(oldValue) { updateWaveformPreparation(deck) }
+        }
+    }
+    private func updateWaveformPreparation(_ deck: DeckID) {
+        if preparingSourceActions.contains(deck) {
+            waveformPreparation[deck] = .audio
+        } else if let id = loaded[deck], preparingWaveforms.contains(id) {
+            waveformPreparation[deck] = .waveform
+        } else {
+            waveformPreparation[deck] = nil
+        }
+    }
     @ObservationIgnored private var waveformWork: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var magneticGridPreparation: [DeckID: (load: UUID, request: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored var preparedMagneticGridEvents: [DeckID: (load: UUID, events: PreparedMagneticGridEvents)] = [:]
@@ -172,6 +193,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             for deck in DeckID.allCases where loaded[deck] != oldValue[deck] {
                 loadedTrackCache[deck] = nil
                 deckTrackIDs[deck] = loaded[deck]
+                updateWaveformPreparation(deck)
                 if loaded[deck] != nil { lastLoadedDeck = deck }
             }
         }
@@ -498,7 +520,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public let pendingNativeWaveforms = DeckLoadValues<Track>()
     @ObservationIgnored var nativePreviewTasks: [DeckID: Task<Void, Never>] = [:]
     public let pendingNativeSelection = DeckLoadValues<MusicLibraryItem>(same: ==)
-    public internal(set) var trackLoadFailures: [DeckID: String] = [:]
+    public let trackLoadFailures = DeckLoadValues<String>(same: ==)
     var preparingNativeMusic: Set<DeckID> = [] {
         didSet { updatePreparingDecks(preparingNativeMusic.symmetricDifference(oldValue)) }
     }
@@ -1211,7 +1233,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     private var nativeWaveformTasks: [DeckID: Task<Void, Never>] = [:]
     private var nativeWaveformTokens: [DeckID: UUID] = [:]
-    private(set) var nativeWaveformCacheReady: [DeckID: UUID] = [:]
+    let nativeWaveformCacheReady = DeckLoadValues<UUID>(same: ==)
     private var deckAnalysisTasks: [DeckID: Task<Void, Never>] = [:]
     private var deckAnalysisAttempts: [DeckID: UUID] = [:]
     private var loadTokens: [DeckID: UUID] = [:]

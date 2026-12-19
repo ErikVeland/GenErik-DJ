@@ -582,6 +582,8 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     await model.playbackLoads?.value
     #expect(!model.preparingPlayback.contains(.a))
     #expect(model.preparingWaveforms.contains(track.id))
+    #expect(model.waveformPreparation[.a] == .waveform)
+    #expect(model.waveformPreparation[.b] == nil)
     #expect(model.track(.a)?.analysis.waveform.isEmpty == true)
     model.pressPlay(deck: .a)
     await model.flushTransportRequests()
@@ -589,6 +591,7 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     release.signal()
     try await blocker.value
     await model.flushWaveforms()
+    #expect(model.waveformPreparation[.a] == nil)
     #expect(model.track(.a)?.analysis.waveform.isEmpty == false)
     model.stopAudio()
 }

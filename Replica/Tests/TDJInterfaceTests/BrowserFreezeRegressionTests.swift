@@ -6,7 +6,7 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
-private final class BrowserFreezeCounter: @unchecked Sendable {
+final class BrowserFreezeCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     func increment() { lock.withLock { count += 1 } }
@@ -138,10 +138,12 @@ private final class BrowserFreezeCounter: @unchecked Sendable {
     let track = BrowserFreezeCounter()
     let identity = BrowserFreezeCounter()
     let transport = BrowserFreezeCounter()
+    let progress = BrowserFreezeCounter()
     let destination = BrowserFreezeCounter()
     withObservationTracking { _ = model.track(.a) } onChange: { track.increment() }
     withObservationTracking { _ = model.loadIdentity(.a) } onChange: { identity.increment() }
     withObservationTracking { _ = model.waveformTransport(.a) } onChange: { transport.increment() }
+    withObservationTracking { _ = model.waveformPreparation[.a] } onChange: { progress.increment() }
     withObservationTracking { _ = model.track(.b) } onChange: { destination.increment() }
     model.load(trackID: second.id, deck: .b)
     await model.flushWrites()
@@ -151,7 +153,39 @@ private final class BrowserFreezeCounter: @unchecked Sendable {
     #expect(track.value == 0)
     #expect(identity.value == 0)
     #expect(transport.value == 0)
+    #expect(progress.value == 0)
     #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func peerWaveformIgnoresOtherSectionsAndLoadFailures() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let first = try #require(model.track(.a))
+    let second = model.library.tracks[1]
+    let colour = BrowserFreezeCounter()
+    let failure = BrowserFreezeCounter()
+    let destination = BrowserFreezeCounter()
+    withObservationTracking {
+        _ = model.sectionColourRanges(deck: .a, track: first)
+    } onChange: { colour.increment() }
+    withObservationTracking { _ = model.trackLoadFailures[.a] } onChange: { failure.increment() }
+    withObservationTracking { _ = model.arrangements[second.id] } onChange: { destination.increment() }
+    model.arrangements[second.id] = TrackArrangement.prepare(analysis: second.analysis)
+    model.trackLoadFailures[.b] = "The file is missing."
+    #expect(destination.value == 1)
+    #expect(colour.value == 0)
+    #expect(failure.value == 0)
+    model.loaded[.b] = first.id
+    let shared = BrowserFreezeCounter()
+    withObservationTracking {
+        _ = model.sectionColourRanges(deck: .b, track: first)
+    } onChange: { shared.increment() }
+    model.arrangements[first.id] = TrackArrangement.prepare(analysis: first.analysis)
+    #expect(colour.value == 1)
+    #expect(shared.value == 1)
+    model.trackLoadFailures[.a] = "The file is missing."
+    #expect(failure.value == 1)
     await model.finishForShutdown()
 }
 

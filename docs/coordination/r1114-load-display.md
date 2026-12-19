@@ -20,6 +20,16 @@ One session ran 120 alternating loads on deck A while deck B played a four-secon
 
 The private evidence is in `TestBuilds/r1114`. See `before.log`, `scoped2.log`, `serial2.log`, `hold3.log`, `ownership-final.log`, `actual1.log` through `actual4.log` and `scoped-final.log`. The test reads `TDJ_MIX_REPLAY_FIXTURE` and repeats each source according to `TDJ_MIX_REPLAY_PASSES`.
 
+## R1116 · Section colours and waveform progress
+
+Four observation checks failed on 17cdd970. Setting deck B's sections or load error notified deck A. Completing either a missing or a short waveform cache on deck B also notified deck A.
+
+Section changes now notify readers of the same recording. The two decks can still share an edit. Waveform progress, cache readiness and failures have separate values for each deck. The controls use the same preparation flag as the deck header.
+
+The extended probe watched these values during 240 alternating loads. No watched value changed on the playing deck. The two initial transport times were 34.3 and 23.1 ms. The 238 repeat loads had a median of 19.4 ms and a maximum of 23.5 ms. The stream counters stayed at zero for read misses, missing frames and I/O errors. The session released all 64 MiB after shutdown.
+
+The first compile failed on access to an observation type. The next focused run passed the four new checks. An older test expected full analysis after Stop. The build 418 source already deferred this work until End Performance. The revised test checks both states and the playback generation. All 62 focused tests then passed. The private logs are in `TestBuilds/r1116`. See `before.log`, `focused1.log` through `focused3.log` and `replay1.log`.
+
 ## Remaining acceptance
 
 Wait until Erik returns. Use the 2017 A10X, both Music IDs, the same peer loop, settings and cache state. Compare the closed and expanded browser. Record display gaps, selection to visible feedback, actual touch response, time to playable audio and audio failures separately. Repeat the long run with audible output. A delayed control or visible stall still blocks acceptance.

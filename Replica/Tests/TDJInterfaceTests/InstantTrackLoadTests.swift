@@ -57,6 +57,12 @@ private func instantLoadFixture(_ filename: String) -> URL {
     let generation = model.playback.generations[.a]
     model.pressPlay(deck: .a, vinylStop: false)
     await model.flushDeckAnalysis()
+    #expect(model.playback.core.performanceWorkGate.isProtected)
+    #expect(model.track(.a)?.analysis.musicalAnalysisDeferred == true)
+    #expect(model.playback.core.snapshot()?.a.phase.active == false)
+    model.endPerformance()
+    #expect(!model.playback.core.performanceWorkGate.isProtected)
+    await model.flushDeckAnalysis()
     #expect(model.track(.a)?.analysis.musicalAnalysisDeferred != true)
     #expect(model.playback.generations[.a] == generation)
     #expect(model.playback.core.snapshot()?.a.phase.active == false)

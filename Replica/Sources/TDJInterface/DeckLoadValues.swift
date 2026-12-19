@@ -1,6 +1,30 @@
 import Observation
 import TDJCore
 
+enum WaveformPreparation: Equatable {
+    case audio, waveform
+}
+
+/// Both decks can display sections for the same recording.
+@MainActor final class TrackArrangementValues {
+    @Observable fileprivate final class Slot {
+        var value: TrackArrangement?
+    }
+    private var slots: [String: Slot] = [:]
+
+    private func slot(for id: String) -> Slot {
+        if let existing = slots[id] { return existing }
+        let added = Slot()
+        slots[id] = added
+        return added
+    }
+
+    subscript(_ id: String) -> TrackArrangement? {
+        get { slot(for: id).value }
+        set { slot(for: id).value = newValue }
+    }
+}
+
 /// Each deck has its own observation key. Reading one value does not subscribe to the other decks.
 @MainActor public final class DeckLoadValues<Value> {
     @Observable fileprivate final class Slot {

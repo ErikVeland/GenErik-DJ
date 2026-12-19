@@ -33,7 +33,7 @@ struct PerformanceControls: View {
                 }
             }
         }.font(.system(size: 16, weight: .semibold)).buttonStyle(PerformanceToolButtonStyle(fillsHeight: !compact))
-            .disabled(model.preparingTrack.contains(deck) || model.controlDisplay[deck].phase == .queued).onChange(
+            .disabled(model.isPreparingTrack(deck) || model.controlDisplay[deck].phase == .queued).onChange(
                 of: presented
             ) { _, visible in if !visible { settings = false } }
     }
