@@ -15,7 +15,7 @@ func sharedCatalogueReplay() throws {
     let catalog = try read("catalog.json", as: MusicLibraryCatalog.self)
     let issues = try read("stored.json", as: [String: [String]].self)
     let available = Set(try FileManager.default.contentsOfDirectory(atPath: path))
-    var start = 0, pages = 0, rhythm = 0, structures = 0, cues = 0, entries = 0
+    var start = 0, pages = 0, rhythm = 0, structures = 0, cues = 0, entries = 0, combined = 0
     let sources = Set(catalog.playlists.flatMap(\.itemIDs))
     repeat {
         let page = SharedAnalysisCatalogue.page(tracks: tracks, catalog: catalog, excluding: [], start: start) {
@@ -24,28 +24,37 @@ func sharedCatalogueReplay() throws {
         try #require(page.nextIndex == 0 || page.nextIndex > start)
         try #require(page.names.count <= SharedAnalysisCatalogue.batchSize)
         var replies: [String: Data] = [:]
+        var updated = [String: Track]()
         for name in page.names where available.contains(name + ".payload") {
             let data = try Data(contentsOf: root.appendingPathComponent(name + ".payload"))
             replies[name] = data
             for track in page.rhythm[name] ?? [] {
-                try #require(SharedAnalysisCatalogue.decode(data, matching: track) != nil)
+                let deep = try #require(SharedAnalysisCatalogue.decode(data, matching: track))
+                let revised = try track.adoptingDeepAnalysis(deep)
+                try #require(revised.analysis.deepBeatAnalysis == deep)
+                if track.preparation.gridLocked || track.preparation.gridIsManual {
+                    try #require(revised.grid == track.grid)
+                }
+                updated[track.id] = revised
                 rhythm += 1
             }
         }
-        for track in page.structures {
+        for candidate in page.structures {
+            let track = updated[candidate.id] ?? candidate
             guard SharedTrackArrangement.lookupNames(for: track.analysis).contains(where: { replies[$0] != nil })
             else { continue }
             let result = try #require(SharedTrackArrangement.resolve(replies, for: track))
             structures += 1
             let slots = SectionCueAllocator.allocate(sections: result.arrangement.sections, existing: [:], alreadyPrepared: false)
-            if slots.values.contains(where: { $0.frame >= 0 && $0.frame < Double(track.analysis.frameCount) }) {
+            if slots.values.contains(where: { $0.category != .grid && $0.fits(before: Double(track.analysis.frameCount)) }) {
                 cues += 1
+                if updated[candidate.id] != nil { combined += 1 }
             }
             entries += track.musicLibrarySources?.filter { sources.contains($0.id) }.count ?? 0
         }
         start = page.nextIndex
         pages += 1
     } while start != 0
-    print("Pool replay pages=\(pages) rhythm=\(rhythm) structures=\(structures) cues=\(cues) entries=\(entries)")
+    print("Pool replay pages=\(pages) rhythm=\(rhythm) structures=\(structures) cues=\(cues) entries=\(entries) combined=\(combined)")
     #expect(structures > 0)
 }

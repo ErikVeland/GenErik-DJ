@@ -159,9 +159,18 @@ import Testing
     }
     #expect(try store.load().tracks[0].analysis.deepBeatAnalysis == deep)
     let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(first.id)))
-    #expect(saved.isCurrent(for: model.library.tracks[0].analysis, context: .init(track: model.library.tracks[0])))
+    let adopted = model.library.tracks[0]
+    #expect(!saved.isCurrent(for: adopted.analysis, context: .init(track: adopted)))
+    let savedBytes = try Data(contentsOf: model.arrangementURL(first.id))
+    #expect(OfflineArrangementPreparation.saved(savedBytes, matching: adopted) == nil)
     #expect(saved.automaticCues?[0]?.frame == 0)
     #expect(saved.migratedFromVersion == 6)
+    let audit = root.appendingPathComponent("audit")
+    try await DeviceAnalysisAudit.run(root: root, catalog: .init(items: [], playlists: []), output: audit)
+    let flags = try JSONDecoder().decode([String: [String]].self,
+        from: Data(contentsOf: audit.appendingPathComponent("stored.json")))
+    #expect(flags[first.id]?.contains("migratedStructureV6") == true)
+    #expect(flags[first.id]?.contains("noActionableCue") == false)
     await model.finishForShutdown()
     let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     restarted.musicLibraryCatalog = catalog
@@ -173,13 +182,33 @@ import Testing
     #expect(!remaining.isEmpty && remaining.isDisjoint(with: requested))
     #expect(remaining.contains(SharedAnalysisCatalogue.recordName(for: library.tracks[7].analysis)))
     #expect(restarted.sharedAnalysisRetryAt > Date())
+    restarted.loaded[.a] = first.id
+    await restarted.prepareArrangement(deck: .a)
+    var edit = try #require(restarted.arrangements[first.id])
+    edit.sections[0].name = "My intro"
+    edit.sections[0].locked = true
+    #expect(restarted.updateArrangement(edit, deck: .a))
+    await restarted.flushPreferenceWrites()
+    let edited = try JSONDecoder().decode(
+        ArrangementCache.self, from: Data(contentsOf: restarted.arrangementURL(first.id)))
+    #expect(edited.migratedFromVersion == 6)
+    restarted.loaded[.a] = nil
     restarted.sharedAnalysisRetryAt = .distantPast
+    var askedForUpgrade = false
     try await restarted.checkSharedAnalysisCatalogue(enabled: { true }) { names in
+        askedForUpgrade = names.contains(value.recordName)
         #expect(names.contains(value.recordName) && !names.contains(legacy))
         return [value.recordName: try value.encoded()]
     }
     let current = try JSONDecoder().decode(
         ArrangementCache.self, from: Data(contentsOf: restarted.arrangementURL(first.id)))
+    #expect(askedForUpgrade)
     #expect(current.migratedFromVersion == nil)
+    #expect(current.arrangement.sections[0].locked && current.arrangement.sections[0].name == "My intro")
+    #expect(current.isCurrent(for: adopted.analysis, context: .init(track: adopted)))
+    #expect(restarted.arrangements[first.id] == nil)
+    restarted.loaded[.a] = first.id
+    await restarted.prepareArrangement(deck: .a)
+    #expect(restarted.arrangements[first.id] == current.arrangement)
     await restarted.finishForShutdown()
 }

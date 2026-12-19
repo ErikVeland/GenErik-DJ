@@ -23,6 +23,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     var structureAnalyzing: Set<String> = []
     @ObservationIgnored var loadedArrangementWasPaused = false
     @ObservationIgnored var arrangementVersions: [String: Int] = [:]
+    @ObservationIgnored var arrangementOrigins: [String: Int] = [:]
     @ObservationIgnored var arrangementContexts: [String: MusicalStructureContext] = [:]
     @ObservationIgnored var arrangementTaskContexts: [String: MusicalStructureContext] = [:]
     @ObservationIgnored var arrangementTasks: [String: Task<ArrangementPreparationResult, Never>] = [:]

@@ -34,7 +34,8 @@ private func analysisIssues(_ track: Track, store: WorkspaceStore, performance: 
     if let data = try? Data(contentsOf: path),
        let cache = try? JSONDecoder().decode(ArrangementCache.self, from: data),
        cache.arrangement.isValid(fileEnd: Double(a.frameCount)),
-       cache.isCurrent(for: a, context: .init(track: track)), cache.automaticCues != nil {
+       cache.isUsable(for: a, context: .init(track: track)), cache.automaticCues != nil {
+        if let version = cache.migratedFromVersion { issues.append("migratedStructureV\(version)") }
         usable = usable || cache.automaticCues?.values.contains(where: actionable) == true
     } else {
         issues.append("structureOrCues")

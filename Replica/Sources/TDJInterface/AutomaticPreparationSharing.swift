@@ -159,12 +159,14 @@ extension ReplicaModel {
 
     func saveSharedArrangement(_ incoming: ArrangementCache, track: Track) async throws {
         guard incoming.arrangement.isValid(fileEnd: Double(track.analysis.frameCount)) else { return }
+        await arrangementWriters[track.id]?.flush()
+        try Task.checkCancellation()
         let url = arrangementURL(track.id)
         let previous = await nativeMusic.files.run {
             (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(ArrangementCache.self, from: $0) }
         }
         if let previous,
-            previous.isCurrent(for: track.analysis, context: .init(track: track)),
+            previous.isUsable(for: track.analysis, context: .init(track: track)),
             previous.automaticCues != nil,
             previous.migratedFromVersion == nil || incoming.migratedFromVersion != nil,
             previous.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
@@ -181,7 +183,7 @@ extension ReplicaModel {
         try Task.checkCancellation()
         guard cloudPlaybackIsIdle, !sharedAnalysisTrackIsProtected(track.id), nativeMusic.loadOwners.isEmpty,
             let current = library.track(id: track.id),
-            incoming.isCurrent(for: current.analysis, context: .init(track: current))
+            incoming.isUsable(for: current.analysis, context: .init(track: current))
         else {
             throw CancellationError()
         }
@@ -198,5 +200,6 @@ extension ReplicaModel {
                 try saved.write(to: url)
             }
         }.get()
+        discardUnloadedArrangement(track.id)
     }
 }

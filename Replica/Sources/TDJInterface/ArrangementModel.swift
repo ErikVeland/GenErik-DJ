@@ -12,9 +12,14 @@ struct ArrangementCache: Codable, Sendable {
     var migratedFromVersion: Int? = nil
 
     func isCurrent(for analysis: AudioAnalysis, context: MusicalStructureContext) -> Bool {
+        migratedFromVersion == nil && isUsable(for: analysis, context: context)
+    }
+
+    func isUsable(for analysis: AudioAnalysis, context: MusicalStructureContext) -> Bool {
         version == MusicalStructureAnalyzer.version && content == analysis.contentSHA256
             && configuration == analysis.configurationID && self.context == context
             && rhythmProfile == analysis.acceptedDeepBeatAnalysis?.profile.id
+            && (migratedFromVersion == nil || (version == 8 && migratedFromVersion == 6))
     }
 
     func write(to url: URL) throws {
@@ -176,10 +181,22 @@ extension ReplicaModel {
         return result
     }
 
+    func discardUnloadedArrangement(_ id: String) {
+        guard arrangementVersions[id] != nil, !loaded.values.contains(id) else { return }
+        arrangements[id] = nil
+        arrangementVersions[id] = nil
+        arrangementContexts[id] = nil
+        arrangementOrigins[id] = nil
+    }
+
     private func showLibraryArrangement(_ cache: ArrangementCache, track: Track) {
-        guard loaded.values.contains(track.id) else { return }
+        guard loaded.values.contains(track.id) else {
+            discardUnloadedArrangement(track.id)
+            return
+        }
         arrangements[track.id] = cache.arrangement
         arrangementVersions[track.id] = cache.version
+        arrangementOrigins[track.id] = cache.migratedFromVersion
         arrangementContexts[track.id] = cache.context
         installSectionCues(cache.arrangement, track: track, cachedCues: cache.automaticCues)
     }
@@ -214,7 +231,8 @@ extension ReplicaModel {
         if arrangements[id] == nil, let old {
             arrangements[id] = old.arrangement
             arrangementContexts[id] = old.context
-            arrangementVersions[id] = old.isCurrent(for: analysis, context: context) ? old.version : 1
+            arrangementVersions[id] = old.isUsable(for: analysis, context: context) ? old.version : 1
+            arrangementOrigins[id] = old.migratedFromVersion
         }
         if arrangementVersions[id] == MusicalStructureAnalyzer.version, arrangementContexts[id] == context,
             let value = arrangements[id]
@@ -293,6 +311,7 @@ extension ReplicaModel {
             }
             arrangements[id] = value
             arrangementVersions[id] = MusicalStructureAnalyzer.version
+            arrangementOrigins[id] = nil
             arrangementContexts[id] = context
             persistArrangement(trackID: id)
             installSectionCues(value, track: canonical)
@@ -370,7 +389,8 @@ extension ReplicaModel {
             configuration: track.analysis.configurationID, context: arrangementContexts[trackID], arrangement: value,
             automaticCues: SectionCueAllocator.allocate(
                 sections: value.sections, existing: [:], alreadyPrepared: false),
-            rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id
+            rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id,
+            migratedFromVersion: arrangementOrigins[trackID]
         )
         let writer = arrangementWriters[trackID] ?? CoalescingFileWriter<ArrangementCache>()
         arrangementWriters[trackID] = writer

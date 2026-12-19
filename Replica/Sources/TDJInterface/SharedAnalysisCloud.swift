@@ -207,7 +207,7 @@ extension ReplicaModel {
                 let url = CloudPreparationVault.arrangementURL(root: root, trackID: track.id)
                 guard let data = try? Data(contentsOf: url),
                     let existing = try? JSONDecoder().decode(ArrangementCache.self, from: data),
-                    existing.isCurrent(for: track.analysis, context: .init(track: track)),
+                    existing.isUsable(for: track.analysis, context: .init(track: track)),
                     existing.automaticCues != nil,
                     existing.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
                 else { return .missing }
