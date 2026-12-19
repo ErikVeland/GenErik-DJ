@@ -1,0 +1,23 @@
+{
+  "notes": "R1112 Check saved analysis, cue coverage and offline crate openings outside timed playback.",
+  "sourceCommit": "3189fe16e06492b1120f2026554c4c3f415e4186",
+  "sourceSHA256": "a94141b4e18253ecd2fdb379952ef628ed05ebf40d5a7a548582c7d24b3f345f",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 107.77,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-410.log",
+  "build": 410,
+  "app": "TestBuilds/ipad/410/GenErikDJ.app",
+  "appSHA256": "4159fa0e8b2bf56f83942b6bb78674fe4c5c22a9e3df1c6b12db2a4d348f6b83",
+  "state": "ready",
+  "createdUTC": "2026-12-19T06:17:35.687878+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/410/GenErikDJ.app.dSYM",
+    "sha256": "b610cb626f37a9887cb0c828861626bee783cc891adc1a657bf5e69f517e7dd4",
+    "uuids": {
+      "arm64": "9D17C76F-919A-369F-82D0-7FA55D5FC2FA"
+    }
+  }
+}

@@ -11,7 +11,7 @@
   "build": 409,
   "app": "TestBuilds/ipad/409/GenErikDJ.app",
   "appSHA256": "6cad88c143bda80f4b099c96f08dd3a1156014c8d5ce2c3a0431b6034de427de",
-  "state": "ready",
+  "state": "testing",
   "createdUTC": "2026-12-19T05:12:18.830245+00:00",
   "debugSymbols": {
     "path": "TestBuilds/ipad/409/GenErikDJ.app.dSYM",
@@ -19,5 +19,8 @@
     "uuids": {
       "arm64": "8033CE6B-28DA-33AC-89B7-1107DF9656E3"
     }
-  }
+  },
+  "installedUTC": "2026-12-19T06:19:33.006695+00:00",
+  "launchedUTC": "2026-12-19T06:19:33.305000+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
 }
