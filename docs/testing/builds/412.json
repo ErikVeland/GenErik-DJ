@@ -1,0 +1,23 @@
+{
+  "notes": "R1111 Save performance events separately until the next library save. Check repeat loads and restart recovery.",
+  "sourceCommit": "05b9c1ec56c1846e32471a8b96b757f9e1bf733e",
+  "sourceSHA256": "49a54ec1645aa06c06588a55ed666d1afe2bb930f726c26fb8ea900e9bf0a9eb",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 140.75,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-412.log",
+  "build": 412,
+  "app": "TestBuilds/ipad/412/GenErikDJ.app",
+  "appSHA256": "d5db8141a938ce86159e36304fe4f73719349226d475e8d67ddd3b08c92cdc57",
+  "state": "ready",
+  "createdUTC": "2026-12-19T06:40:10.996778+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/412/GenErikDJ.app.dSYM",
+    "sha256": "b9f34f7e26b3d71569e7c68e2564265e677129742ad9891b1019c5d735c9ccb3",
+    "uuids": {
+      "arm64": "75EBA185-0ED2-3A07-8633-1245CB51525F"
+    }
+  }
+}
