@@ -120,6 +120,19 @@ import TDJRuntimeChecks
         if let replica {
             liveReplica = replica
             #if canImport(UIKit)
+                if ProcessInfo.processInfo.arguments.contains("--count-subscriptions") {
+                    Task { @MainActor [weak replica, weak self] in
+                        for index in 1...8 {
+                            try await Task.sleep(for: .seconds(8))
+                            guard let replica, self?.liveReplica === replica else { return }
+                            let values = SubscriptionCounts.read(replica)
+                            let url = directory.appendingPathComponent("subscriptions-\(index).json")
+                            try await Task.detached { try JSONEncoder().encode(values).write(to: url, options: .atomic) }.value
+                        }
+                    }
+                }
+            #endif
+            #if canImport(UIKit)
                 displayProbe = AudioCheckDisplayProbe(
                     panelMotion: preset.panelMotion, updatePanels: { [weak self] layout in self?.panelLayout = layout }
                 ) { [weak replica] in replica?.playbackSnapshot?.outputFrame }
@@ -247,6 +260,44 @@ import TDJRuntimeChecks
             let image = URL(fileURLWithPath: String(cString: path)).lastPathComponent
             let offset = address - UInt64(UInt(bitPattern: base))
             return image + "+" + String(offset, radix: 16) + " " + (info.dli_sname.map { String(cString: $0) } ?? "")
+        }
+    }
+
+    @MainActor private enum SubscriptionCounts {
+        static func read(_ model: ReplicaModel) -> [String: Int] {
+            var counts: [String: Int] = [:]
+            func inspect(_ object: Any, _ path: String, depth: Int) {
+                for field in Mirror(reflecting: object).children {
+                    guard let label = field.label else { continue }
+                    let name = path + "." + label
+                    if let registrar = field.value as? ObservationRegistrar {
+                        var current: Any = registrar
+                        for key in ["extent", "context", "state", "buffer"] {
+                            if let next = Mirror(reflecting: current).descendant(key) { current = next }
+                        }
+                        let mirror = Mirror(reflecting: current)
+                        guard let header = mirror.superclassMirror?.descendant("header") ?? mirror.descendant("header")
+                        else { counts[name] = -1; continue }
+                        let state = Mirror(reflecting: header)
+                        if let entries = state.descendant("observations") {
+                            counts[name] = Mirror(reflecting: entries).children.count
+                        }
+                        if let table = state.descendant("lookups") {
+                            for entry in Mirror(reflecting: table).children {
+                                let pair = Mirror(reflecting: entry.value)
+                                if let key = pair.descendant("key"), let value = pair.descendant("value") {
+                                    let n = Mirror(reflecting: value).children.count
+                                    if n >= 5 { counts[name + "." + String(describing: key)] = n }
+                                }
+                            }
+                        }
+                    } else if depth < 3 && (field.value is any Observable || label == "controlDisplay") {
+                        inspect(field.value, name, depth: depth + 1)
+                    }
+                }
+            }
+            inspect(model, "model", depth: 0)
+            return counts
         }
     }
 
