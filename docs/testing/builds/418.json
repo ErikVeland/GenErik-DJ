@@ -1,0 +1,26 @@
+{
+  "notes": "R1111 Keep browser and deck heights stable at the two iPad panel stops",
+  "sourceCommit": "388b16de7de4e43b087d1327ef990d5d6949525c",
+  "sourceSHA256": "e89fb60e70860e08a84c9bccee6daf01286bf338fc28337f9d7617b2b5e3d3d0",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 117.09,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-418.log",
+  "build": 418,
+  "app": "TestBuilds/ipad/418/GenErikDJ.app",
+  "appSHA256": "b1b70e2b279fab4d83a9cf56742f5d4980f657541fa25dae3f9cebd499943122",
+  "state": "testing",
+  "createdUTC": "2026-12-19T08:19:13.123723+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/418/GenErikDJ.app.dSYM",
+    "sha256": "e1b698e4d4a525e06f9e22f56c4f9778c40ec5899b00ceb29a28b28c06a313b9",
+    "uuids": {
+      "arm64": "224A5DC2-90A5-3CDF-AA15-F2189F795E4F"
+    }
+  },
+  "installedUTC": "2026-12-19T08:19:27.978106+00:00",
+  "launchedUTC": "2026-12-19T08:19:28.386054+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

@@ -1,6 +1,6 @@
 # Current work
 
-**iPad free for Finder Music sync at 15:22 Brisbane, 19 December.** Playback stopped after the 408 replay. The 407 hour and 408 paired loads finished. Display stalls still block release. Build 409 awaits installation after sync. [R1111 results](r1111-a10x-retest.md)
+**Build 418 handed back at 18:24 Brisbane on 19 December.** Normal DJ workspace verified. Device testing stopped for departure. [Load timings](r1111-post-sync.md) · [Music coverage](r1112-analysis-readback.md)
 
 **A10X release blocker.** Build 400 stopped updating the display for 102.31 seconds with deck B playing. SwiftUI observation cleanup accounted for 35 of 43 CPU samples. The waveform change awaits acceptance. [Incident report and comparison](r1110-a10x-stalls.md)
 

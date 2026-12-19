@@ -38,3 +38,7 @@ The private evidence is in `TestBuilds/r1111`. See `warm409d.trace`, `hour409.js
 ## Browser comparison
 
 Build 416 ran four automatic selections with the browser closed, then four with the browser fully expanded before each load. Both used the same Music IDs and loop. With the browser closed, selection to the first callback after pending mount peaked at 49.8 ms. With the browser open, it peaked at 151.5 ms. Worst display intervals during loading were 88.9 and 153.1 ms respectively. The browser transition contributed to the delay. It cannot explain all of it.
+
+## Departure handoff
+
+Build 417 retained the side controls under the expanded browser. The worst loading gap was 135.8 ms. Build 418 moved the stack at the two panel stops. The clean four-load replay peaked at 283.5 ms to transport, 101.2 ms to the callback after pending mount and 108.3 ms between display updates during load. The whole run peaked at 212.2 ms. No audio faults appeared in 3,139 callbacks. See clean418.json. A separate screenshot run confirmed browser and deck placement. The normal workspace opened at 18:24 Brisbane time. Both decks were stopped. Physical touch and eight-hour acceptance remain open.
