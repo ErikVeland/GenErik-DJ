@@ -1,5 +1,7 @@
 # Current work
 
+**A10X release blocker.** Build 400 stopped updating the display for 102.31 seconds with deck B playing. SwiftUI observation cleanup accounted for 35 of 43 CPU samples. The waveform change awaits hardware verification. [Incident report and comparison](r1110-a10x-stalls.md)
+
 **Build 406** installed and launched on the A10X. The device reported version 406 and a running process. Live acceptance is open. [Audio timing evidence](tdj1-performance-2.0.md#build-406-audio-timing) · [Build record](../testing/builds/406.json)
 
 **Build 405** is signed and staged. It includes the build 404 memory change. The iPad browser can now reuse the full song list when the query or sort changes. Build 403 remains on the A10X. [Search comparison](tdj1-performance-2.0.md#build-405-library-search) · [Build record](../testing/builds/405.json)
