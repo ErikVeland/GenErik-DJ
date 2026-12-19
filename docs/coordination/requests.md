@@ -6,7 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
-| R1112 | Full analysis | Check all iPad tracks after Music sync. | Audit the current catalog, waveform data, grid, key, deep profile, structure and cues. |
+| R1112 | Full analysis | Check all iPad tracks after Music sync. | [A10X audit](r1112-analysis-readback.md). 1,120 Music entries lacked a registration and 1,574 matches lacked deep analysis. Verify new audio identities before reuse. |
 | R1111 | A10X retest | Repeat the hour and load the 64-minute mix with the peer playing. | [407 and 408 results](r1111-a10x-retest.md). Peak gap during load was 226 ms. Compare 409 after sync. Verify touch, waveform handoff and eight hours. |
 | R1110 | A10X stalls | Find and remove the 13-second freeze. | Build 400 and two silent runs implicate SwiftUI observation cleanup. Compare the waveform change on the same A10X. [Evidence and open checks](r1110-a10x-stalls.md) |
 | R1109 | Audio deadlines | Identify individual timing faults during a set. | Build 406 records up to 64 events and a clock reference. Nine host checks passed. Device verification remains open. Compare events with A10X display gaps. The two Mac misses remain unresolved. |

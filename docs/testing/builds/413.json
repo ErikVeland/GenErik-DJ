@@ -1,0 +1,26 @@
+{
+  "notes": "R1111 Reduce automatic panel layout work while an iPad deck is active. Keep manual dragging.",
+  "sourceCommit": "ff8fb24c9e8decf8567e1c7fb7c2d62ba841dfcb",
+  "sourceSHA256": "071838036d2e6dc336272f82169f9f549115ff6e0fc3dd6eca547173f5056053",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 101.32,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-413.log",
+  "build": 413,
+  "app": "TestBuilds/ipad/413/GenErikDJ.app",
+  "appSHA256": "c0dd5ec4c24040d1d3bfc415481ba0308612fa64661c6f373f9d943fb861a907",
+  "state": "testing",
+  "createdUTC": "2026-12-19T06:45:07.103481+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/413/GenErikDJ.app.dSYM",
+    "sha256": "a12f394f8f6612a035b783a06413760cc3f4819ddd0a0eea69df7f475eabe070",
+    "uuids": {
+      "arm64": "375EF959-F35B-37BB-BE62-6480D1EEB724"
+    }
+  },
+  "installedUTC": "2026-12-19T06:47:12.866359+00:00",
+  "launchedUTC": "2026-12-19T06:47:13.218336+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
