@@ -1826,6 +1826,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         automatic: frozenOnLoad.contains(deck))
                 : nil
         }
+        if let nativeLoadOwner { performanceHealth.bindWaveform(token, deck: deck, owner: nativeLoadOwner) }
         loadPreparations[deck] = .init(token: token, track: track)
         loaded[deck] = trackID
         stoppedStripePlayheads[deck] = nil
@@ -1864,7 +1865,6 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 let sourceTrack = requested.track
                 let preparedSourceTrack = sourceTrack
                 if let nativeLoadOwner {
-                    performanceHealth.bindWaveform(token, deck: deck, owner: nativeLoadOwner)
                     performanceHealth.markLoad(nativeLoadOwner, "transportRequested")
                 }
                 try await playback.load(
