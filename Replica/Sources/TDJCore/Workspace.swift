@@ -68,7 +68,8 @@ public struct WorkspaceStore: Sendable {
     fileprivate func save(_ snapshot: LibrarySnapshot, checkWorkAllowed: () throws -> Void) throws -> LibrarySnapshot {
         let span = AnalysisMeasurement.begin("persistence")
         defer { span?.finish() }
-        var compact = try metadataSnapshot(snapshot)
+        var compact = try metadataSnapshot(snapshot, checkWorkAllowed: checkWorkAllowed)
+        try checkWorkAllowed()
         compact.schemaVersion = 2
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -86,11 +87,13 @@ public struct WorkspaceStore: Sendable {
         AnalysisMeasurement.current?.count("libraryBytesWritten", Int64(data.count))
         return compact
     }
-    func metadataSnapshot(_ snapshot: LibrarySnapshot) throws -> LibrarySnapshot {
-        try Self.validate(snapshot)
+    func metadataSnapshot(
+        _ snapshot: LibrarySnapshot, checkWorkAllowed: () throws -> Void = {}
+    ) throws -> LibrarySnapshot {
+        try Self.validate(snapshot, checkWorkAllowed: checkWorkAllowed)
         return try WaveformStorage.metadata(snapshot, directory: waveformDirectory).preparingTrackLookup()
     }
-    static func validate(_ snapshot: LibrarySnapshot) throws {
+    static func validate(_ snapshot: LibrarySnapshot, checkWorkAllowed: () throws -> Void = {}) throws {
         if let calibration = snapshot.calibration { try calibration.validate() }
         guard
             snapshot.adaptiveMemory.calibrationID == nil
@@ -104,6 +107,7 @@ public struct WorkspaceStore: Sendable {
         }
         var librarySourceIDs: Set<String> = []
         for track in snapshot.tracks {
+            try checkWorkAllowed()
             try track.keyGovernance?.validate(trackID: track.id)
             for source in track.musicLibrarySources ?? [] {
                 guard !source.persistentID.isEmpty, librarySourceIDs.insert(source.id).inserted else {
@@ -683,9 +687,14 @@ public actor LibraryService {
     }
 
     public func adoptDeepAnalyses(
-        _ results: [String: DeepBeatAnalysis], protectedTracks: Set<String> = [], onlyMissing: Bool = false
+        _ results: [String: DeepBeatAnalysis], protectedTracks: Set<String> = [], onlyMissing: Bool = false,
+        workGate: PerformanceWorkGate? = nil
     ) throws -> LibrarySnapshot {
-        try Task.checkCancellation()
+        func checkIdle() throws {
+            try Task.checkCancellation()
+            if workGate?.isProtected == true { throw CancellationError() }
+        }
+        try checkIdle()
         var changed = library
         var adopted = false
         for index in changed.tracks.indices {
@@ -705,8 +714,8 @@ public actor LibraryService {
         }
         guard adopted else { return library }
         changed.revision += 1
-        try Task.checkCancellation()
-        library = try store.save(changed)
+        try checkIdle()
+        library = try store.save(changed, checkWorkAllowed: checkIdle)
         return library
     }
 

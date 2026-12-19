@@ -1,5 +1,7 @@
 # Current work
 
+**Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
+
 **Build 418 handed back at 18:24 Brisbane on 19 December.** Normal DJ workspace verified. Device testing stopped for departure. [Load timings](r1111-post-sync.md) · [Music coverage](r1112-analysis-readback.md)
 
 **A10X release blocker.** Build 400 stopped updating the display for 102.31 seconds with deck B playing. SwiftUI observation cleanup accounted for 35 of 43 CPU samples. The waveform change awaits acceptance. [Incident report and comparison](r1110-a10x-stalls.md)

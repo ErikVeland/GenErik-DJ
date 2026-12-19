@@ -161,63 +161,64 @@ extension ReplicaModel {
         }
     }
 
-    func checkSharedAnalysisCatalogue() async throws {
-        guard UserDefaults.standard.bool(forKey: Self.useGlobalAnalysisKey),
-            let catalog = musicLibraryCatalog,
-            Date() >= sharedAnalysisRetryAt, cloudPlaybackIsIdle else { return }
+    var canContinueSharedAnalysis: Bool {
+        sharedAnalysisPageTask == nil && Date() >= sharedAnalysisRetryAt
+            && UserDefaults.standard.bool(forKey: Self.useGlobalAnalysisKey)
+            && musicLibraryCatalog != nil && nativeMusic.loadOwners.isEmpty && preparingPlayback.isEmpty
+    }
 
-        if Date() >= sharedAnalysisNextRefresh {
-            sharedAnalysisChecked.removeAll()
-            sharedArrangementCurrent.removeAll()
-            sharedAnalysisNextRefresh = Date().addingTimeInterval(3600)
+    // Use the idle interval between private syncs. Only one page can be in flight.
+    func readNextSharedAnalysisPage() async {
+        guard canSyncCloud, canContinueSharedAnalysis else { return }
+        let task = Task {
+            do { try await checkSharedAnalysisCatalogue() }
+            catch is CancellationError { return }
+            catch {
+                sharedAnalysisRetryAt = Date().addingTimeInterval(300)
+                logAnalysis("Shared catalogue could not save its results. \(Self.cloudErrorSummary(error))")
+            }
         }
+        sharedAnalysisPageTask = task
+        defer { sharedAnalysisPageTask = nil }
+        await task.value
+    }
+
+    func checkSharedAnalysisCatalogue(
+        enabled: () -> Bool = { UserDefaults.standard.bool(forKey: ReplicaModel.useGlobalAnalysisKey) },
+        fetch: ([String]) async throws -> [String: Data] = { try await SharedAnalysisCloud.fetch($0) }
+    ) async throws {
+        var canReadSharedAnalysis: Bool {
+            enabled() && cloudPlaybackIsIdle && !nativeMusic.closed && !nativeMusic.backgrounded
+                && !macSourceTransferActive && nativeMusic.loadOwners.isEmpty && preparingPlayback.isEmpty
+        }
+        try Task.checkCancellation()
+        guard canReadSharedAnalysis, let catalog = musicLibraryCatalog, !catalog.playlists.isEmpty,
+            !library.tracks.isEmpty, Date() >= sharedAnalysisRetryAt else { return }
         let version = musicLibraryCatalogVersion
         let tracks = library.tracks
         let excluding = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
-        let checked = sharedAnalysisChecked
-        let current = sharedArrangementCurrent
         let root = store.root
-        let (targets, structures, cached) = await cloudFiles.run {
-            () -> ([String: [Track]], [String: [Track]], Set<String>) in
-            let rhythm = SharedAnalysisCatalogue.targets(
-                tracks: tracks, catalog: catalog, excluding: excluding, checked: checked)
-            guard rhythm.count < SharedAnalysisCatalogue.batchSize else {
-                return (rhythm, [:], Set<String>())
+        let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+        let page = await cloudFiles.run {
+            let start = (try? JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))) ?? 0
+            return SharedAnalysisCatalogue.page(
+                tracks: tracks, catalog: catalog, excluding: excluding, start: start
+            ) { track in
+                let url = CloudPreparationVault.arrangementURL(root: root, trackID: track.id)
+                guard let data = try? Data(contentsOf: url),
+                    let existing = try? JSONDecoder().decode(ArrangementCache.self, from: data),
+                    existing.isCurrent(for: track.analysis, context: .init(track: track)),
+                    existing.automaticCues != nil,
+                    existing.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
+                else { return .missing }
+                return existing.migratedFromVersion == nil ? .current : .migrated
             }
-            let selected = SharedAnalysisCatalogue.targets(
-                tracks: tracks, catalog: catalog, excluding: excluding.union(current), checked: checked,
-                limit: SharedAnalysisCatalogue.batchSize - rhythm.count
-            ) { SharedTrackArrangement.recordName(for: $0.analysis) }
-
-            var cached = Set<String>()
-            let pending = selected.compactMapValues { candidates -> [Track]? in
-                let missing = candidates.filter { track in
-                    let url = CloudPreparationVault.arrangementURL(root: root, trackID: track.id)
-                    guard let data = try? Data(contentsOf: url),
-                        let existing = try? JSONDecoder().decode(ArrangementCache.self, from: data),
-                        existing.isCurrent(for: track.analysis, context: .init(track: track)),
-                        existing.automaticCues != nil,
-                        existing.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
-                    else { return true }
-                    cached.insert(track.id)
-                    return false
-                }
-                return missing.isEmpty ? nil : missing
-            }
-            return (rhythm, pending, cached)
         }
         try Task.checkCancellation()
-        guard cloudPlaybackIsIdle, version == musicLibraryCatalogVersion else { return }
-        sharedArrangementCurrent.formUnion(cached)
-        let names = Array(targets.keys) + Array(structures.keys)
-        guard !names.isEmpty else {
-            if cached.isEmpty { sharedAnalysisRetryAt = Date().addingTimeInterval(300) }
-            return
-        }
-
+        guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
         let payloads: [String: Data]
         do {
-            payloads = try await SharedAnalysisCloud.fetch(names)
+            payloads = page.names.isEmpty ? [:] : try await fetch(Array(page.names))
         } catch {
             try Task.checkCancellation()
             let retry = (error as? CKError)?.retryAfterSeconds ?? 0
@@ -225,52 +226,50 @@ extension ReplicaModel {
             logAnalysis("Shared catalogue lookup could not finish. \(Self.cloudErrorSummary(error))")
             return
         }
-        let (matches, arrangements) = await cloudFiles.run {
+        try Task.checkCancellation()
+        guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+        let matches = await cloudFiles.run {
             var results: [String: DeepBeatAnalysis] = [:]
-            var arrangements: [String: SharedTrackArrangement] = [:]
-            for (name, payload) in payloads {
-                if let tracks = targets[name] {
-                    for track in tracks {
-                        results[track.id] = SharedAnalysisCatalogue.decode(payload, matching: track)
-                    }
-                } else if let incoming = try? SharedTrackArrangement.decode(payload), incoming.recordName == name {
-                    arrangements[name] = incoming
+            for (name, targets) in page.rhythm {
+                guard let payload = payloads[name] else { continue }
+                for track in targets {
+                    results[track.id] = SharedAnalysisCatalogue.decode(payload, matching: track)
                 }
             }
-            return (results, arrangements)
+            return results
         }
         try Task.checkCancellation()
-        guard UserDefaults.standard.bool(forKey: Self.useGlobalAnalysisKey),
-            cloudPlaybackIsIdle, version == musicLibraryCatalogVersion, nativeMusic.loadOwners.isEmpty,
-            preparingPlayback.isEmpty else { return }
-
-        let protected = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
+        guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
         if !matches.isEmpty {
+            let protected = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
             let oldRevision = library.revision
-            adoptLibrary(try await service.adoptDeepAnalyses(matches, protectedTracks: protected, onlyMissing: true))
+            adoptLibrary(try await service.adoptDeepAnalyses(
+                matches, protectedTracks: protected, onlyMissing: true, workGate: playback.core.performanceWorkGate))
             if library.revision != oldRevision { logAnalysis("Shared catalogue saved deep analysis for playlist tracks.") }
         }
-        for (name, tracks) in targets where !tracks.contains(where: { protected.contains($0.id) }) {
-            sharedAnalysisChecked.insert(name)
+
+        // Resolve sections against the local grid after applying the rhythm result.
+        for candidate in page.structures {
+            try Task.checkCancellation()
+            guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+            guard !sharedAnalysisTrackIsProtected(candidate.id), let track = library.track(id: candidate.id),
+                let result = await cloudFiles.run({ SharedTrackArrangement.resolve(payloads, for: track) })
+            else { continue }
+            try Task.checkCancellation()
+            guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+            let cache = ArrangementCache(
+                version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
+                configuration: track.analysis.configurationID, context: .init(track: track),
+                arrangement: result.arrangement, automaticCues: [:],
+                rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id,
+                migratedFromVersion: result.version == MusicalStructureAnalyzer.version ? nil : result.version)
+            try await saveSharedArrangement(cache, track: track)
         }
-        for (name, candidates) in structures {
-            guard !candidates.contains(where: { protected.contains($0.id) }) else { continue }
-            if let incoming = arrangements[name] {
-                for candidate in candidates {
-                    try Task.checkCancellation()
-                    guard UserDefaults.standard.bool(forKey: Self.useGlobalAnalysisKey),
-                        cloudPlaybackIsIdle, version == musicLibraryCatalogVersion, nativeMusic.loadOwners.isEmpty,
-                        preparingPlayback.isEmpty, let track = library.track(id: candidate.id), incoming.matches(track)
-                    else { continue }
-                    let cache = ArrangementCache(
-                        version: incoming.version, content: track.analysis.contentSHA256,
-                        configuration: track.analysis.configurationID, context: .init(track: track),
-                        arrangement: incoming.arrangement, automaticCues: [:],
-                        rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id)
-                    try await saveSharedArrangement(cache, track: track)
-                }
-            }
-            sharedAnalysisChecked.insert(name)
-        }
+        try Task.checkCancellation()
+        guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+        try await cloudFiles.run {
+            Result { try JSONEncoder().encode(page.nextIndex).write(to: cursor, options: .atomic) }
+        }.get()
+        if page.nextIndex == 0 { sharedAnalysisRetryAt = Date().addingTimeInterval(3600) }
     }
 }

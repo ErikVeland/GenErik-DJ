@@ -6,6 +6,8 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1114 | Live UI | Reduce the remaining load and display stalls during the gig. | Mac-only work. Keep the iPad offline from development until Erik returns. |
+| R1113 | Pool matching | Restore exact shared analysis lookup across the entire playlist library. | [Mac replay and fix](r1113-shared-analysis.md). Verify the signed environment, interrupted lookup and adoption after the gig. |
 | R1112 | Full analysis | Check all iPad tracks after Music sync. | [A10X audit](r1112-analysis-readback.md). 1,120 Music entries lacked a registration and 1,574 matches lacked deep analysis. Verify new audio identities before reuse. |
 | R1111 | A10X retest | Repeat the hour and load the 64-minute mix with the peer playing. | [Post-sync results](r1111-post-sync.md). 418 handed back. Reduce remaining display gaps and verify physical touch, audible playback and eight hours. |
 | R1110 | A10X stalls | Find and remove the 13-second freeze. | Build 400 and two silent runs implicate SwiftUI observation cleanup. Compare the waveform change on the same A10X. [Evidence and open checks](r1110-a10x-stalls.md) |

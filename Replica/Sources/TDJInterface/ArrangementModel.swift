@@ -9,6 +9,7 @@ struct ArrangementCache: Codable, Sendable {
     var arrangement: TrackArrangement
     var automaticCues: [Int: PerformanceCue]? = nil
     var rhythmProfile: String? = nil
+    var migratedFromVersion: Int? = nil
 
     func isCurrent(for analysis: AudioAnalysis, context: MusicalStructureContext) -> Bool {
         version == MusicalStructureAnalyzer.version && content == analysis.contentSHA256

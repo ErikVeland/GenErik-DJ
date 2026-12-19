@@ -286,7 +286,7 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
         }
     }
 
-    private mutating func alignGeneratedSectionsAndMarkers(analysis: AudioAnalysis, context: MusicalStructureContext) {
+    mutating func alignGeneratedSectionsAndMarkers(analysis: AudioAnalysis, context: MusicalStructureContext) {
         defer { distinguishAdjacentSectionColours() }
         guard let bars = context.barGrid(for: analysis) else { return }
         alignSectionRanges(on: bars.timing, fileEnd: Double(analysis.frameCount))

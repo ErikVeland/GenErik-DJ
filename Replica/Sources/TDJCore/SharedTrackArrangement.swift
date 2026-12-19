@@ -15,7 +15,30 @@ public struct SharedTrackArrangement: Codable, Sendable {
         recordName(for: AnalysisAudioIdentity(analysis))
     }
 
-    public var recordName: String { Self.recordName(for: audio) }
+    public var recordName: String { "structure-v\(version)-" + audio.key }
+
+    package static func lookupNames(for analysis: AudioAnalysis) -> [String] {
+        let current = recordName(for: analysis)
+        guard MusicalStructureAnalyzer.version == 8 else { return [current] }
+        return [current, "structure-v6-" + AnalysisAudioIdentity(analysis).key]
+    }
+
+    package static func resolve(
+        _ replies: [String: Data], for track: Track
+    ) -> (version: Int, arrangement: TrackArrangement)? {
+        guard CloudPreparationArchive.hasAudioIdentity(track) else { return nil }
+        for name in lookupNames(for: track.analysis) {
+            guard let data = replies[name], data.count <= SharedAnalysisCatalogue.maximumBytes,
+                let value = try? JSONDecoder().decode(Self.self, from: data),
+                value.recordName == name, value.matches(track),
+                (try? value.validate(allowPublishedV6: true)) != nil else { continue }
+            var result = value.arrangement
+            result.alignGeneratedSectionsAndMarkers(analysis: track.analysis, context: .init(track: track))
+            guard !result.sections.isEmpty, result.isValid(fileEnd: Double(track.analysis.frameCount)) else { continue }
+            return (value.version, result)
+        }
+        return nil
+    }
 
     private static func recordName(for audio: AnalysisAudioIdentity) -> String {
         "structure-v\(MusicalStructureAnalyzer.version)-" + audio.key
@@ -39,8 +62,9 @@ public struct SharedTrackArrangement: Codable, Sendable {
         return payload
     }
 
-    private func validate() throws {
-        guard version == MusicalStructureAnalyzer.version,
+    private func validate(allowPublishedV6: Bool = false) throws {
+        guard version == MusicalStructureAnalyzer.version
+                || (allowPublishedV6 && MusicalStructureAnalyzer.version == 8 && version == 6),
             audio.sha256.utf8.count == 64, audio.sha256.allSatisfy(\.isHexDigit),
             audio.sampleRate.isFinite, (8000...384000).contains(audio.sampleRate),
             (1...2).contains(audio.channels), audio.frameCount > 0,

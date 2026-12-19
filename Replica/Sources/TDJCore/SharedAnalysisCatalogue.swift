@@ -8,6 +8,59 @@ public enum SharedAnalysisCatalogue {
         "deep-v1-" + AnalysisAudioIdentity(analysis).key
     }
 
+    package enum StructureStatus {
+        case missing, migrated, current
+    }
+
+    package struct Page: Sendable {
+        package var rhythm: [String: [Track]] = [:]
+        package var structures: [Track] = []
+        package var names: Set<String> = []
+        package var nextIndex = 0
+    }
+
+    /// Keep both kinds of lookup in the same bounded request. Resume at the first track that did not fit.
+    package static func page(
+        tracks: [Track], catalog: MusicLibraryCatalog, excluding: Set<String>, start: Int,
+        structureStatus: (Track) -> StructureStatus
+    ) -> Page {
+        var page = Page()
+        var sources = Set<String>()
+        for playlist in catalog.playlists { sources.formUnion(playlist.itemIDs) }
+        guard !sources.isEmpty else { return page }
+        let first = tracks.indices.contains(start) ? start : 0
+        var inspected = 0
+        for index in first..<tracks.count {
+            let track = tracks[index]
+            guard !excluding.contains(track.id), CloudPreparationArchive.hasAudioIdentity(track),
+                track.musicLibrarySources?.contains(where: { sources.contains($0.id) }) == true
+            else { continue }
+            if inspected == batchSize || page.names.count == batchSize {
+                page.nextIndex = index
+                break
+            }
+            inspected += 1
+            let rhythm = track.analysis.deepBeatAnalysis == nil ? recordName(for: track.analysis) : nil
+            let structure: [String]
+            switch structureStatus(track) {
+            case .missing: structure = SharedTrackArrangement.lookupNames(for: track.analysis)
+            case .migrated: structure = [SharedTrackArrangement.recordName(for: track.analysis)]
+            case .current: structure = []
+            }
+            var names = page.names
+            names.formUnion(structure)
+            if let rhythm { names.insert(rhythm) }
+            guard names.count <= batchSize else {
+                page.nextIndex = index
+                break
+            }
+            page.names = names
+            if let rhythm { page.rhythm[rhythm, default: []].append(track) }
+            if !structure.isEmpty { page.structures.append(track) }
+        }
+        return page
+    }
+
     public static func targets(
         tracks: [Track], catalog: MusicLibraryCatalog, excluding: Set<String>, checked: Set<String>,
         limit: Int = batchSize, recordName: (Track) -> String? = { track in

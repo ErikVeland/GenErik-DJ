@@ -32,6 +32,7 @@ extension ReplicaModel {
 
     func startCloudSync(automatic: Bool) {
         guard canSyncCloud else { return }
+        sharedAnalysisPageTask?.cancel()
         cloudBusy = true
         cloudSyncIsAutomatic = automatic
         cloudStatus = "Preparing local revisions…"
@@ -140,6 +141,7 @@ extension ReplicaModel {
     func cancelCloudSyncForPlayback() {
         macSourceTransferWork?.cancel()
         sharedAnalysisTotalTask?.cancel()
+        sharedAnalysisPageTask?.cancel()
         guard let cloudTask, !cloudTask.isCancelled else { return }
         cloudTask.cancel()
         Task { await cloudSync.stop() }
@@ -192,6 +194,7 @@ extension ReplicaModel {
             cloudStatus = "Import and fully analyze the matching audio file before restoring this revision."
             return
         }
+        sharedAnalysisPageTask?.cancel()
         cloudBusy = true
         cancelNativeMusicAnalysis()
         cloudTask = Task {

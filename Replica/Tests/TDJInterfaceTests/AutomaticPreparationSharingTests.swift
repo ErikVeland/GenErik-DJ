@@ -105,3 +105,81 @@ import Testing
     #expect(model.performance.cues[track.id] == nil)
     await model.finishForShutdown()
 }
+
+@Test @MainActor func sharedCatalogueResumesOnlyAfterAnIdlePageCommits() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    var library = LibrarySnapshot()
+    var items = [MusicLibraryItem]()
+    for index in 1...8 {
+        let analysis = AudioAnalysis(
+            implementation: "fixture", configurationID: "fixture",
+            contentSHA256: String(format: "%064x", index), sampleRate: 44100, frameCount: 441000,
+            channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 0,
+            tempoConfidence: 1, key: .init(tonic: 0, mode: .major), keyConfidence: 1, chroma: [], timbre: [])
+        var track = try Track(title: "Song", mediaFilename: "\(index).wav", analysis: analysis)
+        let source = MusicLibrarySource(platform: .iosMusic, persistentID: String(index))
+        track.musicLibrarySources = [source]
+        items.append(.init(source: source, title: "Song", artist: "", assetURL: root, availability: .available))
+        library.tracks.append(track)
+    }
+    try store.save(library)
+    let catalog = MusicLibraryCatalog(items: items, playlists: [.init(id: "set", name: "Set", itemIDs: items.map(\.id))])
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    model.musicLibraryCatalog = catalog
+    let first = library.tracks[0]
+    let deep = DeepBeatAnalysis(audio: .init(first.analysis), profile: .current,
+        coveredFrames: first.analysis.frameCount, windowCount: 1, candidate: nil)
+    let rhythm = SharedAnalysisCatalogue.recordName(for: first.analysis)
+    let value = SharedTrackArrangement(analysis: first.analysis, arrangement: .init(
+        sections: [.init(start: 0, end: 441000, role: .intro, name: "Rhythmic intro")],
+        landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
+    var fields = try #require(JSONSerialization.jsonObject(with: value.encoded()) as? [String: Any])
+    fields["version"] = 6
+    let legacy = SharedTrackArrangement.lookupNames(for: first.analysis)[1]
+    let replies = [rhythm: try JSONEncoder().encode(deep), legacy: try JSONSerialization.data(withJSONObject: fields)]
+    try await model.checkSharedAnalysisCatalogue(enabled: { false }) { _ in
+        Issue.record("The catalogue fetched records without consent.")
+        return [:]
+    }
+    var requested = Set<String>()
+    try await model.checkSharedAnalysisCatalogue(enabled: { true }) { names in
+        requested = Set(names)
+        model.preparingPlayback.insert(.b)
+        return replies
+    }
+    #expect(requested.contains(rhythm) && requested.contains(legacy))
+    #expect(model.library.tracks[0].analysis.deepBeatAnalysis == nil)
+    #expect(!FileManager.default.fileExists(atPath: model.arrangementURL(first.id).path))
+    model.preparingPlayback.remove(.b)
+    try await model.checkSharedAnalysisCatalogue(enabled: { true }) { names in
+        #expect(Set(names) == requested)
+        return replies
+    }
+    #expect(try store.load().tracks[0].analysis.deepBeatAnalysis == deep)
+    let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(first.id)))
+    #expect(saved.isCurrent(for: model.library.tracks[0].analysis, context: .init(track: model.library.tracks[0])))
+    #expect(saved.automaticCues?[0]?.frame == 0)
+    #expect(saved.migratedFromVersion == 6)
+    await model.finishForShutdown()
+    let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    restarted.musicLibraryCatalog = catalog
+    var remaining = Set<String>()
+    try await restarted.checkSharedAnalysisCatalogue(enabled: { true }) { names in
+        remaining = Set(names)
+        return [:]
+    }
+    #expect(!remaining.isEmpty && remaining.isDisjoint(with: requested))
+    #expect(remaining.contains(SharedAnalysisCatalogue.recordName(for: library.tracks[7].analysis)))
+    #expect(restarted.sharedAnalysisRetryAt > Date())
+    restarted.sharedAnalysisRetryAt = .distantPast
+    try await restarted.checkSharedAnalysisCatalogue(enabled: { true }) { names in
+        #expect(names.contains(value.recordName) && !names.contains(legacy))
+        return [value.recordName: try value.encoded()]
+    }
+    let current = try JSONDecoder().decode(
+        ArrangementCache.self, from: Data(contentsOf: restarted.arrangementURL(first.id)))
+    #expect(current.migratedFromVersion == nil)
+    await restarted.finishForShutdown()
+}

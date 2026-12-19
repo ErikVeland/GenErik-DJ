@@ -7,12 +7,20 @@ extension ReplicaModel {
         guard automaticCloudLoop == nil, !nativeMusic.closed else { return }
         automaticCloudLoop = Task { [weak self] in
             while !Task.isCancelled {
-                if let self, !self.nativeMusic.closed, !self.nativeMusic.backgrounded,
-                    Date() >= self.automaticCloudRetryAt, self.canSyncCloud
-                {
-                    self.startCloudSync(automatic: true)
+                var delay = 30
+                if let self, !self.nativeMusic.closed, !self.nativeMusic.backgrounded, self.canSyncCloud {
+                    if Date() >= self.automaticCloudRetryAt {
+                        self.startCloudSync(automatic: true)
+                    } else {
+                        #if os(iOS)
+                        if self.canContinueSharedAnalysis {
+                            await self.readNextSharedAnalysisPage()
+                            delay = 3
+                        }
+                        #endif
+                    }
                 }
-                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             }
         }
     }
@@ -115,7 +123,8 @@ extension ReplicaModel {
         var protected = Set(loaded.values)
         if let active = nativeMusic.activeTrackID { protected.insert(active) }
         if !pending.isEmpty {
-            adoptLibrary(try await service.adoptDeepAnalyses(pending, protectedTracks: protected))
+            adoptLibrary(try await service.adoptDeepAnalyses(
+                pending, protectedTracks: protected, workGate: playback.core.performanceWorkGate))
             logAnalysis("Cloud adoption saved a batch of deep analysis results.")
         }
         for entry in batch {
@@ -135,7 +144,7 @@ extension ReplicaModel {
         }
     }
 
-    private func sharedAnalysisTrackIsProtected(_ id: String) -> Bool {
+    func sharedAnalysisTrackIsProtected(_ id: String) -> Bool {
         loaded.values.contains(id) || nativeMusic.activeTrackID == id
     }
 
@@ -156,7 +165,9 @@ extension ReplicaModel {
         }
         if let previous,
             previous.isCurrent(for: track.analysis, context: .init(track: track)),
-            previous.automaticCues != nil
+            previous.automaticCues != nil,
+            previous.migratedFromVersion == nil || incoming.migratedFromVersion != nil,
+            previous.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
         {
             return
         }
@@ -174,6 +185,7 @@ extension ReplicaModel {
         else {
             throw CancellationError()
         }
+        guard saved.arrangement.isValid(fileEnd: Double(current.analysis.frameCount)) else { return }
         let store = store
         let performance = performance
         try await nativeMusic.files.run {

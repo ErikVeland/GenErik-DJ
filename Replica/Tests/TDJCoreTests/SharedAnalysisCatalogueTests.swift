@@ -7,7 +7,7 @@ private func sharedTrack(_ number: Int, savedDeep: Bool = false) throws -> Track
     let source = MusicLibrarySource(platform: .iosMusic, persistentID: String(number))
     var analysis = AudioAnalysis(
         implementation: "fixture", configurationID: "fixture",
-        contentSHA256: String(repeating: String(number), count: 64), sampleRate: 44100,
+        contentSHA256: String(format: "%064x", number), sampleRate: 44100,
         frameCount: 441000, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
         bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1,
         key: .init(tonic: 0, mode: .major), keyConfidence: 1, chroma: [], timbre: [])
@@ -145,4 +145,67 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
             try SharedTrackArrangement(analysis: track.analysis, arrangement: arrangement).encoded()
         }
     }
+}
+
+@Test func sharedCatalogueAdvancesAcrossMissingResultsAndBoundsEachPage() throws {
+    var tracks = try (1...41).map { try sharedTrack($0, savedDeep: $0.isMultiple(of: 2)) }
+    tracks[2].nativeSourceNeedsAnalysis = true
+    let items = tracks.enumerated().map { index, track in
+        MusicLibraryItem(source: track.musicLibrarySources![0], title: track.title, artist: "",
+            assetURL: URL(fileURLWithPath: "/fixture.caf"), availability: index == 3 ? .notDownloaded : .available)
+    }
+    let catalog = MusicLibraryCatalog(items: items,
+        playlists: [.init(id: "set", name: "Set", itemIDs: Array(items.dropFirst().map(\.id)))])
+    func page(_ index: Int) -> SharedAnalysisCatalogue.Page {
+        SharedAnalysisCatalogue.page(tracks: tracks, catalog: catalog, excluding: [tracks[1].id], start: index) {
+            $0.id == tracks[5].id ? .current : .missing
+        }
+    }
+    var next = 0
+    var structures: [String] = []
+    var rhythm = Set<String>()
+    repeat {
+        let current = page(next)
+        #expect(current.names.count <= 16)
+        #expect(current.names == page(next).names)
+        structures += current.structures.map(\.id)
+        rhythm.formUnion(current.rhythm.values.flatMap { $0.map(\.id) })
+        try #require(current.nextIndex == 0 || current.nextIndex > next)
+        next = current.nextIndex
+    } while next != 0
+    #expect(structures == tracks.dropFirst(4).filter { $0.id != tracks[5].id }.map(\.id))
+    #expect(rhythm == Set(tracks.dropFirst(4).filter { $0.analysis.deepBeatAnalysis == nil }.map(\.id)))
+    #expect(page(-1).names == page(0).names)
+    #expect(page(100).names == page(0).names)
+}
+
+@Test func sharedArrangementReadsPublishedV6OnlyForExactAutomaticResults() throws {
+    let track = try sharedTrack(1)
+    let names = SharedTrackArrangement.lookupNames(for: track.analysis)
+    try #require(names.count == 2)
+    let current = TrackArrangement(
+        sections: [.init(start: 0, end: 441000, role: .intro, name: "Rhythmic intro")],
+        landmarks: [], musicalEnd: 441000, rhythmicEnd: nil)
+    let data = try SharedTrackArrangement(analysis: track.analysis, arrangement: current).encoded()
+    func legacy(_ arrangement: TrackArrangement) throws -> Data {
+        let record = SharedTrackArrangement(analysis: track.analysis, arrangement: arrangement)
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? [String: Any])
+        json["version"] = 6
+        return try JSONSerialization.data(withJSONObject: json)
+    }
+    var previous = current
+    previous.sections[0].name = "Opening hook"
+    let older = try legacy(previous)
+    #expect(throws: (any Error).self) { try SharedTrackArrangement.decode(older) }
+    #expect(SharedTrackArrangement.resolve([names[1]: older], for: track)?.arrangement.sections.first?.name == "Opening hook")
+    #expect(SharedTrackArrangement.resolve([names[0]: data, names[1]: older], for: track)?.arrangement.sections.first?.name
+        == "Rhythmic intro")
+    #expect(SharedTrackArrangement.resolve([names[0]: older], for: track) == nil)
+    let other = try sharedTrack(2)
+    let wrongName = SharedTrackArrangement.lookupNames(for: other.analysis)[1]
+    #expect(SharedTrackArrangement.resolve([wrongName: older], for: other) == nil)
+    previous.sections[0].locked = true
+    let locked = try legacy(previous)
+    #expect(SharedTrackArrangement.resolve([names[1]: locked], for: track) == nil)
+    #expect(SharedTrackArrangement.resolve([names[1]: Data(repeating: 0, count: 65537)], for: track) == nil)
 }

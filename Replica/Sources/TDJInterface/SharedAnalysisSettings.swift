@@ -14,7 +14,10 @@ import SwiftUI
         }
         .onChange(of: useSharedAnalysis) { _, enabled in
             if enabled { model.sharedAnalysisRetryAt = .distantPast }
-            else if model.cloudSyncIsAutomatic { model.cancelCloudSyncForPlayback() }
+            else {
+                model.sharedAnalysisPageTask?.cancel()
+                if model.cloudSyncIsAutomatic { model.cancelCloudSyncForPlayback() }
+            }
         }
         .onChange(of: contributeAnalysis) { _, enabled in
             if enabled { model.sharedAnalysisNextSubmission = .distantPast }
