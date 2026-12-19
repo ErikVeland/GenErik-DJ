@@ -12,6 +12,12 @@ import Testing
     var preparedURLs: [URL] = []
     var started = AsyncStream<Void>.makeStream()
     var release: CheckedContinuation<Void, Never>?
+    func endHold() {
+        // Allow subsequent background preparation to finish during shutdown.
+        held = false
+        release?.resume()
+        release = nil
+    }
     init(url: URL) {
         item = .init(
             source: .init(platform: .iosMusic, persistentID: "owned-native"), title: "Native selection",
@@ -60,8 +66,7 @@ import Testing
     var started = provider.started.stream.makeAsyncIterator()
     _ = await started.next()
     model.load(trackID: managed, deck: .a)
-    provider.release?.resume()
-    provider.release = nil
+    provider.endHold()
     await model.flushWrites()
     #expect(model.loaded[.a] == managed)
     #expect(model.playback.core.snapshot()?.a.phase == .ready)
@@ -80,8 +85,7 @@ import Testing
     var started = provider.started.stream.makeAsyncIterator()
     _ = await started.next()
     #expect(model.preparingTrack.contains(.a))
-    provider.release?.resume()
-    provider.release = nil
+    provider.endHold()
     await model.flushWrites()
     #expect(!model.preparingTrack.contains(.a))
     #expect(!model.browserVisible)
@@ -121,8 +125,7 @@ import Testing
     firstRelease?.resume()
     await firstTask.value
     #expect(model.preparingTrack.contains(.a))
-    provider.release?.resume()
-    provider.release = nil
+    provider.endHold()
     await model.flushWrites()
     #expect(model.preparingTrack.isEmpty)
     #expect(model.playback.core.snapshot()?.a.phase == .ready)
@@ -152,8 +155,7 @@ import Testing
     #expect(!model.preparingPlayback.contains(.a))
     #expect(model.preparingTrack.contains(.a))
     model.playback.loadCheckpoint = nil
-    provider.release?.resume()
-    provider.release = nil
+    provider.endHold()
     await model.flushWrites()
     #expect(model.preparingTrack.isEmpty)
     #expect(model.playback.core.snapshot()?.a.phase == .ready)
@@ -168,8 +170,7 @@ import Testing
     _ = await started.next()
     model.stopAudio()
     #expect(!model.preparingTrack.contains(.a))
-    provider.release?.resume()
-    provider.release = nil
+    provider.endHold()
     await model.flushWrites()
     #expect(model.loaded[.a] == nil)
     #expect(model.playback.core.snapshot()?.a.phase == .empty)

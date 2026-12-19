@@ -124,3 +124,106 @@ private final class BrowserFreezeCounter: @unchecked Sendable {
         await reference.finishForShutdown()
     }
 }
+
+@Test @MainActor func peerDeckLoadDoesNotInvalidatePlayingTrackOrWaveform() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.pressPlay(deck: .a)
+    await model.flushTransportRequests()
+    _ = model.playback.core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    try #require(model.playback.core.snapshot()?.a.phase == .playing)
+    let first = try #require(model.track(.a))
+    let second = model.library.tracks[1]
+    let track = BrowserFreezeCounter()
+    let identity = BrowserFreezeCounter()
+    let transport = BrowserFreezeCounter()
+    let destination = BrowserFreezeCounter()
+    withObservationTracking { _ = model.track(.a) } onChange: { track.increment() }
+    withObservationTracking { _ = model.loadIdentity(.a) } onChange: { identity.increment() }
+    withObservationTracking { _ = model.waveformTransport(.a) } onChange: { transport.increment() }
+    withObservationTracking { _ = model.track(.b) } onChange: { destination.increment() }
+    model.load(trackID: second.id, deck: .b)
+    await model.flushWrites()
+    await model.flushWaveforms()
+    #expect(model.track(.a)?.id == first.id && model.track(.b)?.id == second.id)
+    #expect(destination.value == 1)
+    #expect(track.value == 0)
+    #expect(identity.value == 0)
+    #expect(transport.value == 0)
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func peerNativeSelectionOnlyNotifiesItsOwnDeck() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "2"),
+        title: "Mix", artist: "", duration: 3884, assetURL: root, availability: .available)
+    let peer = BrowserFreezeCounter()
+    let same = BrowserFreezeCounter()
+    let own = BrowserFreezeCounter()
+    withObservationTracking {
+        _ = model.pendingNativeSelection[.a]
+        _ = model.pendingNativeWaveforms[.a]
+    } onChange: { peer.increment() }
+    withObservationTracking { _ = model.pendingNativeSelection[.b] } onChange: { own.increment() }
+    model.pendingNativeSelection[.b] = item
+    model.pendingNativeWaveforms[.b] = model.library.tracks[1]
+    withObservationTracking { _ = model.pendingNativeSelection[.b] } onChange: { same.increment() }
+    model.pendingNativeSelection[.b] = item
+    #expect(same.value == 0)
+    #expect(own.value == 1)
+    model.pendingNativeSelection[.b] = nil
+    #expect(same.value == 1)
+    model.pendingNativeWaveforms[.b] = nil
+    #expect(peer.value == 0)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func historyWritesKeepSongRowsUntilTheTracksChange() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let events = model.library.events.count
+    let before = model.browserTrackRevision
+    let changes = BrowserFreezeCounter()
+    withObservationTracking { _ = model.browserTrackRevision } onChange: { changes.increment() }
+    model.load(trackID: model.library.tracks[1].id, deck: .b)
+    await model.flushWrites()
+    #expect(model.library.events.count > events)
+    #expect(model.browserTrackRevision == before)
+    #expect(changes.value == 0)
+    var updated = model.library
+    updated.tracks[0].title = "New title"
+    model.adoptLibrary(updated.preparingTrackLookup())
+    #expect(model.browserTrackRevision != before)
+    #expect(changes.value == 1)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func loadDismissalClosesOnlyItsOriginalBrowserPresentation() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    var panel = LibraryPanelState()
+    panel.updateViewport(width: 1366, height: 1024, presented: false)
+    panel.present(fullyExpanded: true)
+    let dismissals = BrowserFreezeCounter()
+    let subscription = model.browserLoadDismissals.sink {
+        dismissals.increment()
+        panel.setPresented(false)
+    }
+    defer { subscription.cancel() }
+    model.showLibrary(fullyExpanded: true)
+    let old = model.currentLibraryLoadPresentation()
+    model.showLibrary(fullyExpanded: true)
+    model.revealDeck(for: old)
+    #expect(panel.extent == panel.maximumExtent && dismissals.value == 0)
+    let current = model.currentLibraryLoadPresentation()
+    model.revealDeck(for: current)
+    #expect(!model.browserVisible && panel.extent == 0)
+    model.revealDeck(for: current)
+    #expect(dismissals.value == 1)
+    panel.setPresented(true)
+    #expect(panel.extent == panel.maximumExtent)
+    await model.finishForShutdown()
+}

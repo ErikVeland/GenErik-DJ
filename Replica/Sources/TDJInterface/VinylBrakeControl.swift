@@ -97,7 +97,7 @@ struct DeckPlaybackButton: View {
 
     var presentation: Presentation {
         let control = model.controlDisplay[deck]
-        let preparing = model.preparingTrack.contains(deck)
+        let preparing = model.isPreparingTrack(deck)
         let padPreview = model.hotcuePreviewContacts[deck].map {
             !$0.promoted && $0.generation == model.playback.generations[deck]
         } ?? false
@@ -123,9 +123,9 @@ struct DeckPlaybackButton: View {
             ZStack {
                 Image(systemName: presentation.symbol(usesIPadPlayIndicator: usesIPadPlayIndicator)).foregroundStyle(
                     presentation.highlighted ? PerformancePalette.syncGreen : Color(white: 0.65))
-                if model.preparingTrack.contains(deck) { ProgressView().controlSize(.small) }
+                if model.isPreparingTrack(deck) { ProgressView().controlSize(.small) }
             }
-        }.disabled(model.track(deck) == nil && !model.preparingTrack.contains(deck)).accessibilityLabel(
+        }.disabled(model.track(deck) == nil && !model.isPreparingTrack(deck)).accessibilityLabel(
             "\(presentation.action.rawValue) deck \(deck.rawValue.uppercased())"
         )
     }

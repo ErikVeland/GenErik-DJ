@@ -1,0 +1,135 @@
+import CryptoKit
+import CTDJTransport
+import Foundation
+import Observation
+import Testing
+
+@testable import TDJCore
+@testable import TDJInterface
+
+private struct ReplaySource: Decodable {
+    let file: String
+    let fingerprint: String
+    let frames: Int64
+    var url: URL { URL(fileURLWithPath: file) }
+
+    func compareOpening() async throws -> (sameLength: Bool, sameOpening: Bool) {
+        let decoder = try await DecodedAudioSource.asset(url: url)
+        let pcm = try decoder.readOpening()
+        let digest = pcm.withUnsafeBytes { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
+        let matches = digest == fingerprint && decoder.frames == frames
+        print("Local asset frames=\(decoder.frames) fingerprint=\(digest.prefix(12)) match=\(matches)")
+        return (decoder.frames == frames, matches)
+    }
+}
+
+@MainActor private final class ReplayProvider: LocalMusicLibraryProviding {
+    func catalog() async throws -> MusicLibraryCatalog { .init(items: [], playlists: []) }
+    func prepare(_ item: MusicLibraryItem, in directory: URL) async throws -> PreparedMusicLibraryAudio {
+        throw MusicLibraryError.missingAudio
+    }
+    func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? {
+        guard let url = item.assetURL, url.isFileURL else { throw MusicLibraryError.missingAudio }
+        return .init(url: url, metadata: .init(item: item))
+    }
+}
+
+private final class ReplayRead: @unchecked Sendable {
+    private let lock = NSLock()
+    private var changed = false
+    func record() { lock.withLock { changed = true } }
+    var invalidated: Bool { lock.withLock { changed } }
+}
+
+/// Use local files only. Compare the asset reader with a saved device trace before the offline playback run.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIXTURE"] != nil))
+@MainActor func localMixWithLoopReplay() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIXTURE"])
+    let files = try JSONDecoder().decode([ReplaySource].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+    var referenceFile: ReplaySource?
+    var mixes = [ReplaySource]()
+    for file in files {
+        let check = try await file.compareOpening()
+        if file.frames < 100_000_000, check.sameOpening { referenceFile = file }
+        if file.frames > 100_000_000, check.sameLength { mixes.append(file) }
+    }
+    let peer = try #require(referenceFile)
+    try #require(!mixes.isEmpty)
+    let repetitions = Int(ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_PASSES"] ?? "") ?? 12
+    try #require(repetitions > 0)
+    let initialBytes = tdj_stream_reserved_pcm_bytes()
+    weak var session: ReplicaModel?
+    weak var controller: PlaybackController?
+    do {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let playback = try PlaybackController(offline: true)
+        let model = try ReplicaModel(root: root, playback: playback, musicLibraryProvider: ReplayProvider())
+        session = model
+        controller = playback
+        let reference = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "reference"),
+            title: "Reference", artist: "", duration: Double(peer.frames) / 44100, assetURL: peer.url, availability: .available)
+        model.loadNativeMusic(reference, deck: .b)
+        await model.flushNativeMusicLoads()
+        let track = try #require(model.track(.b))
+        try playback.perform(.loop, deck: .b, value: 0, end: track.analysis.sampleRate * 4)
+        await playback.flushSourcePreparations()
+        model.pressPlay(deck: .b)
+        await model.flushTransportRequests()
+        _ = playback.core.renderOffline(frames: 512)
+        model.refreshPlayback()
+        let before = try #require(playback.core.snapshot()?.b)
+        try #require(before.phase == .playing && before.loopEnabled)
+        var peakBytes: UInt64 = 0
+        var identities: [Int: String] = [:]
+        for ordinal in 0..<(repetitions * mixes.count) {
+            let index = ordinal % mixes.count
+            let pass = ordinal / mixes.count
+            let source = mixes[index]
+            let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "mix-\(index)"),
+                title: "Mix", artist: "", duration: Double(source.frames) / 44100, assetURL: source.url, availability: .available)
+            let peerRead = ReplayRead()
+            withObservationTracking {
+                _ = model.track(.b)
+                _ = model.loadIdentity(.b)
+                _ = model.pendingNativeSelection[.b]
+                _ = model.isPreparingTrack(.b)
+            } onChange: { peerRead.record() }
+            model.showLibrary(fullyExpanded: true)
+            model.loadNativeMusic(item, deck: .a)
+            #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
+            for _ in 0..<36 {
+                _ = playback.core.renderOffline(frames: 512)
+                try await Task.sleep(for: .milliseconds(3))
+            }
+            await model.flushWrites()
+            model.refreshPlayback()
+            let state = try #require(playback.core.snapshot())
+            let report = try #require(model.performanceHealth.report.nativeLoads.last)
+            try #require(state.a.phase == .ready && report.deck == .a)
+            #expect(state.b.generation == before.generation && state.b.phase == .playing && state.b.loopEnabled)
+            #expect(!peerRead.invalidated)
+            if pass == 0 { identities[index] = report.sourceIdentity }
+            #expect(identities[index] != nil && identities[index] == report.sourceIdentity)
+            #expect(report.stages.contains { $0.name == (pass == 0 ? "registrationRequested" : "registrationReused") })
+            peakBytes = max(peakBytes, tdj_stream_reserved_pcm_bytes())
+            let start = try #require(report.stages.first?.uptimeSeconds)
+            let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
+            print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
+        }
+        let summary = playback.core.streamingSummary()
+        #expect(summary.sourceReadMisses == 0)
+        #expect(summary.missingOutputFrames == 0)
+        #expect(summary.ioErrors == 0)
+        print("Replay peak sampled PCM bytes=\(peakBytes) readMisses=\(summary.sourceReadMisses) "
+            + "missingFrames=\(summary.missingOutputFrames) ioErrors=\(summary.ioErrors)")
+        model.stopAudio()
+        await model.finishForShutdown()
+    }
+    for _ in 0..<100 {
+        if tdj_stream_reserved_pcm_bytes() == initialBytes { break }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    print("After shutdown initial=\(initialBytes) remaining=\(tdj_stream_reserved_pcm_bytes()) "
+        + "sessionAlive=\(session != nil) controllerAlive=\(controller != nil)")
+}

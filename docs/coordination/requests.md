@@ -6,7 +6,8 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
-| R1114 | Live UI | Reduce the remaining load and display stalls during the gig. | Mac-only work. Keep the iPad offline from development until Erik returns. |
+| R1115 | Shutdown and load work | Stop arrangement analysis from retaining a closed session. | A memory graph links retained PCM to preparation after Stop. Verify release and idle scheduling on the Mac. |
+| R1114 | Live UI | Reduce the remaining load and display stalls during the gig. | [Mac observation and load tests](r1114-load-display.md). Repeat the display and touch comparison on A10X after the gig. |
 | R1113 | Pool matching | Restore exact shared analysis lookup across the entire playlist library. | [Mac replay and fix](r1113-shared-analysis.md). Verify the signed environment, interrupted lookup and adoption after the gig. |
 | R1112 | Full analysis | Check all iPad tracks after Music sync. | [A10X audit](r1112-analysis-readback.md). 1,120 Music entries lacked a registration and 1,574 matches lacked deep analysis. Verify new audio identities before reuse. |
 | R1111 | A10X retest | Repeat the hour and load the 64-minute mix with the peer playing. | [Post-sync results](r1111-post-sync.md). 418 handed back. Reduce remaining display gaps and verify physical touch, audible playback and eight hours. |

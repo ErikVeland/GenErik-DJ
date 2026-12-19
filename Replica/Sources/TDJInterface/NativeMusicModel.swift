@@ -668,22 +668,27 @@ extension ReplicaModel {
             revealDeck(for: libraryPresentation)
         }
         if let selection, let known = preparedTrack(for: selection) {
-            pendingNativeWaveforms[deck] = known
-            nativePreviewTasks[deck] = Task { [weak self] in
-                guard let self else { return }
-                defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
-                guard let hydrated = try? await store.hydrateAsync(known), !Task.isCancelled,
-                    state.loadOwners[deck] == token
-                else { return }
-                pendingNativeWaveforms[deck] = hydrated
-                if selection.isOnDevice, hydrated.hasRegisteredNativePlayback,
-                    hydrated.analysis.waveformDecodedFrames == nil, !hydrated.analysis.waveform.isEmpty
-                {
-                    revealDeck(for: libraryPresentation)
+            if let preview = cachedNativePreview(for: known) {
+                pendingNativeWaveforms[deck] = preview
+                if selection.isOnDevice, preview.hasRegisteredNativePlayback { revealDeck(for: libraryPresentation) }
+            } else {
+                pendingNativeWaveforms[deck] = known
+                nativePreviewTasks[deck] = Task { [weak self] in
+                    guard let self else { return }
+                    defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
+                    guard let hydrated = try? await store.hydrateAsync(known), !Task.isCancelled,
+                        state.loadOwners[deck] == token
+                    else { return }
+                    pendingNativeWaveforms[deck] = hydrated
+                    if selection.isOnDevice, hydrated.hasRegisteredNativePlayback,
+                        hydrated.analysis.waveformDecodedFrames == nil, !hydrated.analysis.waveform.isEmpty
+                    {
+                        revealDeck(for: libraryPresentation)
+                    }
                 }
             }
         }
-        if !recalling { status = "Preparing track…" }
+        if !recalling { status = selection.map { "Preparing \($0.title)…" } ?? "Preparing track…" }
         let work = Task(priority: recalling ? .utility : nil) { [weak self] in
             guard let self else {
                 state.loads[token] = nil
@@ -715,7 +720,7 @@ extension ReplicaModel {
                 pendingNativeSelection[deck] = item
                 selectedID = item.id
                 selectedTitle = item.title
-                if !recalling { status = "Preparing \(item.title)…" }
+                if !recalling, selection?.title != item.title { status = "Preparing \(item.title)…" }
                 let direct: (source: PreparedMusicLibraryAudio, opening: NativePlaybackOpening)?
                 performanceHealth.markLoad(token, "providerRequested")
                 if item.isOnDevice, let source = try await musicLibraryProvider.playbackSource(item) {

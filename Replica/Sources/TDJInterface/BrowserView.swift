@@ -83,8 +83,11 @@ struct BrowserView: View {
         let nativeCatalogIsCurrent: Bool
     }
     @State private var rankedIPadLibrary: IPadRecommendationLibrary?
+    private var songRevision: Int {
+        model.usesIPadRecommendationHistory ? model.browserTrackRevision : model.library.revision
+    }
     private var currentIPadLibrary: IPadRecommendationLibrary {
-        .init(revision: model.library.revision, catalogueVersion: model.musicLibraryCatalogVersion,
+        .init(revision: songRevision, catalogueVersion: model.musicLibraryCatalogVersion,
               nativeCatalogIsCurrent: model.musicLibraryAvailabilityCurrent)
     }
     private var visibleRecommendations: [BrowserRecommendations.Match] {
@@ -136,7 +139,7 @@ struct BrowserView: View {
     @State private var displayedLibraryGeneration: UInt64?
     private var request: LibraryBrowserRequest {
         .init(
-            revision: model.library.revision, version: model.collectionPlaylists.version,
+            revision: songRevision, version: model.collectionPlaylists.version,
             catalogueVersion: model.musicLibraryCatalogVersion, query: query, sort: displayedSort, reversed: reverseSort,
             category: category, group: group, suggestionIDs: nil, hintsVersion: model.browserHintsVersion)
     }
@@ -997,6 +1000,7 @@ extension BrowserView {
     }
     /// Recomputes when a deck loads or starts playing, the destination changes, or the list or hints change.
     fileprivate var recommendationKey: String {
+        if model.usesIPadRecommendationHistory, !model.browserVisible { return "hidden" }
         let decks = DeckID.allCases.map { "\(model.loaded[$0] ?? "-"):\(model.controlDisplay[$0].phase.active)" }
             .joined(separator: ",")
         let history = model.usesIPadRecommendationHistory

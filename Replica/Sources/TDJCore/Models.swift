@@ -342,6 +342,12 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
         return tracks.first { $0.id == id }
     }
 
+    // Any edit to tracks clears the shared lookup, including an edit to a nested field.
+    package func sharesIndexedTracks(with other: Self) -> Bool {
+        guard let trackLookup else { return false }
+        return trackLookup === other.trackLookup
+    }
+
     package func preparingTrackLookup() -> Self {
         guard trackLookup == nil else { return self }
         var prepared = self

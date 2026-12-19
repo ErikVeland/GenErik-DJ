@@ -449,7 +449,14 @@ private let surface = PerformancePalette.panel
                                 browserPresentationID = request
                                 libraryPanel.present(fullyExpanded: model.browserPresentationExpands)
                                 model.browserVisible = libraryPanel.extent > 0
-                            }.onChange(of: model.browserVisible) { _, visible in libraryPanel.setPresented(visible) }
+                            }.onReceive(model.browserLoadDismissals) {
+                                // Close in the same update that publishes the pending deck.
+                                if skipLivePanelAnimation, !model.browserVisible { libraryPanel.setPresented(false) }
+                            }.onChange(of: model.browserVisible) { _, visible in
+                                if visible || libraryPanel.extent > 0 || libraryPanel.isDragging {
+                                    libraryPanel.setPresented(visible)
+                                }
+                            }
                             .onChange(of: scenePhase) { _, phase in
                                 if phase != .active {
                                     libraryPanel.cancelDrag()
@@ -2039,7 +2046,7 @@ enum RecordingOutputIndicator {
     private var track: Track? { selection == nil ? model.track(deck) : nil }
     private var playback: DeckControlDisplay? { model.controlDisplay[deck] }
     private var editing: Bool { selection == nil && model.editing.contains(deck) }
-    private var preparing: Bool { model.preparingTrack.contains(deck) }
+    private var preparing: Bool { model.isPreparingTrack(deck) }
     private var syncColour: Color {
         guard let playback, playback.synced else { return Color(white: 0.6) }
         if model.controlDisplay[deck].needsAlignment { return PerformancePalette.red }
@@ -2056,7 +2063,7 @@ enum RecordingOutputIndicator {
 
     var body: some View {
         Group {
-            if let failure = model.trackLoadFailures[deck], !model.preparingTrack.contains(deck) {
+            if let failure = model.trackLoadFailures[deck], !model.isPreparingTrack(deck) {
                 Text(failure).lineLimit(nil).font(.callout).foregroundStyle(.orange).padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
             } else if model.pendingNativeSelection[deck] != nil {

@@ -77,6 +77,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public var filterLocked: Set<DeckID> = []
     public var superSlicerFamilies: [DeckID: SuperSlicerFamily] = [:]
     var superSlicerRows: [DeckID: Int] = [:]
+    private(set) var browserTrackRevision = 0
     @ObservationIgnored private var storedLibrary: LibrarySnapshot
     @ObservationIgnored private let libraryObservation = ObservationRegistrar()
     @ObservationIgnored public var library: LibrarySnapshot {
@@ -90,7 +91,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             withExtendedLifetime(retiring) {
                 if notify {
                     libraryObservation.withMutation(of: self, keyPath: \.library) {
+                        let changedTracks = !storedLibrary.sharesIndexedTracks(with: newValue)
                         storedLibrary = newValue
+                        if changedTracks { browserTrackRevision &+= 1 }
                         localCueInputGeneration &+= 1
                         loadedTrackCache.removeAll(keepingCapacity: true)
                     }
@@ -104,6 +107,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             libraryObservation.access(self, keyPath: \.library)
             libraryObservation.willSet(self, keyPath: \.library)
             defer {
+                browserTrackRevision &+= 1
                 localCueInputGeneration &+= 1
                 loadedTrackCache.removeAll(keepingCapacity: true)
                 libraryObservation.didSet(self, keyPath: \.library)
@@ -119,8 +123,29 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         _ = musicLibraryCatalogVersion
         return storedMusicLibraryCatalog.map { BackgroundOwnedValue($0) }
     }
-    private var loadedWaveforms: [String: AudioAnalysis] = [:] {
-        didSet { loadedTrackCache.removeAll(keepingCapacity: true) }
+    @ObservationIgnored private var loadedWaveforms: [String: AudioAnalysis] = [:]
+    private let deckTrackIDs = DeckLoadValues<String>(same: ==)
+    private let waveformRevisions = DeckLoadValues<UInt64>()
+    func cachedNativePreview(for track: Track) -> Track? {
+        let source = track.analysis
+        guard let cached = loadedWaveforms[track.id], let reference = source.waveformReference,
+            reference == cached.waveformReference, cached.configurationID == source.configurationID,
+            source.waveformDecodedFrames == nil, cached.waveformDecodedFrames == nil,
+            !cached.waveform.isEmpty, cached.channelCount == source.channelCount,
+            WaveformIndexKey(cached).hasSameSource(as: WaveformIndexKey(source))
+        else { return nil }
+        var preview = track
+        preview.analysis = source.replacingWaveform(cached.waveform)
+        return preview
+    }
+
+    private func cacheWaveform(_ analysis: AudioAnalysis, for id: String) {
+        loadedWaveforms[id] = analysis
+        // Two decks can share one recording. Refresh both only when their waveform changes.
+        for deck in DeckID.allCases where loaded[deck] == id {
+            loadedTrackCache[deck] = nil
+            waveformRevisions[deck] = (waveformRevisions[deck] ?? 0) &+ 1
+        }
     }
     public private(set) var preparingWaveforms: Set<String> = []
     public private(set) var preparingSourceActions: Set<DeckID> = []
@@ -144,8 +169,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public var loaded: [DeckID: String] = [:] {
         didSet {
             if loaded != oldValue { gridSyncDeckGeneration.withLock { $0 &+= 1 } }
-            for deck in DeckID.allCases where loaded[deck] != nil && loaded[deck] != oldValue[deck] {
-                lastLoadedDeck = deck
+            for deck in DeckID.allCases where loaded[deck] != oldValue[deck] {
+                loadedTrackCache[deck] = nil
+                deckTrackIDs[deck] = loaded[deck]
+                if loaded[deck] != nil { lastLoadedDeck = deck }
             }
         }
     }
@@ -199,7 +226,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         guard let presentation, presentation == currentLibraryLoadPresentation() else { return }
         browserVisible = false
         selectedTrackID = nil
+        browserLoadDismissals.send()
     }
+    @ObservationIgnored let browserLoadDismissals = PassthroughSubject<Void, Never>()
     @ObservationIgnored public private(set) var browserPresentationID = UUID()
     @ObservationIgnored let browserPresentationRequests = PassthroughSubject<UUID, Never>()
     @ObservationIgnored let deckPanelShortcuts = PassthroughSubject<(deck: DeckID, panel: DeckPanelShortcut), Never>()
@@ -463,12 +492,23 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     let importAccess = SecurityScopedFileAccess()
     private let musicImportFileWork = BackgroundFileWork(label: "org.generikdj.music-import-cleanup")
     @ObservationIgnored private let keyImportFileWork = BackgroundFileWork(label: "org.generikdj.key-import")
-    public var preparingPlayback: Set<DeckID> = []
-    public internal(set) var pendingNativeWaveforms: [DeckID: Track] = [:]
+    public var preparingPlayback: Set<DeckID> = [] {
+        didSet { updatePreparingDecks(preparingPlayback.symmetricDifference(oldValue)) }
+    }
+    public let pendingNativeWaveforms = DeckLoadValues<Track>()
     @ObservationIgnored var nativePreviewTasks: [DeckID: Task<Void, Never>] = [:]
-    public internal(set) var pendingNativeSelection: [DeckID: MusicLibraryItem] = [:]
+    public let pendingNativeSelection = DeckLoadValues<MusicLibraryItem>(same: ==)
     public internal(set) var trackLoadFailures: [DeckID: String] = [:]
-    var preparingNativeMusic: Set<DeckID> = []
+    var preparingNativeMusic: Set<DeckID> = [] {
+        didSet { updatePreparingDecks(preparingNativeMusic.symmetricDifference(oldValue)) }
+    }
+    private let preparingDecks = DeckLoadValues<Bool>(same: ==)
+    private func updatePreparingDecks(_ changed: Set<DeckID>) {
+        for deck in changed {
+            preparingDecks[deck] = preparingPlayback.contains(deck) || preparingNativeMusic.contains(deck)
+        }
+    }
+    func isPreparingTrack(_ deck: DeckID) -> Bool { preparingDecks[deck] == true }
     public var preparingTrack: Set<DeckID> { preparingPlayback.union(preparingNativeMusic) }
     public var previewing: Set<DeckID> = [] {
         didSet {
@@ -493,7 +533,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     var stoppedStripePlayheads: [DeckID: StoppedStripePlayhead] = [:]
 
     func stoppedStripeGeneration(_ deck: DeckID) -> UInt64? {
-        guard !editing.contains(deck), !frozen.contains(deck), !preparingTrack.contains(deck),
+        guard !editing.contains(deck), !frozen.contains(deck), !isPreparingTrack(deck),
               pendingNativeSelection[deck] == nil, let generation = waveformPlayback(deck)?.generation,
               let state = playback.core.snapshot()?[deck], state.generation == generation,
               state.phase == .ready || state.phase == .paused, !state.touchActive else { return nil }
@@ -546,7 +586,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if s4StripePreviews[deck] != nil && s4Controls.gridEditing.contains(deck) { return false }
         #endif
         return releasedStripePreviews.contains(deck) && previewing.contains(deck) && !editing.contains(deck)
-            && !frozen.contains(deck) && !preparingTrack.contains(deck) && pendingNativeSelection[deck] == nil
+            && !frozen.contains(deck) && !isPreparingTrack(deck) && pendingNativeSelection[deck] == nil
     }
     let controlDisplay = PlaybackControlDisplay()
     @ObservationIgnored let mixerFaderInputs = MixerFaderInputValues()
@@ -1143,9 +1183,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         var track: Track
         var generation: UInt64?
     }
-    private var loadPreparations: [DeckID: LoadPreparation] = [:] {
-        didSet { loadedTrackCache.removeAll(keepingCapacity: true) }
-    }
+    @ObservationIgnored private lazy var loadPreparations = DeckLoadValues<LoadPreparation>(
+        changed: { [weak self] deck in self?.loadedTrackCache[deck] = nil })
     @ObservationIgnored private var committedPreparations: [DeckID: LoadPreparation] = [:]
     private struct FrozenLoadView {
         let token: UUID
@@ -1253,7 +1292,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if usesIPadRecommendationHistory { openIPadRecommendationHistory() }
     }
     public func track(_ deck: DeckID) -> Track? {
-        guard let id = loaded[deck] else { return nil }
+        guard let id = deckTrackIDs[deck] else { return nil }
+        _ = waveformRevisions[deck]
         let pin = loadPreparations[deck]
         // A history write does not change the prepared track.
         if pin?.track.id != id { libraryObservation.access(self, keyPath: \.library) }
@@ -1275,7 +1315,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         for deck in DeckID.allCases {
             guard let track = track(deck) else { continue }
             let hydrated = try await store.hydrateAsync(track)
-            if loaded[deck] == track.id { loadedWaveforms[track.id] = hydrated.analysis }
+            if loaded[deck] == track.id { cacheWaveform(hydrated.analysis, for: track.id) }
         }
         let retained = Set(loaded.values)
         loadedWaveforms = loadedWaveforms.filter { retained.contains($0.key) }
@@ -1284,7 +1324,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     func loadIdentity(_ deck: DeckID) -> UUID? { loadPreparations[deck]?.token }
 
     func waveformPlayback(_ deck: DeckID) -> DeckPlaybackSnapshot? {
-        guard !preparingPlayback.contains(deck), !preparingNativeMusic.contains(deck),
+        guard !isPreparingTrack(deck),
             let generation = loadPreparations[deck]?.generation,
             let state = playbackSnapshot?[deck], state.generation == generation
         else { return nil }
@@ -1292,7 +1332,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     func waveformTransport(_ deck: DeckID) -> WaveformTransportDisplay? {
-        guard !preparingPlayback.contains(deck), !preparingNativeMusic.contains(deck),
+        guard !isPreparingTrack(deck),
             let generation = loadPreparations[deck]?.generation,
             let state = controlDisplay[deck].waveformTransport, state.generation == generation
         else { return nil }
@@ -1826,19 +1866,20 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         if let nativeLoadOwner { performanceHealth.bindWaveform(token, deck: deck, owner: nativeLoadOwner) }
         loadPreparations[deck] = .init(token: token, track: track)
-        loaded[deck] = trackID
-        stoppedStripePlayheads[deck] = nil
-        viewport[deck] = sourceFrame
-        gridDraft[deck] = pendingPreparations[trackID]?.value.grid
-        gridGestureDraft[deck] = nil
+        if loaded[deck] != trackID { loaded[deck] = trackID }
+        if stoppedStripePlayheads[deck] != nil { stoppedStripePlayheads[deck] = nil }
+        if viewport[deck] != sourceFrame { viewport[deck] = sourceFrame }
+        let draft = pendingPreparations[trackID]?.value.grid
+        if gridDraft[deck] != draft { gridDraft[deck] = draft }
+        if gridGestureDraft[deck] != nil { gridGestureDraft[deck] = nil }
         gridViewportBeforeInspection[deck] = nil
         stopGridInspectionMotion(deck: deck)
-        gridInspectionZoom[deck] = nil
-        editing.remove(deck)
-        frozen.remove(deck)
-        frozenOnLoad.remove(deck)
-        superSlicerRows[deck] = nil
-        previewing.remove(deck)
+        if gridInspectionZoom[deck] != nil { gridInspectionZoom[deck] = nil }
+        if editing.contains(deck) { editing.remove(deck) }
+        if frozen.contains(deck) { frozen.remove(deck) }
+        if frozenOnLoad.contains(deck) { frozenOnLoad.remove(deck) }
+        if superSlicerRows[deck] != nil { superSlicerRows[deck] = nil }
+        if previewing.contains(deck) { previewing.remove(deck) }
         preparingPlayback.insert(deck)
         let event = PerformanceEvent(
             sessionID: sessionID, kind: .load, timestamp: Date(), fromTrackID: loaded[deck.opposite],
@@ -1850,7 +1891,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             WaveformIndexKey(preview.analysis).hasSameSource(as: WaveformIndexKey(track.analysis)),
             !preview.analysis.waveform.isEmpty
         {
-            loadedWaveforms[trackID] = preview.analysis
+            if cachedNativePreview(for: track) == nil {
+                cacheWaveform(preview.analysis, for: trackID)
+            }
         }
         prepareWaveform(track)
         let previous = playbackLoads
@@ -1898,7 +1941,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         self.committedFrozenViews[deck] = frozenView
                         self.committedTrackIDs[deck] = trackID
                         self.recordDeckRecall(deck: deck, track: acceptedTrack, state: recallState)
-                        self.trackLoadFailures[deck] = nil
+                        if self.trackLoadFailures[deck] != nil { self.trackLoadFailures[deck] = nil }
                         #if os(iOS)
                             if deck.transportIndex < 2, self.s2MK1Bridge?.isReceiving == true {
                                 self.primeS4Mixer(deck, stateKey: \.s2MK1Performance)
@@ -2054,7 +2097,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         else { return }
                         var value = value
                         value.waveformReference = track.analysis.waveformReference
-                        self.loadedWaveforms[track.id] = value
+                        self.cacheWaveform(value, for: track.id)
                     }
                 }
                 try await WaveformWork.waitUntilIdle(core, scope: scope)
@@ -2076,7 +2119,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         self.committedPreparations[target] = pin
                     }
                 }
-                self.loadedWaveforms[track.id] = full
+                self.cacheWaveform(full, for: track.id)
             } catch is CancellationError {} catch {
                 self.logAnalysis("Waveform unavailable for \(track.title): \(error.localizedDescription)")
             }
@@ -2103,7 +2146,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     func scheduleDeckAnalysis(deck: DeckID) {
-        guard !waveformShutdown, !playback.core.performanceWorkGate.isProtected, !arrangementPlaybackActive, !preparingTrack.contains(deck),
+        guard !waveformShutdown, !playback.core.performanceWorkGate.isProtected, !arrangementPlaybackActive, !isPreparingTrack(deck),
             deckAnalysisTasks[deck] == nil, let pin = loadPreparations[deck], let generation = pin.generation,
             deckAnalysisAttempts[deck] != pin.token,
             pin.track.needsFullPreparationAnalysis
@@ -2261,7 +2304,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 let hydrated = try await storage.hydrateAsync(track)
                 guard !Task.isCancelled, let self, self.waveformRequests[id] == request, self.loaded.values.contains(id)
                 else { return }
-                self.loadedWaveforms[id] = hydrated.analysis
+                self.cacheWaveform(hydrated.analysis, for: id)
             } catch is CancellationError {} catch {
                 if let self, self.waveformRequests[id] == request, self.loaded.values.contains(id) {
                     self.status = "Waveform unavailable: \(error.localizedDescription)"
@@ -2507,7 +2550,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     #if os(iOS)
         func ejectNativeTraktorDeck(_ deck: DeckID) {
-            guard !arrangementPlaybackActive, !preparingTrack.contains(deck),
+            guard !arrangementPlaybackActive, !isPreparingTrack(deck),
                 let state = playbackSnapshot?[deck], state.phase != .empty
             else { return }
             guard !state.phase.active else {
@@ -2751,7 +2794,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         guard !snapshot.anyDeckActive, !snapshot.clockRunning, !isRecording, !recordingFinishing,
             !playback.core.performanceWorkGate.isProtected
         else { return }
-        for deck in snapshot.deckIDs where !preparingTrack.contains(deck) && !preparingPlayback.contains(deck) {
+        for deck in snapshot.deckIDs where !isPreparingTrack(deck) && !preparingPlayback.contains(deck) {
             let cues = loaded[deck].flatMap { performance.cues[$0] } ?? [:]
             let frames = cues.compactMapValues { cue in
                 cue.loopEnd != nil && cue.frame.isFinite ? boundedFrame(cue.frame, deck: deck) : nil

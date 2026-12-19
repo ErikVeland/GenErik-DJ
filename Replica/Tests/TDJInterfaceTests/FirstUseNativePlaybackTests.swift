@@ -412,6 +412,14 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
         let keptWaveform = model.track(.b)?.analysis.waveform == preview.analysis.waveform
         #expect(keptWaveform)
         #expect(model.browserVisible)
+        let warmGate = AsyncStream<Void>.makeStream()
+        provider.openingGate = warmGate.stream
+        model.loadNativeMusic(provider.item, deck: .b)
+        #expect(model.pendingNativeWaveforms[.b]?.analysis.waveform == preview.analysis.waveform)
+        #expect(model.nativePreviewTasks[.b] == nil)
+        warmGate.continuation.finish()
+        await model.flushWrites()
+        #expect(model.track(.b)?.analysis.waveform == preview.analysis.waveform)
     }
     await model.finishForShutdown()
 }
