@@ -464,8 +464,10 @@ private let surface = PerformancePalette.panel
                                 model: model, panelsA: upper == .a ? deckAPanels : deckCPanels,
                                 panelsB: lower == .b ? deckBPanels : deckDPanels, deckA: upper, deckB: lower,
                                 geometry: PerformanceDockGeometry(
-                                    width: space.size.width, height: workspace.deckArea.height,
+                                    width: space.size.width, height: layoutHeight,
                                     deckBoundary: split.handle.midY, edgeAligned: innerPhone))
+                                .opacity(hiddenDecks ? 0 : 1)
+                                .allowsHitTesting(!hiddenDecks).accessibilityHidden(hiddenDecks)
                         }
                     }.frame(width: space.size.width, height: workspaceSize.height, alignment: .topLeading).environment(
                         \.performancePanelPortrait, space.size.width < workspaceSize.height
