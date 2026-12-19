@@ -102,7 +102,7 @@ struct ArrangementColourRegion {
     private var preparationKey: String {
         guard let track = model.track(deck) else { return "" }
         return track.id
-            + (model.preparingPlayback.contains(deck)
+            + (model.isPreparingTrack(deck)
                 ? "-loading" : track.analysis.waveform.isEmpty ? "-waiting" : "-ready")
             + (model.nativeWaveformCacheReady[deck]?.uuidString ?? "")
     }

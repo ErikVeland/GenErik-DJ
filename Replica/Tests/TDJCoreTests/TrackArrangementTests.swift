@@ -4,6 +4,26 @@ import XCTest
 
 final class TrackArrangementTests: XCTestCase {
     let rate = 1000.0
+    func testWaveformPreviewStopsBetweenWindowsAndPreservesPartialTail() throws {
+        let analysis = AudioAnalysis(
+            implementation: "fixture", configurationID: "fixture", contentSHA256: "fixture", sampleRate: rate,
+            frameCount: 41_234, channelCount: 1, waveformFramesPerBin: 1,
+            waveform: (0..<41_234).map {
+                .init(minimum: -0.8, maximum: 0.8, rms: $0 < 12_000 ? 0.1 : ($0 < 40_731 ? 0.8 : 0))
+            },
+            bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        var checks = 0
+        XCTAssertThrowsError(try TrackArrangement.waveformArrangement(analysis: analysis, context: .init()) {
+            checks += 1
+            if checks == 2 { throw CancellationError() }
+        }) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(checks, 2)
+        let value = TrackArrangement.prepare(analysis: analysis)
+        XCTAssertEqual(value.musicalEnd, 40_731)
+        XCTAssertEqual(value.sections.map(\.start), [0, 12_000])
+        XCTAssertEqual(value.sections.last?.end, 41_234)
+    }
+
     func testWarningThresholdsAndLoopRelease() throws {
         let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
         let timing = BeatTiming(fixed: grid)

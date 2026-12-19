@@ -34,6 +34,7 @@ import Testing
     try #require(core.snapshot()?.a.phase == .playing)
     await model.prepareArrangement(deck: .a)
     let url = model.arrangementURL(track.id)
+    #expect(model.arrangements[track.id] == nil)
     #expect(!FileManager.default.fileExists(atPath: url.path))
 
     try core.stopAll()
@@ -53,6 +54,21 @@ import Testing
     }
     #expect(core.performanceWorkGate.isProtected)
     await model.finishForShutdown()
+}
+
+@Test @MainActor func shutdownCancelsArrangementAndRejectsLatePreparation() async throws {
+    let (model, root, track) = try await arrangementFixture(prepareSections: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let work = Task<ArrangementPreparationResult, Never> {
+        try? await Task.sleep(for: .seconds(2))
+        return .cancelled
+    }
+    defer { work.cancel() }
+    model.arrangementTasks[track.id] = work
+    await model.finishForShutdown()
+    #expect(work.isCancelled)
+    await model.prepareArrangement(deck: .a)
+    #expect(model.arrangements[track.id] == nil)
 }
 
 @Test @MainActor func arrangementEditsPersistWithoutChangingHotCuesOrGrid() async throws {

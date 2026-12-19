@@ -132,4 +132,7 @@ private final class ReplayRead: @unchecked Sendable {
     }
     print("After shutdown initial=\(initialBytes) remaining=\(tdj_stream_reserved_pcm_bytes()) "
         + "sessionAlive=\(session != nil) controllerAlive=\(controller != nil)")
+    #expect(tdj_stream_reserved_pcm_bytes() == initialBytes)
+    #expect(session == nil)
+    #expect(controller == nil)
 }

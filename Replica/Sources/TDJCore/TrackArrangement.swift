@@ -194,6 +194,12 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
             result.alignGeneratedSectionsAndMarkers(analysis: a, context: context)
             return result
         }
+        return waveformArrangement(analysis: a, context: context) {}
+    }
+
+    package static func waveformArrangement(
+        analysis a: AudioAnalysis, context: MusicalStructureContext, checkWorkAllowed: () throws -> Void
+    ) rethrows -> Self {
         let end = Double(a.frameCount)
         guard a.sampleRate > 0, end > 0, !a.waveform.isEmpty else {
             return .init(
@@ -201,17 +207,39 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
                 rhythmicEnd: nil)
         }
         let binFrames = Double(max(1, a.waveformFramesPerBin))
-        let peak = a.waveform.map { Double($0.rms) }.max() ?? 0
-        let last = a.waveform.lastIndex { Double($0.rms) > max(0.0001, peak * 0.015) }
-        let musicalEnd = min(end, Double((last ?? (a.waveform.count - 1)) + 1) * binFrames)
         let window = max(1, Int(2 * a.sampleRate / binFrames))
+        var peak = 0.0
+        var total = 0.0
+        var prefix = [0.0]
+        prefix.reserveCapacity(1 + a.waveform.count / window)
+        var nextWindow = window
+        for (i, bin) in a.waveform.enumerated() {
+            if i.isMultiple(of: 4096) { try checkWorkAllowed() }
+            let level = Double(bin.rms)
+            peak = max(peak, level)
+            total += level
+            if i + 1 == nextWindow {
+                prefix.append(total)
+                nextWindow += window
+            }
+        }
+        let threshold = max(0.0001, peak * 0.015)
+        var last = a.waveform.count - 1
+        for i in a.waveform.indices.reversed() {
+            if i.isMultiple(of: 4096) { try checkWorkAllowed() }
+            if Double(a.waveform[i].rms) > threshold {
+                last = i
+                break
+            }
+        }
+        let musicalEnd = min(end, Double(last + 1) * binFrames)
         var boundaries = [0.0]
         if a.waveform.count > window * 2 {
-            var prefix = [0.0]
-            for bin in a.waveform { prefix.append(prefix.last! + Double(bin.rms)) }
             for i in stride(from: window, to: a.waveform.count - window, by: window) {
-                let before = (prefix[i] - prefix[i - window]) / Double(window)
-                let after = (prefix[i + window] - prefix[i]) / Double(window)
+                let index = i / window
+                if index.isMultiple(of: 4096) { try checkWorkAllowed() }
+                let before = (prefix[index] - prefix[index - 1]) / Double(window)
+                let after = (prefix[index + 1] - prefix[index]) / Double(window)
                 let frame = Double(i) * binFrames
                 if abs(after - before) > max(0.02, peak * 0.22), frame - boundaries.last! >= 8 * a.sampleRate,
                     musicalEnd - frame >= 8 * a.sampleRate
@@ -220,6 +248,7 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
                 }
             }
         }
+        try checkWorkAllowed()
         var sections = [ArrangementSection]()
         for (i, start) in boundaries.enumerated() {
             sections.append(

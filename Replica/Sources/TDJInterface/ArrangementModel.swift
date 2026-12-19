@@ -184,10 +184,19 @@ extension ReplicaModel {
         installSectionCues(cache.arrangement, track: track, cachedCues: cache.automaticCues)
     }
 
+    private func showProvisionalArrangement(_ value: TrackArrangement, trackID: String) {
+        guard !Task.isCancelled, !loadedArrangementIsPaused, arrangements[trackID] == nil,
+            loaded.values.contains(trackID)
+        else { return }
+        arrangements[trackID] = value
+        arrangementVersions[trackID] = 1
+    }
+
     func prepareArrangement(deck: DeckID) async {
-        guard !preparingPlayback.contains(deck), let track = track(deck) else {
+        guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck), let track = track(deck) else {
             return
         }
+        let token = loadIdentity(deck)
         let id = track.id
         let analysis = track.analysis
         let canonical = library.track(id: id) ?? track
@@ -199,17 +208,13 @@ extension ReplicaModel {
             return
         }
         let old = await readArrangementCache(track: track)
-        guard !Task.isCancelled, loaded[deck] == id else { return }
-        if arrangements[id] == nil {
-            if let old {
-                arrangements[id] = old.arrangement
-                arrangementContexts[id] = old.context
-                arrangementVersions[id] =
-                    old.configuration == analysis.configurationID && old.context == context ? old.version : 1
-            } else if !analysis.waveform.isEmpty {
-                arrangements[id] = TrackArrangement.prepare(analysis: analysis, context: context)
-                arrangementVersions[id] = 1
-            }
+        guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck),
+            loaded[deck] == id, loadIdentity(deck) == token
+        else { return }
+        if arrangements[id] == nil, let old {
+            arrangements[id] = old.arrangement
+            arrangementContexts[id] = old.context
+            arrangementVersions[id] = old.isCurrent(for: analysis, context: context) ? old.version : 1
         }
         if arrangementVersions[id] == MusicalStructureAnalyzer.version, arrangementContexts[id] == context,
             let value = arrangements[id]
@@ -226,13 +231,25 @@ extension ReplicaModel {
             arrangementTasks[id]?.cancel()
             let pcm = BandWaveforms.cacheURL(track: track, store: store)
             let core = playback.core
+            let needsPreview = arrangements[id] == nil
             let libraryWork = Array(nativeMusic.analyses.values)
             if !libraryWork.isEmpty { cancelNativeMusicAnalysis() }
-            task = Task.detached(priority: .utility) {
+            task = Task.detached(priority: .utility) { [weak self] in
                 for work in libraryWork { await work.value }
                 let playbackIsBusy: @Sendable () -> Bool = {
                     WaveformWork.isPaused(core, scope: .stoppedDecks)
                 }
+                if needsPreview {
+                    do {
+                        let preview = try TrackArrangement.waveformArrangement(analysis: analysis, context: context) {
+                            try WaveformWork.check(core, scope: .stoppedDecks)
+                        }
+                        await self?.showProvisionalArrangement(preview, trackID: id)
+                    } catch {
+                        return .cancelled
+                    }
+                }
+                guard !Task.isCancelled, !playbackIsBusy() else { return .cancelled }
                 let deadline = Date().addingTimeInterval(30)
                 while !BandWaveforms.hasCompleteCache(at: pcm, frameCount: analysis.frameCount) {
                     guard !Task.isCancelled, !playbackIsBusy() else { return .cancelled }
@@ -264,6 +281,7 @@ extension ReplicaModel {
         }
         defer { if finishedTask { startNativeMusicAnalysis() } }
         guard !Task.isCancelled, !task.isCancelled, !loadedArrangementIsPaused, loaded[deck] == id,
+            !isPreparingTrack(deck), loadIdentity(deck) == token,
             self.track(deck).map({ MusicalStructureContext(track: library.track(id: $0.id) ?? $0) }) == context
         else { return }
         switch result {

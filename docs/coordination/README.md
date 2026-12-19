@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**Mac tests during the gig.** The [catalogue reader](r1113-shared-analysis.md) can now use verified version 6 sections. [Deck updates](r1114-load-display.md) are more selective. [Shutdown](r1115-arrangement-shutdown.md) released the audio buffers after 120 and 240 loads. These changes await A10X testing.
+
 **Build 418 handed back at 18:24 Brisbane on 19 December.** Normal DJ workspace verified. Device testing stopped for departure. [Load timings](r1111-post-sync.md) · [Music coverage](r1112-analysis-readback.md)
 
 **A10X release blocker.** Build 400 stopped updating the display for 102.31 seconds with deck B playing. SwiftUI observation cleanup accounted for 35 of 43 CPU samples. The waveform change awaits acceptance. [Incident report and comparison](r1110-a10x-stalls.md)

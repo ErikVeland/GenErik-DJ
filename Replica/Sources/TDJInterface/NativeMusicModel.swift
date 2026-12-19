@@ -915,13 +915,11 @@ extension ReplicaModel {
         preparingNativeMusic.removeAll()
     }
 
-    func closeNativeMusic() async {
+    func beginNativeMusicShutdown() {
         nativeMusic.closed = true
         nativeMusic.wanted = false
         cancelNativeMusicAnalysis()
         cancelPendingNativeMusicLoads()
-        await flushNativeMusicLoads()
-        await flushNativeMusicAnalysis()
     }
 
     func withNativeAudio<Value: Sendable>(

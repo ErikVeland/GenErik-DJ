@@ -25,6 +25,8 @@ Fourteen focused tests passed. The tests covered opt-out, simultaneous results, 
 
 These counts overlap. The local files cover 22 of the 80 registered crate tracks missing deep analysis. The seed plan covers none of those 80. The Mac retains the 103 verified archive pairs in the private folder `TestBuilds/r1113/local/archive`. No results were sent. See `TestBuilds/r1113/compare.log`, `replay4.log` and `local4.log`. The replay test reads the directory specified by `TDJ_POOL_AUDIT_FIXTURE`.
 
+The private reports are `TestBuilds/r1113/Crate matches.csv` and `TestBuilds/r1113/Library matches.csv`. They list 138 distinct crate entries and all 7,208 Music entries. The separate local files matched 15 of 46 missing deep results in H&D 00 Floor Run, seven of 34 in FNAF 00 Floor Run and none of four in FNAF Priority Requests. The 15 unregistered requests still need audio identities.
+
 ## Device checks after the gig
 
 Verify the signed app's CloudKit environment and the user's opt-in state. Check an exact public match and a known miss. Interrupt a page with a load. Check the saved cursor, grid, waveform, sections and actionable cues after restart. Repeat the crate audit separately from timed playback. The offline replay cannot show current CloudKit availability, device adoption or musical accuracy.

@@ -641,13 +641,18 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         for writer in Array(arrangementWriters.values) { await writer.flush() }
     }
     public func finishForShutdown() async {
+        waveformShutdown = true
+        beginNativeMusicShutdown()
+        let sectionTasks = Array(arrangementTasks.values)
+        for task in sectionTasks { task.cancel() }
+        stopAutomaticPreparationSharing()
         savePerformanceHealth(force: true)
         await performanceHealthWriter.flush()
-        stopAutomaticPreparationSharing()
+        for task in sectionTasks { _ = await task.value }
+        await sharedAnalysisPageTask?.value
         await macSourceTransferWork?.value
         await cloudTask?.value
         pauseDeckRecall()
-        waveformShutdown = true
         let magneticTasks = magneticGridPreparation.values.map(\.task)
         for task in magneticTasks { task.cancel() }
         for task in magneticTasks { await task.value }
@@ -662,7 +667,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         preparingWaveforms.removeAll()
         stopAudio()
         cancelMusicLibraryImport()
-        await closeNativeMusic()
+        await flushNativeMusicLoads()
+        await flushNativeMusicAnalysis()
         await flushMusicLibraryImport()
         await playback.finishRecording()
         await flushPreferenceWrites()
