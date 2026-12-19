@@ -154,7 +154,8 @@ extension ReplicaModel {
             let display = controlDisplay[deck]
             display.updateTime(frame: frame, scale: DeckTimeScale(analysis: track?.analysis))
             let bpm = (gridDraft[deck] ?? track?.grid).map { grid in
-                (state?.adaptiveMap?.bpm(atFrame: frame) ?? grid.bpm) * display.speed
+                let sourceBPM = state?.synced == true ? state?.adaptiveMap?.bpm(atFrame: frame) ?? grid.bpm : grid.bpm
+                return sourceBPM * display.speed
             }
             display.updateTempo(bpm)
             let ending = track.flatMap { arrangementCueTimeline(deck: deck, track: $0) }

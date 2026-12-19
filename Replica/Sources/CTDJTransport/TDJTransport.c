@@ -8506,7 +8506,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
             return TDJ_OK;
         deck proposed = *d;
         if (!c.flag)
-            proposed.free_rate = d->state == TDJ_PLAYING ? deck_source_rate(d, e->bpm) : 1;
+            proposed.free_rate = 1;
         proposed.synced = c.flag != 0;
         clear_saved_loop_tempo_changes(&proposed);
         proposed.held_stutter_rate = 0;

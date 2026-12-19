@@ -996,3 +996,30 @@ enum GridResetAudioCase: CaseIterable {
     #expect(abs(core.renderOffline(frames: 256).left.last ?? 0) > 0.001)
     #expect(core.snapshot()?.a.mixer.cue == true)
 }
+
+
+@Test(arguments: [false, true]) func syncOffRestoresOriginalTempoWithoutSeeking(playing: Bool) throws {
+    let (core, a, b) = try pair()
+    try core.setMasterBPM(120)
+    if playing {
+        try core.play(deck: .b, generation: b)
+        _ = core.renderOffline(frames: 1_024)
+    }
+    core.processControlsWhileIdle()
+    let before = try #require(core.snapshot())
+    #expect(before.b.synced)
+    #expect(abs(before.b.speed - 120.0 / 128.0) < 0.0001)
+    _ = core.acknowledgements()
+    try core.setSync(false, deck: .b, generation: b)
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+    #expect(!after.b.synced)
+    #expect(after.b.speed == 1)
+    #expect(after.b.freeRate == 1)
+    #expect(after.b.sourceBPM == 128)
+    #expect(after.b.sourceFrame == before.b.sourceFrame)
+    #expect(after.b.phase == before.b.phase)
+    #expect(after.a.generation == a)
+    #expect(after.masterBPM == before.masterBPM)
+}

@@ -137,7 +137,7 @@ extension SourceControl {
             if enabled != state.synced {
                 if enabled, state.sourceBPM > 0 {
                     target.speed = snapshot.masterBPM / state.sourceBPM
-                } else if !enabled, state.phase != .playing {
+                } else if !enabled {
                     target.speed = 1
                 }
             }

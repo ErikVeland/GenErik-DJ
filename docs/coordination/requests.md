@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1119 | Sync Off | Restore the source BPM on the first off press, without seeking or changing the other deck. | Focused host checks; verify on A10X after the gig. |
 | R1118 | Playlist position | Return to the last visible track when opening a playlist again. | Focused host check; follow up on the A10X after the gig. |
 | R1117 | Pool upgrades | Preserve the source version of recovered sections through edits. | [Mac audit and upgrade checks passed](r1113-shared-analysis.md). Verify a current public record and the iPad audit after the gig. |
 | R1116 | Waveform and controls | Keep the playing deck responsive when another track receives sections or finishes waveform preparation. | [Mac observation checks and 240 loads passed](r1114-load-display.md). Repeat the A10X comparison after the gig. |
