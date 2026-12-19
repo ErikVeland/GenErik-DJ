@@ -255,6 +255,9 @@ private let surface = PerformancePalette.panel
                     let layoutHeight = workspace.deckLayoutHeight(
                         keepHiddenLayout: skipLivePanelAnimation && !fourDecks && !libraryPanel.isDragging)
                     let hiddenDecks = layoutHeight > workspace.deckArea.height
+                    let retainBrowser = skipLivePanelAnimation && !fourDecks
+                        && !libraryPanel.isDragging && libraryPanel.extent == 0
+                    let browserHeight = retainBrowser ? libraryPanel.tabletContentHeight : workspace.libraryArea.height
                     let split = deckSplit.geometry(
                         width: workspace.deckArea.width - 2 * deckInset, height: layoutHeight,
                         handleExtent: handleExtent)
@@ -359,7 +362,6 @@ private let surface = PerformancePalette.panel
                                 }
                             }.padding(.horizontal, deckInset)
                                 .frame(width: workspace.deckArea.width, height: layoutHeight)
-                                .frame(height: workspace.deckArea.height, alignment: .top)
                                 .clipped().allowsHitTesting(!hiddenDecks).accessibilityHidden(hiddenDecks)
                             if !innerPhone {
                                 TouchPanelHandle(
@@ -410,13 +412,14 @@ private let surface = PerformancePalette.panel
                             ).environment(\.loadDeckTargets, .init(upper: upper, lower: lower))
                             .frame(height: isPhone ? libraryPanel.contentHeight : libraryPanel.tabletContentHeight, alignment: .top)
                             .frame(
-                                width: workspace.libraryArea.width, height: workspace.libraryArea.height,
+                                width: workspace.libraryArea.width, height: browserHeight,
                                 alignment: .top
                             ).clipped().allowsHitTesting(libraryPanel.acceptsContentInput || libraryPanel.isDragging).disabled(
                                 !libraryPanel.acceptsContentInput && !libraryPanel.isDragging
                                     && !(skipLivePanelAnimation && libraryPanel.extent == 0)
                             ).accessibilityHidden(!libraryPanel.acceptsContentInput)
-                        }.frame(width: space.size.width, height: workspaceSize.height, alignment: .topLeading)
+                        }.offset(y: hiddenDecks ? -layoutHeight : 0)
+                            .frame(width: space.size.width, height: workspaceSize.height, alignment: .topLeading)
                             .clipped().animation(
                                 reduceMotion || libraryPanel.isDragging || deckSplit.isDragging || skipLivePanelAnimation
                                     ? nil : .smooth(

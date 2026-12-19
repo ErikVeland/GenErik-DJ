@@ -1,0 +1,26 @@
+{
+  "notes": "R1111 Retain side control geometry while the iPad browser covers the decks",
+  "sourceCommit": "0fccc09cf9cfc70db056d8f781a9c354eadb61f3",
+  "sourceSHA256": "a4b5ed49a10bfb31931a328d08b2470f46a031bd2ceefb1e770dcc3ae41c465e",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 98.88,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-417.log",
+  "build": 417,
+  "app": "TestBuilds/ipad/417/GenErikDJ.app",
+  "appSHA256": "cf7cdba31d5eb66d58039f0f692c1ad7cae597cc5d6de241341939bf0d67b73e",
+  "state": "testing",
+  "createdUTC": "2026-12-19T08:15:16.710342+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/417/GenErikDJ.app.dSYM",
+    "sha256": "c039230982367632cf58116b50df14cca089a24e5b9191c6995933dc1ac15433",
+    "uuids": {
+      "arm64": "356FDFD0-FB59-3186-87A6-31FD83815DA1"
+    }
+  },
+  "installedUTC": "2026-12-19T08:15:31.069796+00:00",
+  "launchedUTC": "2026-12-19T08:15:31.529753+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
