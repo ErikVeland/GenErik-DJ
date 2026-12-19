@@ -20,6 +20,13 @@ struct LibraryBrowserRequest: Hashable {
             && catalogueVersion == previous.catalogueVersion && hintsVersion == previous.hintsVersion
     }
 
+    var playlistScrollID: String? {
+        guard category == .playlists, suggestionIDs == nil,
+            query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return group
+    }
+
     func resetsScroll(comparedTo previous: Self?) -> Bool {
         guard let previous else { return true }
         return query != previous.query || sort != previous.sort || reversed != previous.reversed || category != previous.category
@@ -33,5 +40,20 @@ enum LibraryHeaderSwipeAction: Equatable {
     static func resolve(horizontal: Double, vertical: Double, searchFocused: Bool) -> Self {
         guard vertical > 36, vertical > abs(horizontal) else { return .none }
         return searchFocused ? .dismissKeyboard : .closeLibrary
+    }
+}
+
+
+/// Keep the visible row per playlist for this app session, including across browser layouts.
+struct PlaylistScrollHistory {
+    private var rows: [String: String] = [:]
+
+    mutating func remember(_ row: String, in playlist: String) {
+        rows[playlist] = row
+    }
+
+    func restore(_ playlist: String, exists: (String) -> Bool) -> String? {
+        guard let row = rows[playlist], exists(row) else { return nil }
+        return row
     }
 }

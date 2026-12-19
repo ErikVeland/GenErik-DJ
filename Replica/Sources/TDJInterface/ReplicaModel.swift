@@ -234,6 +234,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public var gridDraft: [DeckID: BeatGrid] = [:]
     var gridGestureDraft: [DeckID: BeatGrid] = [:]
     public var editing: Set<DeckID> = []
+    @ObservationIgnored var playlistScrollHistory = PlaylistScrollHistory()
     public var browserVisible = false {
         didSet { if oldValue != browserVisible { browserVisibilityID = UUID() } }
     }

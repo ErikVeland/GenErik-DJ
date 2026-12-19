@@ -114,6 +114,8 @@ struct BrowserView: View {
     @Environment(\.snapshotCollectionProjection) private var snapshotProjection
     @State private var projection: LibraryBrowserProjection?
     @State private var projectionToken = UUID()
+    @State private var playlistScrollRow: String?
+    @State private var trackedPlaylist: String?
     @State private var playlistSave = LibraryBrowserPlaylistSave()
     private var entryCount: Int { snapshotProjection?.tracks.count ?? projection?.entries.count ?? 0 }
     private var libraryPresentation: LibraryBrowserPresentation {
@@ -808,9 +810,34 @@ extension BrowserView {
                                 Color.clear.frame(height: LibraryBrowserRowWindow.rowHeight)
                             }
                         }
-                    }
+                    }.scrollTargetLayout(isEnabled: displayedRequest?.playlistScrollID != nil)
                 }.scrollDismissesKeyboard(.interactively)
-                    .onChange(of: projectionToken) { _, _ in reader.scrollTo("librarySongsTop", anchor: .top) }
+                    .scrollPosition(id: $playlistScrollRow, anchor: .top)
+                    .onChange(of: projectionToken, initial: true) { _, _ in
+                        let playlist = displayedRequest?.playlistScrollID
+                        trackedPlaylist = playlist
+                        guard let playlist, let projection,
+                            let id = model.playlistScrollHistory.restore(playlist, exists: { id in
+                                projection.entries.contains { $0.id == id }
+                            })
+                        else {
+                            playlistScrollRow = nil
+                            reader.scrollTo("librarySongsTop", anchor: .top)
+                            return
+                        }
+                        playlistScrollRow = id
+                        reader.scrollTo(id, anchor: .top)
+                    }
+                    .onChange(of: playlistScrollRow) { _, row in
+                        guard displayedRequest == request, let playlist = trackedPlaylist,
+                            playlist == displayedRequest?.playlistScrollID, let row
+                        else { return }
+                        if row == "librarySongsTop", let first = projection?.entries.first?.id {
+                            model.playlistScrollHistory.remember(first, in: playlist)
+                        } else if row != "librarySongsTop" {
+                            model.playlistScrollHistory.remember(row, in: playlist)
+                        }
+                    }
                     #if os(iOS)
                         .onChange(of: s2ScrollID) { _, id in
                             if let id { reader.scrollTo(id) }

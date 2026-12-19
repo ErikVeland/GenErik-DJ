@@ -65,3 +65,14 @@ private func browserRequest(
         #expect(!changed.canFilterAllEntries(from: search))
     }
 }
+
+
+@Test func playlistPositionRemembersRealRowsIndependently() {
+    var history = PlaylistScrollHistory()
+    history.remember("track-7", in: "warm-up")
+    history.remember("track-2", in: "peak")
+    #expect(history.restore("warm-up", exists: ["track-8", "track-7"].contains) == "track-7")
+    #expect(history.restore("peak", exists: ["track-2"].contains) == "track-2")
+    #expect(history.restore("warm-up", exists: ["track-8"].contains) == nil)
+    #expect(history.restore("new", exists: { _ in true }) == nil)
+}

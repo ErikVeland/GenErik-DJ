@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1118 | Playlist position | Return to the last visible track when opening a playlist again. | Focused host check; follow up on the A10X after the gig. |
 | R1117 | Pool upgrades | Preserve the source version of recovered sections through edits. | [Mac audit and upgrade checks passed](r1113-shared-analysis.md). Verify a current public record and the iPad audit after the gig. |
 | R1116 | Waveform and controls | Keep the playing deck responsive when another track receives sections or finishes waveform preparation. | [Mac observation checks and 240 loads passed](r1114-load-display.md). Repeat the A10X comparison after the gig. |
 | R1115 | Shutdown and load work | Stop arrangement analysis from retaining a closed session. | [Mac replays and idle checks passed](r1115-arrangement-shutdown.md). Check playback and touch on A10X after the gig. |
