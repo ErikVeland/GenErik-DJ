@@ -382,3 +382,39 @@ func nativeWaveformPausesBetweenChunksAndCanResumeOrCancel(cancel: Bool) async t
     }
     #expect((try FileManager.default.contentsOfDirectory(atPath: root.path)).allSatisfy { !$0.hasSuffix(".partial") })
 }
+
+@Test func linkedMusicRequiresBothRegisteredRevisions() async throws {
+    let source = openingFixture()
+    let opening = try await NativePlaybackOpening.open(url: source, sourceIdentity: "fixture")
+    func item(_ id: String) -> MusicLibraryItem {
+        MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: id), title: "Same", artist: "Fixture",
+            assetURL: URL(string: "ipod-library://item/item.mp3?id=" + id), availability: .available)
+    }
+    let first = item("1"), second = item("2")
+    let catalog = MusicLibraryCatalog(items: [first, second], playlists: [])
+    var track = try Track(title: "Same", mediaFilename: "test.native", analysis: opening.analysis)
+    track.nativeLibraryOnly = true
+    track.nativeAudioFingerprint = opening.audioFingerprint
+    track.nativePlaybackIdentity = NativePlaybackOpening.revisionID(source: first.id,
+        url: try #require(first.assetURL), rate: opening.analysis.sampleRate, frames: opening.analysis.frameCount)
+    track.musicLibrarySources = [first.source, second.source]
+    #expect(!opening.matchesLinkedMusic(of: track, item: second, catalog: catalog))
+    let rate = opening.analysis.sampleRate, frames = opening.analysis.frameCount
+    let revision = NativePlaybackOpening.revisionID(source: second.id, url: try #require(second.assetURL),
+        rate: rate, frames: frames)
+    func matches(_ candidate: Track) -> Bool {
+        NativePlaybackOpening.matchesLinkedRevision(track: candidate, item: second, catalog: catalog,
+            rate: rate, frames: frames, fingerprint: opening.audioFingerprint, revision: revision)
+    }
+    #expect(matches(track))
+    var changed = track
+    changed.nativeAudioFingerprint = "other"
+    #expect(!matches(changed))
+    changed = track
+    changed.musicLibrarySources = [first.source]
+    #expect(!matches(changed))
+    changed = track
+    changed.nativePlaybackIdentity = NativePlaybackOpening.revisionID(source: first.id,
+        url: try #require(first.assetURL), rate: rate, frames: frames + 1)
+    #expect(!matches(changed))
+}

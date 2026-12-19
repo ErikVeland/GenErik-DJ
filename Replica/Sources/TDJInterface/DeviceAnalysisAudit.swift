@@ -89,7 +89,8 @@ public enum DeviceAnalysisAudit {
                     do {
                         let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
                         if let track, track.nativeLibraryOnly == true,
-                            !opening.matchesRegisteredSource(of: track) {
+                            !opening.matchesRegisteredSource(of: track),
+                            !opening.matchesLinkedMusic(of: track, item: item, catalog: catalog) {
                             issues.append("differentAudio")
                         }
                     } catch {

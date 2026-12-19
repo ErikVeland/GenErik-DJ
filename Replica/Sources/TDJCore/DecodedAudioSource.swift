@@ -266,6 +266,39 @@ public struct NativePlaybackOpening: Sendable {
         track.nativeLibraryOnly == true && track.analysis.sampleRate == analysis.sampleRate
             && track.nativePlaybackIdentity == analysis.contentSHA256 && track.nativeAudioFingerprint == audioFingerprint
     }
+    static func revisionID(
+        source: String, url: URL, rate: Double, frames: Int64, size: Int = 0, modified: Double = 0
+    ) -> String {
+        let revision = source + "|" + url.absoluteString + "|\(rate)|\(frames)|\(size)|\(modified)"
+        return SHA256.hash(data: Data(revision.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    package func matchesLinkedMusic(
+        of track: Track, item: MusicLibraryItem, catalog: MusicLibraryCatalog?
+    ) -> Bool {
+        Self.matchesLinkedRevision(track: track, item: item, catalog: catalog, rate: analysis.sampleRate,
+            frames: analysis.frameCount, fingerprint: audioFingerprint, revision: analysis.contentSHA256)
+    }
+
+    static func matchesLinkedRevision(
+        track: Track, item: MusicLibraryItem, catalog: MusicLibraryCatalog?, rate: Double, frames: Int64,
+        fingerprint: String, revision: String
+    ) -> Bool {
+        guard let catalog, track.nativeLibraryOnly == true, let saved = track.nativePlaybackIdentity,
+            track.nativeAudioFingerprint == fingerprint, track.analysis.sampleRate == rate,
+            let sources = track.musicLibrarySources, sources.count > 1, sources.contains(item.source),
+            item.source.platform == .iosMusic, let url = item.assetURL, url.scheme == "ipod-library",
+            Self.revisionID(source: item.id, url: url, rate: rate, frames: frames)
+                == revision else { return false }
+        return sources.contains { other in
+            guard other != item.source, other.platform == .iosMusic,
+                let peer = catalog.firstItem(matching: [other]), peer.isOnDevice,
+                let peerURL = peer.assetURL, peerURL.scheme == "ipod-library" else { return false }
+            return Self.revisionID(source: peer.id, url: peerURL, rate: rate,
+                                   frames: frames) == saved
+        }
+    }
+
     public static func open(url: URL, sourceIdentity: String, cleanup: @escaping @Sendable () -> Void = {}) async throws
         -> Self
     {
@@ -284,10 +317,9 @@ public struct NativePlaybackOpening: Sendable {
             let audioFingerprint = audioHash.finalize().map { String(format: "%02x", $0) }.joined()
             let stamp =
                 url.isFileURL ? try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) : nil
-            let revision =
-                sourceIdentity + "|" + url.absoluteString
-                + "|\(decoder.rate)|\(decoder.frames)|\(stamp?.fileSize ?? 0)|\(stamp?.contentModificationDate?.timeIntervalSince1970 ?? 0)"
-            let identity = SHA256.hash(data: Data(revision.utf8)).map { String(format: "%02x", $0) }.joined()
+            let identity = revisionID(
+                source: sourceIdentity, url: url, rate: decoder.rate, frames: decoder.frames,
+                size: stamp?.fileSize ?? 0, modified: stamp?.contentModificationDate?.timeIntervalSince1970 ?? 0)
             let binFrames = max(1, Int((decoder.rate / 100).rounded()))
             let bins = waveformBins(data, binFrames: binFrames)
             var analysis = AudioAnalysis(

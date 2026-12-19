@@ -750,7 +750,9 @@ extension ReplicaModel {
                 }
                 if let (source, opening) = direct {
                     let track: Track
-                    if let known = preparedTrack(for: item), opening.matchesRegisteredSource(of: known),
+                    if let known = preparedTrack(for: item),
+                        opening.matchesRegisteredSource(of: known)
+                            || opening.matchesLinkedMusic(of: known, item: item, catalog: musicLibraryCatalog),
                         recalledTrackID == nil || known.id == recalledTrackID
                     {
                         performanceHealth.markLoad(token, "registrationReused")
