@@ -7,7 +7,15 @@ import UIKit
     private let model: ReplicaModel?
     private let startupError: String?
     @Environment(\.scenePhase) private var scenePhase
+    private static let replay = Bundle.main.object(forInfoDictionaryKey: "GenErikDeveloperAccess") as? String == "YES"
+        && ProcessInfo.processInfo.arguments.contains("--silent-load-check")
+
     init() {
+        if Self.replay {
+            model = nil
+            startupError = nil
+            return
+        }
         let root = URL.documentsDirectory.appendingPathComponent("GenErikDJ-Development", isDirectory: true)
         // A collection export placed in the app's Documents (Files › On My iPad) imports automatically.
         // It is only read; the original stays where it is.
@@ -38,7 +46,9 @@ import UIKit
         WindowGroup {
             ZStack {
                 Color("LaunchBackground").ignoresSafeArea()
-                if let model {
+                if Self.replay {
+                    SilentLoadCheck()
+                } else if let model {
                     ReplicaView(model: model)
                         .onChange(of: scenePhase == .active && model.analysisIsRunning, initial: true) { _, analyzing in
                             updateIdleTimer(whileAnalyzing: analyzing)
@@ -69,5 +79,107 @@ import UIKit
         device.isBatteryMonitoringEnabled = true
         let state = device.batteryState
         UIApplication.shared.isIdleTimerDisabled = state == .charging || state == .full
+    }
+}
+
+@MainActor private struct SilentLoadCheck: View {
+    @State private var model: ReplicaModel?
+    @State private var status = "Preparing silent playback"
+    @State private var running = true
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if let model {
+                ReplicaView(model: model).disabled(true).allowsHitTesting(false)
+            }
+            Text(status).font(.caption).padding(8).background(.regularMaterial)
+        }.task { await run() }
+    }
+
+    private func run() async {
+        guard running else { return }
+        running = false
+        let idle = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = idle }
+        let directory = URL.documentsDirectory.appendingPathComponent("LoadChecks/" + UUID().uuidString)
+        let args = ProcessInfo.processInfo.arguments
+        let ids = args.filter { $0.hasPrefix("--music-id=") }.map { String($0.dropFirst("--music-id=".count)) }
+        do {
+            guard ids.count >= 2, ids.count <= 4, ids.allSatisfy({ UInt64($0) != nil }),
+                  LocalMusicLibrary().allowsCachedCatalog else { throw MusicLibraryError.permissionDenied }
+            let root = URL.documentsDirectory.appendingPathComponent("GenErikDJ-Development")
+            try await Task.detached(priority: .userInitiated) {
+                let fm = FileManager.default
+                try fm.createDirectory(at: directory.appendingPathComponent("Waveforms"), withIntermediateDirectories: true)
+                for file in ["library.json", "performance.json", "mixer-preferences.json", ".music-library-catalog-v1.json"] {
+                    let url = root.appendingPathComponent(file)
+                    if fm.fileExists(atPath: url.path) {
+                        try fm.copyItem(at: url, to: directory.appendingPathComponent(file))
+                    }
+                }
+                let library = try WorkspaceStore(root: directory).load(includeWaveforms: false)
+                for track in library.tracks where track.musicLibrarySources?.contains(where: { ids.contains($0.persistentID) }) == true {
+                    guard let name = track.analysis.waveformReference, name == (name as NSString).lastPathComponent else { continue }
+                    let src = root.appendingPathComponent("Waveforms/" + name)
+                    let dst = directory.appendingPathComponent("Waveforms/" + name)
+                    if fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path) {
+                        try fm.copyItem(at: src, to: dst)
+                    }
+                }
+            }.value
+            try Task.checkCancellation()
+            let controller = try PlaybackController(validationMode: true)
+            let session = try ReplicaModel(root: directory, playback: controller)
+            model = session
+            status = "Reading Music"
+            await session.refreshMusicLibrary()
+            guard let catalog = session.musicLibraryCatalog else { throw MusicLibraryError.missingAudio }
+            let items = ids.compactMap { id in
+                catalog.items.first { $0.source.persistentID == id && $0.isOnDevice }
+            }
+            guard items.count >= 2, items[0].source.persistentID == ids[0] else { throw MusicLibraryError.missingAudio }
+            try Task.checkCancellation()
+            status = "Loading the reference deck"
+            session.loadNativeMusic(items[0], deck: .b)
+            await session.flushNativeMusicLoads()
+            guard let peer = session.track(.b) else { throw TransportError.cache(session.status) }
+            try controller.perform(.loop, deck: .b, value: 0, end: peer.analysis.sampleRate * 4)
+            await controller.flushSourcePreparations()
+            session.pressPlay(deck: .b)
+            try await Task.sleep(for: .seconds(2))
+            let repetitions = args.contains("--extended-load-check") ? 12 : 2
+            for pass in 0..<repetitions {
+                status = "Silent loop · pass \(pass + 1) of \(repetitions)"
+                try await Task.sleep(for: .seconds(repetitions > 2 ? 70 : 5))
+                for item in items.dropFirst() {
+                    session.refreshPlayback()
+                    guard let state = session.playbackSnapshot?.b, state.phase == .playing, state.loopEnabled else {
+                        throw TransportError.cache("The reference loop stopped before loading.")
+                    }
+                    session.showLibrary(fullyExpanded: true)
+                    try await Task.sleep(for: .seconds(2))
+                    session.loadNativeMusic(item, deck: .a)
+                    await session.flushNativeMusicLoads()
+                    try Task.checkCancellation()
+                    session.refreshPlayback()
+                    guard let loaded = session.track(.a), abs(loaded.analysis.duration - item.duration) < 2,
+                          let after = session.playbackSnapshot?.b, after.phase == .playing, after.loopEnabled,
+                          after.generation == state.generation else { throw TransportError.cache(session.status) }
+                    try await Task.sleep(for: .seconds(3))
+                }
+            }
+            status = "Load sequence finished"
+        } catch {
+            status = "Check stopped. " + status + ". " + error.localizedDescription
+        }
+        if let model {
+            model.stopAudio()
+            await model.finishForShutdown()
+        }
+        let result = status
+        await Task.detached {
+            try? result.write(to: directory.appendingPathComponent("outcome.txt"), atomically: true, encoding: .utf8)
+        }.value
     }
 }
