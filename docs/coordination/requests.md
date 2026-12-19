@@ -6,7 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
-| R1111 | A10X retest | Repeat the hour and load the 64-minute mix with the peer playing. | Build 407 installed and launched. Check the real Music assets and compare the silent hour with R1110. |
+| R1111 | A10X retest | Repeat the hour and load the 64-minute mix with the peer playing. | The 407 hour showed a 185 ms peak gap during playback. Build 408 matched both iPad tracks. Compare the load with the hidden bevel removed. |
 | R1110 | A10X stalls | Find and remove the 13-second freeze. | Build 400 and two silent runs implicate SwiftUI observation cleanup. Compare the waveform change on the same A10X. [Evidence and open checks](r1110-a10x-stalls.md) |
 | R1109 | Audio deadlines | Identify individual timing faults during a set. | Build 406 records up to 64 events and a clock reference. Nine host checks passed. Device verification remains open. Compare events with A10X display gaps. The two Mac misses remain unresolved. |
 | R1108 | A10X browser search | Avoid rebuilding the library on every search edit. | Build 405 staged. Twelve focused host checks passed. [Search comparison and device checks](tdj1-performance-2.0.md#build-405-library-search) |

@@ -770,7 +770,7 @@ private struct DeckPanelHorizontalBounds: Shape {
             }.font(.system(size: 13, weight: .medium).monospacedDigit()).frame(height: layout.footerHeight)
                 .clipped()
         }.padding(EdgeInsets(top: inset, leading: inset, bottom: bottomPadding, trailing: inset))
-            .background(PerformancePalette.stage).bevelPanel(cornerRadius: 6, sunken: true).animation(
+            .background(PerformancePalette.stage).animation(
             reduceMotion || panels.isDragging ? nil : .smooth(duration: 0.22), value: sizes.extraWidth
         ).animation(
             reduceMotion || panels.isDragging ? nil : .smooth(duration: 0.22), value: sizes.effectsContent.width
