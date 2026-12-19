@@ -1,0 +1,26 @@
+{
+  "notes": "R1111 Isolate browser presentation cost in the silent load diagnostic",
+  "sourceCommit": "3e69f00846245472577310c5d9249737619b86f3",
+  "sourceSHA256": "f556e6e721b8217720cbd4e5ef961a51a11cdde29d9156eb0607f48993e5a88a",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 12.29,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-416.log",
+  "build": 416,
+  "app": "TestBuilds/ipad/416/GenErikDJ.app",
+  "appSHA256": "e025885c4f7bc822051907f0d1cdb4ceeec2e39cb2afb06cd47a059f16749701",
+  "state": "testing",
+  "createdUTC": "2026-12-19T08:10:17.475998+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/416/GenErikDJ.app.dSYM",
+    "sha256": "20f5b3d941ad4e93bd34c1231214b9bef51fae4c8657fb4accfafd0dc7b0801b",
+    "uuids": {
+      "arm64": "0D536525-0195-3129-A2BE-8E4DC2BB4273"
+    }
+  },
+  "installedUTC": "2026-12-19T08:10:31.488042+00:00",
+  "launchedUTC": "2026-12-19T08:10:31.744271+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
