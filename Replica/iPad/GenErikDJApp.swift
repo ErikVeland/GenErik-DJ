@@ -124,7 +124,7 @@ import UIKit
             try await Task.detached(priority: .userInitiated) {
                 let fm = FileManager.default
                 try fm.createDirectory(at: directory.appendingPathComponent("Waveforms"), withIntermediateDirectories: true)
-                for file in ["library.json", "performance.json", "mixer-preferences.json", ".music-library-catalog-v1.json"] {
+                for file in ["library.json", ".pending-history-v1.json", "performance.json", "mixer-preferences.json", ".music-library-catalog-v1.json"] {
                     let url = root.appendingPathComponent(file)
                     if fm.fileExists(atPath: url.path) {
                         try fm.copyItem(at: url, to: directory.appendingPathComponent(file))

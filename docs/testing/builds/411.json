@@ -1,0 +1,23 @@
+{
+  "notes": "R1111 Preserve full preparation across verified linked Music entries during playback.",
+  "sourceCommit": "2f6e9ec8385d0c83be23304578cb4f60e0748513",
+  "sourceSHA256": "8632fe4a533ea57524fa333343ee74a05e60668b3275c0d8982ca3f9d1eace5e",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 140.61,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-411.log",
+  "build": 411,
+  "app": "TestBuilds/ipad/411/GenErikDJ.app",
+  "appSHA256": "877c5f268d1f9f030bb85042598886713e5cb0d0745869dfe7d0f19ad8701ab6",
+  "state": "ready",
+  "createdUTC": "2026-12-19T06:35:05.623781+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/411/GenErikDJ.app.dSYM",
+    "sha256": "91e858dfca9dcbd464cf6c3a7f0f0f4842f63a36c22ebd8ea97bef2a9534d37b",
+    "uuids": {
+      "arm64": "0062628C-A942-3AEA-B02C-47A72B169E4A"
+    }
+  }
+}

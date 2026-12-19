@@ -9,11 +9,42 @@ public struct WorkspaceStore: Sendable {
     public var mediaDirectory: URL { root.appendingPathComponent("Media", isDirectory: true) }
     public var libraryURL: URL { root.appendingPathComponent("library.json") }
 
+    private struct PendingHistory: Codable {
+        let baseRevision: Int
+        var events: [PerformanceEvent]
+    }
+
+    private var historyURL: URL { root.appendingPathComponent(".pending-history-v1.json") }
+
+    private func pendingHistory() throws -> PendingHistory? {
+        guard FileManager.default.fileExists(atPath: historyURL.path) else { return nil }
+        return try JSONDecoder().decode(PendingHistory.self, from: Data(contentsOf: historyURL))
+    }
+
+    fileprivate func persistEvent(_ event: PerformanceEvent, after snapshot: LibrarySnapshot) throws {
+        var pending = try pendingHistory() ?? PendingHistory(baseRevision: snapshot.revision, events: [])
+        if pending.baseRevision != snapshot.revision - pending.events.count {
+            pending = PendingHistory(baseRevision: snapshot.revision, events: [])
+        }
+        pending.events.append(event)
+        try JSONEncoder().encode(pending).write(to: historyURL, options: .atomic)
+    }
+
     public func load(includeWaveforms: Bool = true) throws -> LibrarySnapshot {
         guard FileManager.default.fileExists(atPath: libraryURL.path) else { return .init() }
         var snapshot: LibrarySnapshot
         do { snapshot = try JSONDecoder().decode(LibrarySnapshot.self, from: Data(contentsOf: libraryURL)) } catch {
             throw CoreError.invalidWorkspace(error.localizedDescription)
+        }
+        if let pending = try pendingHistory(), pending.baseRevision >= 0, pending.baseRevision <= snapshot.revision {
+            let savedCount = snapshot.revision - pending.baseRevision
+            for event in pending.events.dropFirst(savedCount) {
+                snapshot.events.append(event)
+                snapshot.revision += 1
+                if let calibration = snapshot.calibration {
+                    try snapshot.adaptiveMemory.consume(event, calibration: calibration)
+                }
+            }
         }
         for index in snapshot.tracks.indices {
             let track = snapshot.tracks[index]
@@ -51,6 +82,7 @@ public struct WorkspaceStore: Sendable {
         }
         try checkWorkAllowed()
         try data.write(to: libraryURL, options: .atomic)
+        try? FileManager.default.removeItem(at: historyURL)
         AnalysisMeasurement.current?.count("libraryBytesWritten", Int64(data.count))
         return compact
     }
@@ -159,6 +191,7 @@ public actor LibraryService {
     private static let nativeQuickWorker = AnalysisWorker(label: "org.generikdj.native-quick-preparation")
     private let store: WorkspaceStore
     private var library: LibrarySnapshot
+    private var unsavedRegistration = false
     private var traktorCatalog: TraktorPreparationCatalog?
     private var traktorDiscoveryAttempted = false
     private let discoverSyncedTraktor: Bool
@@ -342,6 +375,7 @@ public actor LibraryService {
             changed.tracks[index] = current
             changed.revision += 1
             library = try saveWithLoadHistory ? changed.preparingTrackLookup() : store.save(changed)
+            unsavedRegistration = saveWithLoadHistory
             return library
         }
         var track = try Track(
@@ -366,6 +400,7 @@ public actor LibraryService {
         }
         changed.revision += 1
         library = try saveWithLoadHistory ? changed.preparingTrackLookup() : store.save(changed)
+        unsavedRegistration = saveWithLoadHistory
         return library
     }
 
@@ -759,7 +794,13 @@ public actor LibraryService {
         changed.events.append(event)
         changed.revision += 1
         if let calibration = changed.calibration { try changed.adaptiveMemory.consume(event, calibration: calibration) }
-        library = try store.save(changed)
+        if unsavedRegistration || !FileManager.default.fileExists(atPath: store.libraryURL.path) {
+            library = try store.save(changed)
+            unsavedRegistration = false
+        } else {
+            try store.persistEvent(event, after: library)
+            library = changed
+        }
         return library
     }
 }

@@ -119,3 +119,31 @@ func context(_ library: LibrarySnapshot) -> SuggestionContext {
     #expect(restored.adaptiveMemory.calibrationID == nil)
     #expect(restored.adaptiveMemory.revision == 0)
 }
+
+@Test func historyOnlyLoadsSurviveRestartAndFullSave() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    _ = try store.save(.init())
+    let initial = try Data(contentsOf: store.libraryURL)
+    let service = try LibraryService(store: store)
+    let events = (0..<3).map {
+        PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: String($0))
+    }
+    _ = try await service.record(events[0])
+    let reopened = try LibraryService(store: store)
+    _ = try await reopened.record(events[0])
+    let second = try await reopened.record(events[1])
+    #expect(try Data(contentsOf: store.libraryURL) == initial)
+    #expect(try store.load(includeWaveforms: false).events == Array(events.prefix(2)))
+    let journal = root.appendingPathComponent(".pending-history-v1.json")
+    let pending = try Data(contentsOf: journal)
+    _ = try store.save(second)
+    try pending.write(to: journal)
+    #expect(try store.load().events == second.events)
+    let finalService = try LibraryService(store: store)
+    _ = try await finalService.record(events[2])
+    let final = try store.load()
+    #expect(final.events == events)
+    #expect(final.revision == second.revision + 1)
+}
