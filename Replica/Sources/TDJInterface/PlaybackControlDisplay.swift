@@ -1,17 +1,6 @@
-import Combine
 import Foundation
 import Observation
 import TDJCore
-
-@MainActor final class LiveReadout<Value: Equatable>: ObservableObject {
-    @Published private(set) var value: Value
-
-    init(_ value: Value) { self.value = value }
-
-    func update(_ next: Value) {
-        if value != next { value = next }
-    }
-}
 
 struct WaveformTransportDisplay: Equatable {
     let generation: UInt64
@@ -58,7 +47,6 @@ struct DeckTimeValues: Equatable {
     private(set) var mid: Double = 1
     private(set) var high: Double = 1
     private(set) var cue: Bool = false
-    let filterMarker = LiveReadout(MixerFilterDisplayValue())
     private(set) var filterX: Double = 0
     private(set) var filterY: Double = 0
     private(set) var filterEnabled: Bool = false
@@ -71,7 +59,6 @@ struct DeckTimeValues: Equatable {
         if filterX != (state?.filterX ?? 0) { filterX = state?.filterX ?? 0 }
         if filterY != (state?.filterY ?? 0) { filterY = state?.filterY ?? 0 }
         if filterEnabled != (state?.filterEnabled ?? false) { filterEnabled = state?.filterEnabled ?? false }
-        filterMarker.update(MixerFilterDisplayValue(self))
     }
 }
 
@@ -90,7 +77,6 @@ struct DeckTimeValues: Equatable {
     private(set) var needsAlignment = false
     private(set) var waveformTransport: WaveformTransportDisplay?
     private(set) var timeValues = DeckTimeValues()
-    let tempoReadout = LiveReadout("—")
     private(set) var tempoText = "—"
     private(set) var endingState: ArrangementEndingPresentation.State?
     private(set) var endingBadge: ArrangementCueBadge.Presentation?
@@ -119,10 +105,7 @@ struct DeckTimeValues: Equatable {
         guard tempoBPM != bpm else { return }
         tempoBPM = bpm
         let text = bpm.map { String(format: "%.1f", $0) } ?? "—"
-        if tempoText != text {
-            tempoText = text
-            tempoReadout.update(text)
-        }
+        if tempoText != text { tempoText = text }
     }
 
     func updateEndingCue(_ value: ArrangementEndingPresentation?) {
@@ -199,7 +182,6 @@ extension ReplicaModel {
 }
 
 @MainActor @Observable final class PlaybackControlDisplay {
-    let masterReadout = LiveReadout("120.0")
     private(set) var masterBPM = 120.0
     private(set) var crossfader = 0.5
     private let a = DeckControlDisplay()
@@ -217,10 +199,7 @@ extension ReplicaModel {
     func update(
         _ state: PlaybackSnapshot?, pendingPlay: Set<DeckID> = [], pendingTouch: (DeckID) -> Bool = { _ in false }
     ) {
-        if masterBPM != (state?.masterBPM ?? 120) {
-            masterBPM = state?.masterBPM ?? 120
-            masterReadout.update(String(format: "%.1f", masterBPM))
-        }
+        if masterBPM != (state?.masterBPM ?? 120) { masterBPM = state?.masterBPM ?? 120 }
         if crossfader != (state?.crossfader ?? 0.5) { crossfader = state?.crossfader ?? 0.5 }
         for deck in state?.deckIDs ?? DeckID.primary {
             self[deck].update(

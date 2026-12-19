@@ -135,22 +135,15 @@ private struct RetainedFilterGrid: View, Equatable {
     let active: Bool
     let size: CGSize
     @State private var display = MixerPaneDisplayCache(MixerFilterDisplayValue())
+    private func liveValue() -> MixerFilterDisplayValue { .init(model.controlDisplay[deck].mixer) }
     var body: some View {
-        Group {
-            if active {
-                ReadoutView(source: model.controlDisplay[deck].mixer.filterMarker) { marker($0) }
-            } else {
-                marker(display.frozen)
-            }
-        }.onChange(of: active, initial: true) { _, visible in
-            if !visible { display.freeze(model.controlDisplay[deck].mixer.filterMarker.value) }
-        }
-    }
-    private func marker(_ value: MixerFilterDisplayValue) -> some View {
+        let value = display.value(active: active, read: liveValue)
         let colour = value.enabled ? PerformancePalette.cyan : Color.gray
-        return Circle().stroke(colour.opacity(0.7), lineWidth: 1).frame(width: 28, height: 28).overlay {
+        Circle().stroke(colour.opacity(0.7), lineWidth: 1).frame(width: 28, height: 28).overlay {
             Circle().fill(colour).frame(width: 10, height: 10)
-        }.position(x: ((value.x) + 1) / 2 * max(1, size.width - 44), y: (1 - value.y) * size.height)
+        }.position(x: ((value.x) + 1) / 2 * max(1, size.width - 44), y: (1 - value.y) * size.height).onChange(
+            of: active, initial: true
+        ) { _, visible in if !visible { display.freeze(liveValue()) } }
     }
 }
 

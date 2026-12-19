@@ -2248,12 +2248,6 @@ enum RecordingOutputIndicator {
 
 }
 
-@MainActor struct ReadoutView<Value: Equatable, Content: View>: View {
-    @ObservedObject var source: LiveReadout<Value>
-    let content: (Value) -> Content
-    var body: some View { content(source.value) }
-}
-
 @MainActor private struct MasterTempoButton: View {
     @Bindable var model: ReplicaModel
     @Binding var tempoWheelVisible: Bool
@@ -2263,7 +2257,7 @@ enum RecordingOutputIndicator {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "waveform.path.ecg")
-                ReadoutView(source: model.controlDisplay.masterReadout) { Text($0).monospacedDigit() }
+                Text(String(format: "%.1f", model.controlDisplay.masterBPM)).monospacedDigit()
             }
         }.accessibilityLabel("Master tempo")
     }
@@ -2272,11 +2266,10 @@ enum RecordingOutputIndicator {
     @Bindable var model: ReplicaModel
     let deck: DeckID
     var body: some View {
-        if model.editing.contains(deck) {
-            Text(model.gridInspectionBPM(deck).map { String(format: "%.1f", $0) } ?? "—").monospacedDigit()
-        } else {
-            ReadoutView(source: model.controlDisplay[deck].tempoReadout) { Text($0).monospacedDigit() }
-        }
+        let text = model.editing.contains(deck)
+            ? model.gridInspectionBPM(deck).map { String(format: "%.1f", $0) } ?? "—"
+            : model.controlDisplay[deck].tempoText
+        Text(text).monospacedDigit()
     }
 }
 

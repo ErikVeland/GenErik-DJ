@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import Observation
 import Testing
@@ -273,22 +272,4 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     #expect(button.presentation.action == .stop && button.presentation.highlighted)
     #expect(button.presentation.symbol(usesIPadPlayIndicator: true) == "play.fill")
     #expect(button.presentation.symbol(usesIPadPlayIndicator: false) == "stop.fill")
-}
-
-@Test @MainActor func liveReadoutsKeepOneSubscriptionAndSkipRepeatedValues() {
-    let display = PlaybackControlDisplay()
-    let changes = DisplayChangeCounter()
-    let source = display[.a].tempoReadout
-    let subscription = source.objectWillChange.sink { changes.changed() }
-    for _ in 0..<10000 {
-        display[.a].updateTempo(124.01)
-        display[.a].updateTempo(124.02)
-    }
-    #expect(source.value == "124.0")
-    #expect(changes.value == 1)
-    #expect(display[.b].tempoReadout.value == "—")
-    display[.a].updateTempo(nil)
-    #expect(source.value == "—")
-    #expect(changes.value == 2)
-    subscription.cancel()
 }
