@@ -132,7 +132,7 @@ import TDJRuntimeChecks
                 if let displayProbe {
                     let report = AudioCheckDisplayReport(
                         preset: preset.rawValue, metrics: displayProbe.finish(),
-                        panelMotion: displayProbe.panelMotionSummary)
+                        panelMotion: displayProbe.panelMotionSummary, stallSamples: displayProbe.stallSamples)
                     do {
                         let encoder = JSONEncoder()
                         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -157,6 +157,99 @@ import TDJRuntimeChecks
 }
 
 #if canImport(UIKit)
+
+    private final class DisplayStallSampler: @unchecked Sendable {
+        struct Sample: Encodable {
+            let lastDisplayTicks: UInt64
+            let sampledTicks: UInt64
+            let frames: [String]
+        }
+
+        private let thread: mach_port_t
+        private let stackTop: UInt64
+        private let stackBottom: UInt64
+        private let threshold: UInt64
+        private let lock = NSLock()
+        private var lastDisplay = mach_absolute_time()
+        private let queue = DispatchQueue(label: "AudioCheck.displayStalls", qos: .utility)
+        private let timer: DispatchSourceTimer
+        private var samples: [Sample] = []
+
+        @MainActor init(scale: Double) {
+            thread = mach_thread_self()
+            let current = pthread_self()
+            stackTop = UInt64(UInt(bitPattern: pthread_get_stackaddr_np(current)))
+            stackBottom = stackTop - UInt64(pthread_get_stacksize_np(current))
+            threshold = UInt64(250_000_000 / scale)
+            timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(100))
+            timer.setEventHandler { [weak self] in self?.sample() }
+            timer.resume()
+        }
+
+        deinit {
+            timer.cancel()
+            mach_port_deallocate(mach_task_self_, thread)
+        }
+
+        func display(_ ticks: UInt64) {
+            lock.withLock { lastDisplay = ticks }
+        }
+
+        func finish() -> [Sample] {
+            timer.cancel()
+            return queue.sync { samples }
+        }
+
+        private func sample() {
+            let last = lock.withLock { lastDisplay }
+            let now = mach_absolute_time()
+            guard now >= last, now - last >= threshold else { return }
+            var state = arm_thread_state64_t()
+            var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: state) / 4)
+            let code = withUnsafeMutablePointer(to: &state) { pointer in
+                pointer.withMemoryRebound(to: natural_t.self, capacity: Int(count)) {
+                    thread_get_state(thread, thread_state_flavor_t(ARM_THREAD_STATE64), $0, &count)
+                }
+            }
+            guard code == KERN_SUCCESS else { return }
+            // The main thread keeps running. Stop if its frame chain changes during the sample.
+            var frames = [state.__pc, state.__lr]
+            var fp = state.__fp
+            while frames.count < 32, fp >= stackBottom, fp <= stackTop - 16, fp % 16 == 0 {
+                var pair: (UInt64, UInt64) = (0, 0)
+                var bytes: vm_size_t = 0
+                let result = withUnsafeMutablePointer(to: &pair) {
+                    vm_read_overwrite(mach_task_self_, UInt(fp), 16, UInt(bitPattern: $0), &bytes)
+                }
+                guard result == KERN_SUCCESS, bytes == 16, pair.0 > fp else { break }
+                frames.append(pair.1)
+                fp = pair.0
+            }
+            guard lock.withLock({ lastDisplay == last }) else { return }
+            let sample = Sample(lastDisplayTicks: last, sampledTicks: now, frames: frames.map(Self.symbol))
+            if samples.count < 256 {
+                samples.append(sample)
+            } else if let index = samples.indices.min(by: { duration($0) < duration($1) }),
+                      now - last > duration(index) {
+                samples[index] = sample
+            }
+        }
+
+        private func duration(_ index: Int) -> UInt64 {
+            samples[index].sampledTicks - samples[index].lastDisplayTicks
+        }
+
+        private static func symbol(_ address: UInt64) -> String {
+            var info = Dl_info()
+            guard let pointer = UnsafeRawPointer(bitPattern: UInt(address)), dladdr(pointer, &info) != 0,
+                  let path = info.dli_fname, let base = info.dli_fbase else { return "unknown" }
+            let image = URL(fileURLWithPath: String(cString: path)).lastPathComponent
+            let offset = address - UInt64(UInt(bitPattern: base))
+            return image + "+" + String(offset, radix: 16) + " " + (info.dli_sname.map { String(cString: $0) } ?? "")
+        }
+    }
+
     private struct AudioCheckDisplayReport: Encodable {
         let format = "generik-dj.live-interface-observations/v1"
         let sourceFingerprint =
@@ -168,6 +261,7 @@ import TDJRuntimeChecks
         let preset: String
         let metrics: AudioCheckDisplayMetrics
         let panelMotion: AudioCheckPanelMotionMetrics?
+        let stallSamples: [DisplayStallSampler.Sample]?
     }
 
     @MainActor private final class AudioCheckDisplayTarget: NSObject {
@@ -184,6 +278,8 @@ import TDJRuntimeChecks
     @MainActor private final class AudioCheckDisplayProbe {
         private let target = AudioCheckDisplayTarget()
         private var link: CADisplayLink?
+        private let sampler: DisplayStallSampler?
+        private(set) var stallSamples: [DisplayStallSampler.Sample]?
         private var observations: AudioCheckDisplayAccumulator
         private var motion: AudioCheckPanelMotionAccumulator?
         private let motionRequested: Bool
@@ -201,6 +297,8 @@ import TDJRuntimeChecks
                 status == KERN_SUCCESS && timebase.denom > 0 ? Double(timebase.numer) / Double(timebase.denom) : nil
             let validScale = scale.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
             nanosecondsPerMachTick = validScale
+            sampler = ProcessInfo.processInfo.arguments.contains("--sample-display-stalls")
+                ? validScale.map { DisplayStallSampler(scale: $0) } : nil
             observations = AudioCheckDisplayAccumulator(nanosecondsPerMachTick: validScale)
             motion = panelMotion ? AudioCheckPanelMotionAccumulator() : nil
             motionRequested = panelMotion
@@ -214,6 +312,7 @@ import TDJRuntimeChecks
         }
         func observe(_ link: CADisplayLink) {
             let arrivalMachTicks = mach_absolute_time()
+            sampler?.display(arrivalMachTicks)
             observations.observe(
                 timestamp: link.timestamp, expectedInterval: link.targetTimestamp - link.timestamp,
                 outputFrame: readOutputFrame(), arrivalMachTicks: arrivalMachTicks)
@@ -229,6 +328,7 @@ import TDJRuntimeChecks
         func finish() -> AudioCheckDisplayMetrics {
             link?.invalidate()
             link = nil
+            stallSamples = sampler?.finish()
             return observations.summary
         }
     }

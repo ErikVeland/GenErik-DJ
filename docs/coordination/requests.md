@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1110 | A10X stalls | Find and remove the 13-second freeze. | Capture main thread samples during long display gaps in the separate diagnostic. Verify the cause and repeat the sustained run. |
 | R1109 | Audio deadlines | Identify individual timing faults during a set. | Build 406 records up to 64 events and a clock reference. Nine host checks passed. Device verification remains open. Compare events with A10X display gaps. The two Mac misses remain unresolved. |
 | R1108 | A10X browser search | Avoid rebuilding the library on every search edit. | Build 405 staged. Twelve focused host checks passed. [Search comparison and device checks](tdj1-performance-2.0.md#build-405-library-search) |
 | R1107 | A10X library memory | Reduce memory pressure during large library searches and deck switches. | Build 404 staged. All 27 focused host checks passed. A10X memory, touch and playback checks remain open. [Browser measurements](tdj1-performance-2.0.md#build-404-library-memory) |
