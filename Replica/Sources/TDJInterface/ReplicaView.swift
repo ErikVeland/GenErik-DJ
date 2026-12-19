@@ -146,6 +146,15 @@ private let surface = PerformancePalette.panel
         #endif
     }
 
+    private var skipLivePanelAnimation: Bool {
+        #if os(iOS)
+            UIDevice.current.userInterfaceIdiom == .pad
+                && DeckID.allCases.contains { model.controlDisplay[$0].phase.active }
+        #else
+            false
+        #endif
+    }
+
     private var openFullHeightSections: ((DeckID, SectionEditIdentity) -> Void)? {
         #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .pad {
@@ -403,7 +412,7 @@ private let surface = PerformancePalette.panel
                             ).accessibilityHidden(!libraryPanel.acceptsContentInput)
                         }.frame(width: space.size.width, height: workspaceSize.height, alignment: .topLeading)
                             .clipped().animation(
-                                reduceMotion || libraryPanel.isDragging || deckSplit.isDragging
+                                reduceMotion || libraryPanel.isDragging || deckSplit.isDragging || skipLivePanelAnimation
                                     ? nil : .smooth(
                                         duration: TactileFeedback.isEnabled && libraryPanel.isAtStop ? 0.18 : 0.25),
                                 value: libraryPanel.extent
