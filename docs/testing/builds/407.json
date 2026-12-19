@@ -1,0 +1,26 @@
+{
+  "notes": "R1110 Move deck observations out of scrolling waveform refresh. R1098 Trace mix loading and display gaps.",
+  "sourceCommit": "829e63c246293589db7ec4e5cb6195b75186be9f",
+  "sourceSHA256": "ca87e29eee844d1357abb424d5e2d622bdec34fbc2f0476fbb624f8f76c93a48",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 189.31,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-407.log",
+  "build": 407,
+  "app": "TestBuilds/ipad/407/GenErikDJ.app",
+  "appSHA256": "5d633649444697b61c5799ae9fd2c3ef530e0dae6f6e234b67a636de341a0c56",
+  "state": "testing",
+  "createdUTC": "2026-12-19T03:44:57.654357+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/407/GenErikDJ.app.dSYM",
+    "sha256": "37e7f27029296df823c5bede4521e519d5b9d7502aa21205fea1bf9d3b14bc9b",
+    "uuids": {
+      "arm64": "6A4113EE-DEC0-384B-947D-358698D23F18"
+    }
+  },
+  "installedUTC": "2026-12-19T03:47:26.860605+00:00",
+  "launchedUTC": "2026-12-19T03:47:27.635366+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

@@ -1,6 +1,8 @@
 # Current work
 
-**A10X release blocker.** Build 400 stopped updating the display for 102.31 seconds with deck B playing. SwiftUI observation cleanup accounted for 35 of 43 CPU samples. The waveform change awaits hardware verification. [Incident report and comparison](r1110-a10x-stalls.md)
+**Build 407** installed and launched on the A10X. The device reported version 407 and a running process. The waveform change needs the paired Music load and one-hour stress check. [Build record](../testing/builds/407.json)
+
+**A10X release blocker.** Build 400 stopped updating the display for 102.31 seconds with deck B playing. SwiftUI observation cleanup accounted for 35 of 43 CPU samples. The waveform change awaits acceptance. [Incident report and comparison](r1110-a10x-stalls.md)
 
 **Build 406** installed and launched on the A10X. The device reported version 406 and a running process. Live acceptance is open. [Audio timing evidence](tdj1-performance-2.0.md#build-406-audio-timing) · [Build record](../testing/builds/406.json)
 
