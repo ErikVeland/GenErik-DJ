@@ -1,0 +1,26 @@
+{
+  "notes": "R1111 Keep hidden browser rows out of touch and accessibility without changing every control during live iPad loads.",
+  "sourceCommit": "d94d5b4bc8997ef68b0e3038aa0e65f94775a65f",
+  "sourceSHA256": "e7495c42617e0e835d1173cb5919b89766c2d27c661d9e043af9db505a0e3ddc",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 103.3,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-415.log",
+  "build": 415,
+  "app": "TestBuilds/ipad/415/GenErikDJ.app",
+  "appSHA256": "7533d3ff708f36a90857077b3e39fd2b44989905af8b2e97768a0216636b8f71",
+  "state": "testing",
+  "createdUTC": "2026-12-19T07:55:45.585338+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/415/GenErikDJ.app.dSYM",
+    "sha256": "3df96e11e126176fe8e68e226284e0b5540cfa90b9e08fc9baff82233bcfb728",
+    "uuids": {
+      "arm64": "B4A2DE20-2696-3486-ABB8-F77F48E51528"
+    }
+  },
+  "installedUTC": "2026-12-19T08:08:08.509968+00:00",
+  "launchedUTC": "2026-12-19T08:08:08.785996+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}

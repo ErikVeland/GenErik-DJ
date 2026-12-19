@@ -169,7 +169,11 @@ import UIKit
                     guard let state = session.playbackSnapshot?.b, state.phase == .playing, state.loopEnabled else {
                         throw TransportError.cache("The reference loop stopped before loading.")
                     }
-                    session.showLibrary(fullyExpanded: true)
+                    if args.contains("--closed-browser-control") {
+                        session.browserVisible = false
+                    } else {
+                        session.showLibrary(fullyExpanded: true)
+                    }
                     try await Task.sleep(for: .seconds(2))
                     session.loadNativeMusic(item, deck: .a)
                     await session.flushNativeMusicLoads()
