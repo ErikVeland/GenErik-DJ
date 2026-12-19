@@ -1,6 +1,6 @@
 # Current work
 
-**Build 407** installed and launched on the A10X. The device reported version 407 and a running process. The waveform change needs the paired Music load and one-hour stress check. [Build record](../testing/builds/407.json)
+**iPad free for Finder Music sync at 15:22 Brisbane, 19 December.** Playback stopped after the 408 replay. The 407 hour and 408 paired loads finished. Display stalls still block release. Build 409 awaits installation after sync. [R1111 results](r1111-a10x-retest.md)
 
 **A10X release blocker.** Build 400 stopped updating the display for 102.31 seconds with deck B playing. SwiftUI observation cleanup accounted for 35 of 43 CPU samples. The waveform change awaits acceptance. [Incident report and comparison](r1110-a10x-stalls.md)
 
