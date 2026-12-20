@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, analysis cancellation.** [The worker checks both passes through an audio buffer](r1206-analysis-cancellation.md). On the Mac the worst stop at the first read fell from 320.52 to 3.81 ms for full analysis.
+
 **21 December, library selection.** [The Mac trial updated only the affected song highlights](r1205-row-highlights.md). The app keeps the original code because long queue gaps increased.
 
 **21 December, playing cues.** [The tests now check cue positions inside and outside a loop](r1204-loop-cue-tests.md). The Mac also recorded 5 late headphone cue responses and 50 long queue gaps across 144 loads.

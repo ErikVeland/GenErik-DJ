@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1206 | UI response | Stop active analysis sooner when a deck needs the worker. | [All 24 Mac cancellations stopped inside the first buffer](r1206-analysis-cancellation.md). Check display, touch and audio during a load on A10X after the hold. |
 | R1205 | UI response | Isolate highlight changes during the first layout. | [The trial reduced late cues from 20 to 12 but increased long gaps from 77 to 92](r1205-row-highlights.md). Keep the original browser and investigate analysis cancellation. |
 | R1204 | UI response | Check playing cue destinations against the R1048 loop rule. | [Both updated interface tests and ten related tests passed](r1204-loop-cue-tests.md). Five of 144 additional Mac cue responses were late. Verify physical pad destinations and both displays after the hold. |
 | R1203 | UI response | Keep the hotcue row height during Music loads. | [The Mac removed a 56-point jump and reduced slow cues from 55 to 23 per 192 loads](r1203-hotcue-height.md). Check the remaining 20.90 ms cue and both displays after the hold. |

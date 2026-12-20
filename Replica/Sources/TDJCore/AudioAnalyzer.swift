@@ -388,45 +388,54 @@ public enum AudioAnalyzer {
             try file.read(into: buffer, frameCount: remaining)
             let length = Int(buffer.frameLength)
             guard length > 0, let data = buffer.floatChannelData else { break }
+            // Keep the full buffer for channel selection. Check for cancellation during both passes.
+            let step = 1_024
+            let checkpoints = stride(from: 0, to: length, by: step)
             var channelPower = [Double](repeating: 0, count: channels)
             var monoPower = 0.0
-            for frame in 0..<length {
-                var mono = 0.0
-                for channel in 0..<channels {
-                    let value = Double(data[channel][frame])
-                    guard value.isFinite else { throw CoreError.invalidAudio("Audio contains non-finite samples.") }
-                    channelPower[channel] += value * value
-                    mono += value / Double(channels)
+            for start in checkpoints {
+                try checkCancellation()
+                for frame in start..<min(start + step, length) {
+                    var mono = 0.0
+                    for channel in 0..<channels {
+                        let value = Double(data[channel][frame])
+                        guard value.isFinite else { throw CoreError.invalidAudio("Audio contains non-finite samples.") }
+                        channelPower[channel] += value * value
+                        mono += value / Double(channels)
+                    }
+                    monoPower += mono * mono
                 }
-                monoPower += mono * mono
             }
             let loudest = channelPower.indices.max { channelPower[$0] < channelPower[$1] } ?? 0
             let singleChannel = monoPower < channelPower[loudest] * 0.05
-            for frame in 0..<length {
-                var sample: Float = 0
-                if singleChannel {
-                    sample = data[loudest][frame]
-                } else {
-                    for channel in 0..<channels { sample += data[channel][frame] / Float(channels) }
-                }
-                low = min(low, sample)
-                high = max(high, sample)
-                power += Double(sample) * Double(sample)
-                count += 1
-                if analyzeMusic {
-                    let input = Double(sample)
-                    let filtered = input - previousInput + highPass * previousFiltered
-                    previousInput = input
-                    previousFiltered = filtered
-                    pulses?.consume(filtered)
-                    spectrum?.consume(filtered)
-                }
-                if count == binFrames {
-                    waveform.append(.init(minimum: low, maximum: high, rms: Float(sqrt(power / Double(count)))))
-                    count = 0
-                    low = 0
-                    high = 0
-                    power = 0
+            for start in checkpoints {
+                try checkCancellation()
+                for frame in start..<min(start + step, length) {
+                    var sample: Float = 0
+                    if singleChannel {
+                        sample = data[loudest][frame]
+                    } else {
+                        for channel in 0..<channels { sample += data[channel][frame] / Float(channels) }
+                    }
+                    low = min(low, sample)
+                    high = max(high, sample)
+                    power += Double(sample) * Double(sample)
+                    count += 1
+                    if analyzeMusic {
+                        let input = Double(sample)
+                        let filtered = input - previousInput + highPass * previousFiltered
+                        previousInput = input
+                        previousFiltered = filtered
+                        pulses?.consume(filtered)
+                        spectrum?.consume(filtered)
+                    }
+                    if count == binFrames {
+                        waveform.append(.init(minimum: low, maximum: high, rms: Float(sqrt(power / Double(count)))))
+                        count = 0
+                        low = 0
+                        high = 0
+                        power = 0
+                    }
                 }
             }
             framesRead += Int64(length)

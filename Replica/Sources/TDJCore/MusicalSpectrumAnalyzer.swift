@@ -97,6 +97,8 @@ final class MusicalSpectrumAnalyzer {
                         prefix.withUnsafeMutableBufferPointer { prefix in
                             bands.withUnsafeMutableBufferPointer { bands in
                                 prefix[0] = 0
+                                // Frequency increases with the bin. Cross each band boundary only once per transform.
+                                var band = 0
                                 for bin in 0..<(transformSize / 2) {
                                     let magnitude = hypot(reals[bin], imaginaries[bin])
                                     magnitudes[bin] = magnitude
@@ -107,7 +109,7 @@ final class MusicalSpectrumAnalyzer {
                                     previous[bin] = magnitude
                                     sum += magnitude
                                     weightedFrequency += frequency * magnitude
-                                    let band = thresholds.firstIndex { frequency < $0 } ?? 5
+                                    while band < thresholds.count && frequency >= thresholds[band] { band += 1 }
                                     bands[band] += magnitude
                                 }
                             }
