@@ -372,7 +372,8 @@ private let surface = PerformancePalette.panel
                                         ).id(lower).frame(height: split.b.height).contentShape(Rectangle()).clipped()
                                     }
                                 }
-                            }.padding(.horizontal, deckInset)
+                            // Move both decks together when the library slides out of view.
+                            }.geometryGroup().padding(.horizontal, deckInset)
                                 .frame(width: workspace.deckArea.width, height: layoutHeight)
                                 .clipped().allowsHitTesting(!hiddenDecks).accessibilityHidden(hiddenDecks)
                             if !innerPhone {
@@ -407,7 +408,7 @@ private let surface = PerformancePalette.panel
                             WorkspaceBrowser(
                                 model: model, library: library, isPhone: isPhone,
                                 importPresented: $importPresented, traktorImportPresented: $traktorImportPresented
-                            ).environment(\.loadDeckTargets, .init(upper: upper, lower: lower))
+                            ).geometryGroup().environment(\.loadDeckTargets, .init(upper: upper, lower: lower))
                             .frame(height: isPhone ? library.panel.contentHeight : library.panel.tabletContentHeight, alignment: .top)
                             .frame(
                                 width: workspace.libraryArea.width, height: browserHeight,

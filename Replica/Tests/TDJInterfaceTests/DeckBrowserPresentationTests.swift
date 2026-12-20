@@ -66,6 +66,59 @@
         await model.finishForShutdown()
     }
 
+    @Test @MainActor func liveLibraryDismissalRestoresBothDeckHeaders() async throws {
+        let (model, root, track) = try await presentationFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.load(trackID: track.id, deck: .b)
+        await model.playbackLoads?.value
+        model.pressPlay(deck: .b)
+        _ = model.playback.core.renderOffline(frames: 512)
+        model.refreshPlayback()
+        let before = try #require(model.playback.core.snapshot()?.b)
+        try #require(before.phase == .playing && model.controlDisplay[.b].phase.active)
+
+        let size = CGSize(width: 1112, height: 774)
+        var view = ReplicaView(model: model)
+        view.usesTabletPanelPolicy = true
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        let window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        func titleRows() throws -> [CGFloat] {
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.minimumTextHeight = 0.005
+            try VNImageRequestHandler(cgImage: try #require(bitmap.cgImage), options: [:]).perform([request])
+            return (request.results ?? []).compactMap { result in
+                guard let text = result.topCandidates(1).first?.string,
+                    text.localizedCaseInsensitiveContains(track.title) else { return nil }
+                return result.boundingBox.midY * size.height
+            }.sorted()
+        }
+        let closed = try titleRows()
+        try #require(closed.count == 2)
+        #expect(closed[1] - closed[0] > size.height / 3)
+        model.showLibrary(fullyExpanded: true)
+        let presentation = try #require(model.currentLibraryLoadPresentation())
+        #expect(try titleRows() != closed)
+        model.revealDeck(for: presentation)
+        let restored = try titleRows()
+        #expect(!model.browserVisible)
+        #expect(restored.count == 2)
+        for (old, new) in zip(closed, restored) { #expect(abs(old - new) < 2) }
+        let after = try #require(model.playback.core.snapshot()?.b)
+        #expect(after.phase == .playing && after.generation == before.generation)
+        // The offline clock advances only when the test renders another block.
+        #expect(after.sourceFrame == before.sourceFrame)
+        window.contentView = nil
+        await model.finishForShutdown()
+    }
+
     @Test @MainActor func deckFlagIsTheOnlyWayToShowSavedHotcues() async throws {
         let (model, root, track) = try await presentationFixture()
         defer { try? FileManager.default.removeItem(at: root) }
