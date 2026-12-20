@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1129 | Music matching | Recover MP3 recordings with a different final packet length. | [All 580 batch recordings matched through this checkpoint](r1129-mp3-endings.md). Check the remaining groups and verify device adoption after the hold. |
 | R1128 | Load response | Trace the workspace redraws between selection and the first pending display. | [Removed 16 playing deck redraws in 16 Mac loads](r1128-library-dismissal.md). Check the separate render failure and repeat on the A10X after the hold. |
 | R1127 | Music matching | Recover verified audio when MP3 duration metadata is stale. | [17 real files and a shorter synthetic recording passed](r1127-packet-count.md). Verify remaining exceptions and device adoption after the hold. |
 | R1126 | Waveform display | Reduce the cost of drawing the three fallback waveform layers during a load. | [45 paths matched and 21 Mac tests passed](r1126-waveform-heights.md). Verify the loading display and contact response on the A10X. |

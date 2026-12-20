@@ -5,14 +5,17 @@ import Foundation
 import Testing
 @testable import TDJCore
 
-private func writePCM(to url: URL, frames: Int, at first: Int) throws {
-    let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 44_100,
+private func writePCM(to url: URL, frames: Int, at first: Int, rate: Double = 44_100, silentFrom: Int? = nil) throws {
+    let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
                                            channels: 2, interleaved: true))
     let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
     buffer.frameLength = buffer.frameCapacity
     let samples = try #require(buffer.floatChannelData?[0])
     for i in 0..<(frames * 2) {
         samples[i] = Float((2 * first + i) % 1009) / 1024
+    }
+    if let silentFrom {
+        for i in (silentFrom * 2)..<(frames * 2) { samples[i] = 0 }
     }
     let file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: true)
     try file.write(from: buffer)
@@ -53,6 +56,51 @@ private func writePCM(to url: URL, frames: Int, at first: Int) throws {
                                                    destination: output, matching: identity)
     #expect(!occupied)
     #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == identity)
+}
+
+@Test func savedMP3RetriesOnlyTheObserved48kHzShortRead() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let output = folder.appendingPathComponent("output.caf")
+    for rate in [44_100.0, 48_000.0] {
+        let raw = folder.appendingPathComponent("input-\(Int(rate)).caf")
+        try writePCM(to: raw, frames: 4608, at: 0, rate: rate)
+        for (start, missing) in [(0, 511), (0, 512), (0, 513), (1152, 512)] {
+            let identity = AnalysisAudioIdentity(sha256: "", sampleRate: rate,
+                frameCount: Int64(4608 - start + missing), channels: 2)
+            let result = try SavedMP3Audio.extract(raw, start: Int64(start), expected: identity, to: output,
+                                                   maximumTail: 4608, check: {})
+            let retry = rate == 48_000 && start == 0 && missing == 512
+            #expect(result == (retry ? .shortTail : .incompatible))
+            #expect(!FileManager.default.fileExists(atPath: output.path))
+        }
+    }
+}
+
+@Test func savedMP3OnlyRestoresAVerifiedSilentEnding() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    for (rate, missing) in [(44_100.0, 529), (48_000.0, 512)] {
+        let raw = folder.appendingPathComponent("short-\(missing).caf")
+        let active = folder.appendingPathComponent("active-\(missing).caf")
+        let full = folder.appendingPathComponent("full-\(missing).caf")
+        let output = folder.appendingPathComponent("candidate-\(missing).caf")
+        let end = 70_001
+        try writePCM(to: raw, frames: end, at: 0, rate: rate, silentFrom: end - missing)
+        try writePCM(to: active, frames: end, at: 0, rate: rate, silentFrom: end - missing + 1)
+        try writePCM(to: full, frames: end + missing, at: 0, rate: rate, silentFrom: end - missing)
+        let identity = try await AnalysisWorker.shared.audioIdentity(url: full)
+        let refused = try SavedMP3Audio.extract(active, start: 0, expected: identity, to: output,
+                                                maximumTail: 4608, restoreSilentTail: true, check: {})
+        #expect(refused == .incompatible)
+        #expect(!FileManager.default.fileExists(atPath: output.path))
+        let result = try SavedMP3Audio.extract(raw, start: 0, expected: identity, to: output,
+                                               maximumTail: 4608, restoreSilentTail: true, check: {})
+        try #require(result == .written)
+        #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == identity)
+    }
 }
 
 @Test func savedMP3RecountsPacketsWhenTheDurationTagIncludesAnOldEnding() async throws {
@@ -96,6 +144,16 @@ private func writePCM(to url: URL, frames: Int, at first: Int) throws {
     let matched = try await SavedMP3Audio.recover(source: shortened, destination: output, matching: expected)
     try #require(matched)
     #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == expected)
+
+    let untagged = folder.appendingPathComponent("untagged.caf")
+    let shorter = AnalysisAudioIdentity(sha256: "", sampleRate: 44_100, frameCount: 69 * 1152, channels: 2)
+    let result = try SavedMP3Audio.extract(raw, start: 0, expected: shorter, to: untagged,
+                                           maximumTail: 4608, check: {})
+    try #require(result == .written)
+    let original = try await AnalysisWorker.shared.audioIdentity(url: untagged)
+    try FileManager.default.removeItem(at: output)
+    try #require(try await SavedMP3Audio.recover(source: packets, destination: output, matching: original))
+    #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == original)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MP3_RECOVERY_REPLAY"] != nil))

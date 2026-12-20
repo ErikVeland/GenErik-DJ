@@ -24,8 +24,9 @@ public enum SavedMP3Audio {
             try copyPackets(source, to: packets, matching: expected, check: check)
         }) else { return false }
 
-        // The decoder can omit the last 529 frames. Retry only that short read.
-        for attempt in 0..<3 {
+        // Retry only the short reads that occur at a known decoder boundary.
+        let attempts = 3
+        for attempt in 0..<attempts {
             try Task.checkCancellation()
             if attempt == 0 {
                 try await MusicLibraryAudio.decodeMP3Packets(url: packets, destination: raw)
@@ -36,7 +37,8 @@ public enum SavedMP3Audio {
             }
             let result = try await worker.run { check in
                 try extract(raw, start: range.start, expected: expected, to: candidate,
-                            maximumTail: 4 * range.framesPerPacket, check: check)
+                            maximumTail: 4 * range.framesPerPacket, restoreSilentTail: attempt == attempts - 1,
+                            check: check)
             }
             switch result {
             case .shortTail:
@@ -82,19 +84,25 @@ public enum SavedMP3Audio {
         guard let packetFrames = packetFrameCount(handle, framesPerPacket: framesPerPacket) else { return nil }
         let start: Int64
         let recount: Bool
-        if expected.frameCount == packetFrames || expected.frameCount == packetFrames + 529 {
+        let extra = expected.frameCount - packetFrames
+        if extra == 0 || extra == 529 || (extra == 512 && expected.sampleRate == 48_000) {
             start = 0
             recount = false
         } else {
             var table = AudioFilePacketTableInfo()
             size = UInt32(MemoryLayout.size(ofValue: table))
-            guard AudioFileGetProperty(handle, kAudioFilePropertyPacketTableInfo, &size, &table) == noErr,
-                (1...framesPerPacket).contains(Int64(table.mPrimingFrames)), table.mNumberValidFrames > 0
-            else { return nil }
-            // Some Music exports skip the priming interval twice. The complete file must still match.
-            start = 2 * Int64(table.mPrimingFrames)
-            recount = abs(table.mNumberValidFrames - expected.frameCount) > 4 * framesPerPacket
-            if recount && offset == 0 { return nil }
+            let hasTable = AudioFileGetProperty(handle, kAudioFilePropertyPacketTableInfo, &size, &table) == noErr
+            if hasTable, table.mNumberValidFrames > 0, (1...framesPerPacket).contains(Int64(table.mPrimingFrames)) {
+                // Some Music exports skip the priming interval twice. The complete file must still match.
+                start = 2 * Int64(table.mPrimingFrames)
+                recount = abs(table.mNumberValidFrames - expected.frameCount) > 4 * framesPerPacket
+                if recount && offset == 0 { return nil }
+            } else {
+                // Without priming data, the packet count can include one extra header packet.
+                guard extra == -framesPerPacket else { return nil }
+                start = 0
+                recount = false
+            }
         }
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
@@ -130,21 +138,37 @@ public enum SavedMP3Audio {
     enum Extraction { case incompatible, shortTail, written }
 
     static func extract(_ source: URL, start: Int64, expected: AnalysisAudioIdentity, to destination: URL,
-                        maximumTail: Int64, check: @Sendable () throws -> Void) throws -> Extraction {
+                        maximumTail: Int64, restoreSilentTail: Bool = false,
+                        check: @Sendable () throws -> Void) throws -> Extraction {
         let input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: true)
         let format = input.processingFormat
         guard format.sampleRate == expected.sampleRate, Int(format.channelCount) == expected.channels,
             start >= 0, input.length > start, expected.frameCount > 0 else { return .incompatible }
         let available = input.length - start
-        if expected.frameCount - available == 529 { return .shortTail }
-        guard available >= expected.frameCount, available - expected.frameCount <= maximumTail,
+        let missing = expected.frameCount - available
+        if missing > 0 {
+            guard missing == 529 || (missing == 512 && start == 0 && expected.sampleRate == 48_000)
+            else { return .incompatible }
+            guard restoreSilentTail else { return .shortTail }
+            guard available >= missing else { return .incompatible }
+        }
+        guard available - expected.frameCount <= maximumTail,
             let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32768)
         else { return .incompatible }
+        // Some saved preparations include the decoder's silent tail. Verify the preceding interval first.
+        if missing > 0 {
+            try check()
+            input.framePosition = input.length - missing
+            try input.read(into: buffer, frameCount: AVAudioFrameCount(missing))
+            guard buffer.frameLength == missing, let samples = buffer.floatChannelData?[0],
+                UnsafeBufferPointer(start: samples, count: Int(missing) * expected.channels).allSatisfy({ $0 == 0 })
+            else { return .incompatible }
+        }
         try check()
         input.framePosition = start
         let output = try AVAudioFile(forWriting: destination, settings: format.settings,
                                      commonFormat: .pcmFormatFloat32, interleaved: true)
-        var remaining = expected.frameCount
+        var remaining = min(available, expected.frameCount)
         while remaining > 0 {
             try check()
             let count = AVAudioFrameCount(min(Int64(buffer.frameCapacity), remaining))
@@ -154,6 +178,14 @@ public enum SavedMP3Audio {
             guard received > 0, received <= count else { return .incompatible }
             try output.write(from: buffer)
             remaining -= Int64(received)
+        }
+        if missing > 0 {
+            // Only the complete saved file hash can authorise this private candidate.
+            try check()
+            buffer.frameLength = AVAudioFrameCount(missing)
+            guard let samples = buffer.floatChannelData?[0] else { return .incompatible }
+            samples.update(repeating: 0, count: Int(missing) * expected.channels)
+            try output.write(from: buffer)
         }
         return .written
     }
