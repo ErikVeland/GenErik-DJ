@@ -220,7 +220,9 @@ private final class LibraryExecutor: SerialExecutor {
     func enqueue(_ job: consuming ExecutorJob) {
         let job = UnownedJob(job)
         let executor = asUnownedSerialExecutor()
-        queue.async(qos: .background, flags: .enforceQoS) { job.runSynchronously(on: executor) }
+        // Give a user selection time to register while keeping storage below interactive UI work.
+        let qos: DispatchQoS = job.priority.rawValue >= TaskPriority.userInitiated.rawValue ? .utility : .background
+        queue.async(qos: qos, flags: .enforceQoS) { job.runSynchronously(on: executor) }
     }
 }
 

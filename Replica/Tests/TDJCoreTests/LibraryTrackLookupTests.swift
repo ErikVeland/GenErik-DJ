@@ -1,7 +1,34 @@
 import Foundation
 import Testing
+#if os(macOS)
+    import Darwin
+#endif
 
 @testable import TDJCore
+
+#if os(macOS)
+    private extension LibraryService {
+        func sampledServiceClass() -> UInt32 { qos_class_self().rawValue }
+    }
+
+    @Test func libraryServiceKeepsAnalysisInTheBackgroundAndCapsInteractiveWorkAtUtility() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = try LibraryService(store: WorkspaceStore(root: root))
+        func sample(_ priority: TaskPriority) async -> UInt32 {
+            // Waiting on a task handle can raise its priority to that of the test.
+            await withCheckedContinuation { reply in
+                Task.detached(priority: priority) {
+                    reply.resume(returning: await service.sampledServiceClass())
+                }
+            }
+        }
+        #expect(await sample(.background) == QOS_CLASS_BACKGROUND.rawValue)
+        #expect(await sample(.utility) == QOS_CLASS_BACKGROUND.rawValue)
+        #expect(await sample(.userInitiated) == QOS_CLASS_UTILITY.rawValue)
+        #expect(await sample(.background) == QOS_CLASS_BACKGROUND.rawValue)
+    }
+#endif
 
 private func indexedTrack(_ number: Int, title: String) throws -> Track {
     let analysis = AudioAnalysis(
