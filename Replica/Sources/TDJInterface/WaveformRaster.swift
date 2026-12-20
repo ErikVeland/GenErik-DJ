@@ -21,13 +21,16 @@ enum WaveformDrawingResolution {
 enum WaveformSilhouette {
     static func path(_ heights: [Double], scale: Double, middle: Double) -> CGPath {
         let path = CGMutablePath()
-        guard !heights.isEmpty else { return path }
+        guard let first = heights.firstIndex(where: { $0 != 0 }),
+            let last = heights.lastIndex(where: { $0 != 0 }) else { return path }
+        // Keep a baseline point beside each outer hit so both slopes end at the same pixel.
+        let columns = max(0, first - 1)...min(heights.count - 1, last + 1)
         var points: [CGPoint] = []
-        points.reserveCapacity(2 * heights.count)
-        for x in heights.indices {
+        points.reserveCapacity(2 * columns.count)
+        for x in columns {
             points.append(CGPoint(x: Double(x) / scale, y: middle - heights[x]))
         }
-        for x in heights.indices.reversed() {
+        for x in columns.reversed() {
             points.append(CGPoint(x: Double(x) / scale, y: middle + heights[x]))
         }
         path.addLines(between: points)

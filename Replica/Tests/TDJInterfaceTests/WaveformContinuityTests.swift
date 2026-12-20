@@ -14,6 +14,45 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
         bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
 }
 
+@Test func waveformMarginsKeepTheOriginalFilledPixels() throws {
+    func pixels(_ path: CGPath, scale: Double) throws -> Data {
+        let context = try #require(CGContext(data: nil, width: 256, height: 128, bitsPerComponent: 8,
+            bytesPerRow: 256, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 256, height: 128))
+        context.translateBy(x: 0.25, y: 0.5)
+        context.scaleBy(x: scale, y: scale)
+        context.setFillColor(gray: 1, alpha: 1)
+        context.addPath(path)
+        context.fillPath()
+        return Data(bytes: try #require(context.data), count: context.bytesPerRow * context.height)
+    }
+    let quiet = Array(repeating: 0.0, count: 32)
+    let hits = [0.025, 19.0, 2.0, 0, 0, 0.1, 0, 7.125]
+    for samples in [[], quiet, hits, quiet + hits, hits + quiet, quiet + hits + quiet, quiet + [0.125] + quiet] {
+        for scale in [0.5, 1, 1.37, 2] {
+            let whole = CGMutablePath()
+            let middle = 23.75
+            if !samples.isEmpty {
+                let upper = samples.indices.map { CGPoint(x: Double($0) / scale, y: middle - samples[$0]) }
+                let lower = samples.indices.reversed().map { CGPoint(x: Double($0) / scale, y: middle + samples[$0]) }
+                whole.addLines(between: upper + lower)
+                whole.closeSubpath()
+            }
+            let trimmed = WaveformSilhouette.path(samples, scale: scale, middle: middle)
+            #expect(trimmed.isEmpty == samples.allSatisfy { $0 == 0 })
+            #expect(try pixels(trimmed, scale: 2) == pixels(whole, scale: 2))
+            if samples == quiet + hits + quiet {
+                let bounds = trimmed.boundingBox
+                let left = CGFloat(Double(quiet.count - 1) / scale)
+                let right = CGFloat(Double(quiet.count + hits.count) / scale)
+                #expect(bounds.minX == left, "Left baseline at \(bounds.minX), expected \(left)")
+                #expect(bounds.maxX == right, "Right baseline at \(bounds.maxX), expected \(right)")
+            }
+        }
+    }
+}
+
 @Test func fallbackWaveformKeepsEveryLayerAtItsOriginalPixel() {
     let index = WaveformRangeIndex([
         WaveformBin(minimum: -0.85, maximum: 0.3, rms: 0.2),
