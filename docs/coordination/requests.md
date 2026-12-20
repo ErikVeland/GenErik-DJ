@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1204 | UI response | Check playing cue destinations against the R1048 loop rule. | [Both updated interface tests and ten related tests passed](r1204-loop-cue-tests.md). Five of 144 additional Mac cue responses were late. Verify physical pad destinations and both displays after the hold. |
 | R1203 | UI response | Keep the hotcue row height during Music loads. | [The Mac removed a 56-point jump and reduced slow cues from 55 to 23 per 192 loads](r1203-hotcue-height.md). Check the remaining 20.90 ms cue and both displays after the hold. |
 | R1202 | UI response | Remove the linear library search from grid cue updates. | [The median Mac check fell from 3,657 to 1.46 µs](r1202-grid-lookup.md). Test a late library entry without Traktor preparation on the A10X after the hold. |
 | R1201 | Pool matching | Check whether the deck can install the suggested cues. | [The Mac found usable cues on all 138 crate recordings and 45 of 48 older recordings](r1201-effective-cues.md). Check current registrations, saved edits and audio after the hold. |

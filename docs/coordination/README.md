@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, playing cues.** [The tests now check cue positions inside and outside a loop](r1204-loop-cue-tests.md). The Mac also recorded 5 late headphone cue responses and 50 long queue gaps across 144 loads.
+
 **21 December, hotcue pads.** [The waveform keeps its height during the load](r1203-hotcue-height.md). With pads open, 23 of 192 Mac cue responses and 75 queue gaps still exceeded 16.67 ms.
 
 **21 December, grid cues.** [The deck uses the library index when checking a grid marker](r1202-grid-lookup.md). This saves main thread work on tracks without Traktor preparation. The 64-minute mix skips this check.
