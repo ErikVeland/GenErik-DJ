@@ -88,6 +88,7 @@ enum SharedAnalysisCloud {
 
 extension ReplicaModel {
     static let useGlobalAnalysisKey = "useGlobalAnalysis"
+    static let includeOtherDownloadsKey = "globalAnalysisIncludeOtherDownloads"
     static let contributeGlobalAnalysisKey = "contributeGlobalAnalysis"
 
     func refreshSharedAnalysisTotal() {
@@ -184,25 +185,33 @@ extension ReplicaModel {
     }
 
     func checkSharedAnalysisCatalogue(
+        includeOtherDownloads: () -> Bool = {
+            UserDefaults.standard.bool(forKey: ReplicaModel.includeOtherDownloadsKey)
+        },
         enabled: () -> Bool = { UserDefaults.standard.bool(forKey: ReplicaModel.useGlobalAnalysisKey) },
         fetch: ([String]) async throws -> [String: Data] = { try await SharedAnalysisCloud.fetch($0) }
     ) async throws {
+        let allDownloads = includeOtherDownloads()
         var canReadSharedAnalysis: Bool {
-            enabled() && cloudPlaybackIsIdle && !nativeMusic.closed && !nativeMusic.backgrounded
+            enabled() && allDownloads == includeOtherDownloads()
+                && cloudPlaybackIsIdle && !nativeMusic.closed && !nativeMusic.backgrounded
                 && !macSourceTransferActive && nativeMusic.loadOwners.isEmpty && preparingPlayback.isEmpty
         }
         try Task.checkCancellation()
-        guard canReadSharedAnalysis, let catalog = musicLibraryCatalog, !catalog.playlists.isEmpty,
+        guard canReadSharedAnalysis, let catalog = musicLibraryCatalog,
+            allDownloads ? catalog.onDeviceItemCount > 0 : !catalog.playlists.isEmpty,
             !library.tracks.isEmpty, Date() >= sharedAnalysisRetryAt else { return }
         let version = musicLibraryCatalogVersion
         let tracks = library.tracks
         let excluding = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
         let root = store.root
-        let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+        let cursor = root.appendingPathComponent(allDownloads
+            ? ".shared-analysis-downloads-offset-v1.json" : ".shared-analysis-offset-v1.json")
         let page = await cloudFiles.run {
             let start = (try? JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))) ?? 0
             return SharedAnalysisCatalogue.page(
-                tracks: tracks, catalog: catalog, excluding: excluding, start: start
+                tracks: tracks, catalog: catalog, excluding: excluding, start: start,
+                includeOtherDownloads: allDownloads
             ) { track in
                 let url = CloudPreparationVault.arrangementURL(root: root, trackID: track.id)
                 guard let data = try? Data(contentsOf: url),

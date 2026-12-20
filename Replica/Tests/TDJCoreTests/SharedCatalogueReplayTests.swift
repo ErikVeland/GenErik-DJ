@@ -16,9 +16,13 @@ func sharedCatalogueReplay() throws {
     let issues = try read("stored.json", as: [String: [String]].self)
     let available = Set(try FileManager.default.contentsOfDirectory(atPath: path))
     var start = 0, pages = 0, rhythm = 0, structures = 0, cues = 0, entries = 0, combined = 0
-    let sources = Set(catalog.playlists.flatMap(\.itemIDs))
+    let allDownloads = ProcessInfo.processInfo.environment["TDJ_POOL_ALL_DOWNLOADS"] == "1"
+    let sources = allDownloads ? Set(catalog.items.lazy.filter(\.isOnDevice).map(\.id))
+                               : Set(catalog.playlists.flatMap(\.itemIDs))
+    var accepted = Set<String>()
     repeat {
-        let page = SharedAnalysisCatalogue.page(tracks: tracks, catalog: catalog, excluding: [], start: start) {
+        let page = SharedAnalysisCatalogue.page(tracks: tracks, catalog: catalog, excluding: [], start: start,
+                                                includeOtherDownloads: allDownloads) {
             issues[$0.id]?.contains("structureOrCues") == false ? .current : .missing
         }
         try #require(page.nextIndex == 0 || page.nextIndex > start)
@@ -36,6 +40,7 @@ func sharedCatalogueReplay() throws {
                     try #require(revised.grid == track.grid)
                 }
                 updated[track.id] = revised
+                accepted.insert(name + ".payload")
                 rhythm += 1
             }
         }
@@ -56,5 +61,8 @@ func sharedCatalogueReplay() throws {
         pages += 1
     } while start != 0
     print("Pool replay pages=\(pages) rhythm=\(rhythm) structures=\(structures) cues=\(cues) entries=\(entries) combined=\(combined)")
+    let supplied = available.filter { $0.hasPrefix("deep-v1-") && $0.hasSuffix(".payload") }
+    print("Distinct rhythm records applied=\(accepted.count) supplied=\(supplied.count) allDownloads=\(allDownloads)")
+    if allDownloads { #expect(accepted == supplied) }
     #expect(structures > 0)
 }

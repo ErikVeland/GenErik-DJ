@@ -3,21 +3,29 @@ import SwiftUI
 @MainActor struct SharedAnalysisSettings: View {
     let model: ReplicaModel
     @AppStorage(ReplicaModel.useGlobalAnalysisKey) private var useSharedAnalysis = false
+    @AppStorage(ReplicaModel.includeOtherDownloadsKey) private var includeOtherDownloads = false
     @AppStorage(ReplicaModel.contributeGlobalAnalysisKey) private var contributeAnalysis = false
 
     var body: some View {
         SettingsDetailPage("Global analysis pool") {
             SettingsGroup("Shared tracks") { SharedAnalysisCount(model: model) }
             SettingsGroup("Sharing") {
-                SharedAnalysisChoices(useSharedAnalysis: $useSharedAnalysis, contributeAnalysis: $contributeAnalysis)
+                SharedAnalysisChoices(useSharedAnalysis: $useSharedAnalysis, contributeAnalysis: $contributeAnalysis,
+                                      includeOtherDownloads: $includeOtherDownloads)
             }
         }
         .onChange(of: useSharedAnalysis) { _, enabled in
             if enabled { model.sharedAnalysisRetryAt = .distantPast }
             else {
+                includeOtherDownloads = false
                 model.sharedAnalysisPageTask?.cancel()
                 if model.cloudSyncIsAutomatic { model.cancelCloudSyncForPlayback() }
             }
+        }
+        .onChange(of: includeOtherDownloads) { _, _ in
+            model.sharedAnalysisPageTask?.cancel()
+            if model.cloudSyncIsAutomatic { model.cancelCloudSyncForPlayback() }
+            model.sharedAnalysisRetryAt = .distantPast
         }
         .onChange(of: contributeAnalysis) { _, enabled in
             if enabled { model.sharedAnalysisNextSubmission = .distantPast }
@@ -62,11 +70,17 @@ import SwiftUI
 @MainActor private struct SharedAnalysisChoices: View {
     @Binding var useSharedAnalysis: Bool
     @Binding var contributeAnalysis: Bool
+    var includeOtherDownloads: Binding<Bool>? = nil
 
     var body: some View {
         Toggle("Use shared analysis", isOn: $useSharedAnalysis)
         Text("Reuse beat and key analysis when a track in a downloaded Music playlist matches the exact audio in the pool.")
             .font(.caption).foregroundStyle(.secondary)
+        if useSharedAnalysis, let includeOtherDownloads {
+            Toggle("Include downloads outside playlists", isOn: includeOtherDownloads)
+            Text("Check audio identifiers for other downloaded Music tracks. This does not turn on contributions.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
         Toggle("Contribute analysis", isOn: $contributeAnalysis)
         Text("Send completed automatic beat and key analysis and an audio fingerprint for review when both decks are idle. Each submission is linked to your iCloud account.")
             .font(.caption).foregroundStyle(.secondary)

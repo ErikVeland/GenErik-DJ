@@ -106,6 +106,11 @@ public struct MusicLibraryCatalog: Codable, Sendable, Equatable {
         sources.lazy.compactMap { sourcePositions[$0] }.min().map { items[$0] }
     }
 
+    func containsDownload(_ source: MusicLibrarySource) -> Bool {
+        guard let position = sourcePositions[source] else { return false }
+        return items[position].isOnDevice
+    }
+
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.items == rhs.items && lhs.playlists == rhs.playlists && lhs.deviceAdditions == rhs.deviceAdditions
     }

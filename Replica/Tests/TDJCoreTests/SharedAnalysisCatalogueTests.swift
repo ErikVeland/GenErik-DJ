@@ -36,6 +36,25 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
     #expect(targets.values.flatMap { $0 }.map(\.id) == [tracks[0].id])
 }
 
+@Test func sharedCatalogueAddsOnlyAvailableDownloadsWithConsent() throws {
+    let tracks = try (1...6).map { try sharedTrack($0) }
+    let availability: [MusicLibraryItem.Availability] = [.available, .available, .notDownloaded, .protected, .available]
+    let items = availability.enumerated().map { index, value in
+        MusicLibraryItem(source: tracks[index].musicLibrarySources![0], title: "Same title", artist: "",
+            assetURL: URL(fileURLWithPath: "/fixture.caf"), availability: value)
+    }
+    let catalog = MusicLibraryCatalog(items: items,
+        playlists: [.init(id: "set", name: "Set", itemIDs: [items[0].id])])
+    let initial = SharedAnalysisCatalogue.page(tracks: tracks, catalog: catalog, excluding: [], start: 0) { _ in .missing }
+    #expect(initial.structures.map(\.id) == [tracks[0].id])
+    let all = SharedAnalysisCatalogue.page(tracks: tracks, catalog: catalog, excluding: [tracks[4].id], start: 0,
+                                           includeOtherDownloads: true) { _ in .missing }
+    let wanted = tracks.prefix(2).map(\.id)
+    #expect(all.structures.map(\.id) == wanted)
+    #expect(Set(all.rhythm.values.flatMap { $0.map(\.id) }) == Set(wanted))
+    #expect(all.names.count <= SharedAnalysisCatalogue.batchSize)
+}
+
 @Test func sharedCatalogueValidatesExactAudioAndBoundsIncomingData() throws {
     let track = try sharedTrack(1)
     let candidate = sharedDeep(track.analysis)

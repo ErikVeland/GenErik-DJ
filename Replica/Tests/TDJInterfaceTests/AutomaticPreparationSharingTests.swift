@@ -106,6 +106,53 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test @MainActor func sharedCatalogueHonoursDownloadConsentWithoutAnyPlaylists() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let analysis = AudioAnalysis(
+        implementation: "fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
+        sampleRate: 44100, frameCount: 441000, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "outside"),
+                                title: "Download", artist: "", assetURL: root, availability: .available)
+    var track = try Track(title: item.title, mediaFilename: "song.wav", analysis: analysis)
+    track.musicLibrarySources = [item.source]
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    model.musicLibraryCatalog = .init(items: [item], playlists: [])
+    let name = SharedAnalysisCatalogue.recordName(for: analysis)
+    let deep = DeepBeatAnalysis(audio: .init(analysis), profile: .current, coveredFrames: analysis.frameCount,
+                                windowCount: 1, candidate: nil)
+    let data = try JSONEncoder().encode(deep)
+    let cursor = root.appendingPathComponent(".shared-analysis-downloads-offset-v1.json")
+    let original = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+    try Data("17".utf8).write(to: original)
+    var include = false
+    try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { include }, enabled: { true }) { _ in
+        Issue.record("The playlist setting requested a track outside every playlist.")
+        return [:]
+    }
+    include = true
+    try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { include }, enabled: { true }) { names in
+        #expect(names.contains(name))
+        include = false
+        return [name: data]
+    }
+    #expect(!include && !FileManager.default.fileExists(atPath: cursor.path))
+    #expect(try store.load().tracks[0].analysis.deepBeatAnalysis == nil)
+    try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { true }, enabled: { true }) { names in
+        #expect(names.contains(name))
+        return [name: data]
+    }
+    #expect(try store.load().tracks[0].analysis.deepBeatAnalysis == deep)
+    #expect(try Data(contentsOf: original) == Data("17".utf8))
+    #expect(try Data(contentsOf: cursor) == Data("0".utf8))
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func sharedCatalogueResumesOnlyAfterAnIdlePageCommits() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
