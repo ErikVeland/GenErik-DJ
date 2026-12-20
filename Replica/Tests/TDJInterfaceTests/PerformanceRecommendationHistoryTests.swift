@@ -4,6 +4,35 @@ import Testing
 
 @testable import TDJInterface
 
+#if os(macOS)
+    @Test(arguments: [false, true]) @MainActor
+    func ipadRecommendationReplayRestoresPairsOnlyForTabletHistory(tablet: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let item = MusicLibraryItem(
+            source: .init(platform: .iosMusic, persistentID: "42"), title: "First", artist: "",
+            assetURL: nil, availability: .available)
+        let entry = LibraryBrowserEntry(nativeItem: item)
+        let pair = IPadRecommendationHistory.Mix(first: [entry.id], second: ["partner"])
+        let url = root.appendingPathComponent(IPadRecommendationHistory.filename)
+        let data = try JSONEncoder().encode([pair])
+        try data.write(to: url)
+        let playback = try PlaybackController(offline: true)
+        let model = if tablet {
+            try ReplicaModel(root: root, playback: playback, musicLibraryProvider: nil, usesIPadRecommendationHistory: true)
+        } else {
+            try ReplicaModel(root: root, playback: playback)
+        }
+        await model.flushPreferenceWrites()
+        #expect(model.usesIPadRecommendationHistory == tablet)
+        #expect(model.iPadRecommendationPartner(for: entry) == (tablet ? ["partner"] : []))
+        #expect(model.iPadRecommendationRevision == (tablet ? 1 : 0))
+        await model.finishForShutdown()
+        #expect(try Data(contentsOf: url) == data)
+    }
+#endif
+
 @Test func recommendationMasterSignalSurvivesIdleDrainsAndIgnoresHeadphoneCue() throws {
     let core = try SampleTransport()
     let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.2, count: 24_000), sampleRate: 48_000)

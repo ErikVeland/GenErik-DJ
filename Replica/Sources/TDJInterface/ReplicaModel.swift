@@ -1001,13 +1001,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored private var recommendationOutputBoundary: UInt64 = 0
     @ObservationIgnored private let recommendationHistoryWriter = CoalescingFileWriter<PerformanceRecommendationHistory>()
     private(set) var recommendationPlaybackRevision: UInt64 = 0
-    let usesIPadRecommendationHistory: Bool = {
-        #if os(iOS)
-            UIDevice.current.userInterfaceIdiom == .pad
-        #else
-            false
-        #endif
-    }()
+    let usesIPadRecommendationHistory: Bool
     @ObservationIgnored private var iPadHistory = IPadRecommendationHistory()
     @ObservationIgnored private var iPadHistoryOpening: Task<Void, Never>?
     @ObservationIgnored private let iPadHistoryWriter = CoalescingFileWriter<[IPadRecommendationHistory.Mix]>()
@@ -1274,11 +1268,29 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         })
     }
 
-    public init(
+    public convenience init(
         root: URL, playback: PlaybackController? = nil, recordingsDirectory: URL? = nil,
         musicLibraryProvider: (any LocalMusicLibraryProviding)? = nil, discoverSyncedTraktor: Bool = false,
         automaticTraktorSources: [URL] = [], deferWorkspaceLoad: Bool = false
     ) throws {
+        #if os(iOS)
+            let tabletHistory = UIDevice.current.userInterfaceIdiom == .pad
+        #else
+            let tabletHistory = false
+        #endif
+        try self.init(
+            root: root, playback: playback, recordingsDirectory: recordingsDirectory,
+            musicLibraryProvider: musicLibraryProvider, discoverSyncedTraktor: discoverSyncedTraktor,
+            automaticTraktorSources: automaticTraktorSources, deferWorkspaceLoad: deferWorkspaceLoad,
+            usesIPadRecommendationHistory: tabletHistory)
+    }
+
+    init(
+        root: URL, playback: PlaybackController?, recordingsDirectory: URL? = nil,
+        musicLibraryProvider: (any LocalMusicLibraryProviding)?, discoverSyncedTraktor: Bool = false,
+        automaticTraktorSources: [URL] = [], deferWorkspaceLoad: Bool = false, usesIPadRecommendationHistory: Bool
+    ) throws {
+        self.usesIPadRecommendationHistory = usesIPadRecommendationHistory
         self.recordingsDirectory = recordingsDirectory ?? root.appendingPathComponent("Recordings", isDirectory: true)
         self.musicLibraryProvider =
             musicLibraryProvider

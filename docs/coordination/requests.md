@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1196 | UI response | Match the tablet recommendation history in the load replay. | [Both history policies reproduced the delay](r1196-tablet-history.md). Isolate detail pane updates and check the actual library after the hold. |
 | R1195 | UI response | Keep saved sections and cue suggestions available in the grid editor. | [The real deck now recovers both in either header mode](r1195-pending-layout.md). Check browser dismissal with iPad history and repeat on the A10X after the hold. |
 | R1194 | UI response | Isolate extra playback refreshes and check repeated early cues. | [Neither refresh trial reduced the slow cue count](r1194-refresh-cost.md). The restored source exceeded 16.67 ms on 138 of 256 early responses. Isolate the first layout and verify on the A10X after the hold. |
 | R1193 | Pool matching | Use saved sections during a failed request after waveform repair. | [All four outage cases passed and Music Box recovered on the current page](r1193-local-recovery.md). Check actual adoption after the hold. Later pages still require a successful retry. |

@@ -560,7 +560,16 @@ private final class ReplayRead: @unchecked Sendable {
                 }
             }
         #endif
-        let model = try ReplicaModel(root: root, playback: playback, musicLibraryProvider: provider)
+        #if os(macOS)
+            let environment = ProcessInfo.processInfo.environment
+            let history = environment["TDJ_MIX_REPLAY_IPAD_HISTORY"] ?? environment["TDJ_MIX_REPLAY_TABLET"]
+            let model = try ReplicaModel(
+                root: root, playback: playback, musicLibraryProvider: provider,
+                usesIPadRecommendationHistory: history == "1")
+            print("Replay iPad recommendation history=\(model.usesIPadRecommendationHistory)")
+        #else
+            let model = try ReplicaModel(root: root, playback: playback, musicLibraryProvider: provider)
+        #endif
         #if os(macOS)
             let withHints = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_HINTS"] == "1"
             if withHints {
