@@ -28,8 +28,8 @@ public enum MusicLibraryAudio {
     }
 
     #if os(macOS)
-    static func decodeMP3Packets(url: URL, destination: URL) async throws {
-        try await decode(url: url, destination: destination, maximumSeconds: nil, preciseDuration: true)
+    static func decodeMP3Packets(url: URL, destination: URL, maximumSeconds: Double? = nil) async throws {
+        try await decode(url: url, destination: destination, maximumSeconds: maximumSeconds, preciseDuration: true)
     }
     #endif
 

@@ -24,15 +24,14 @@ public enum SavedMP3Audio {
             try copyPackets(source, to: packets, matching: expected, check: check)
         }) else { return false }
 
-        // Retry only the short reads that occur at a known decoder boundary.
+        // Limit every read to the saved interval plus two packets for the decoder's final buffer.
+        let seconds = Double(range.start + expected.frameCount + 2 * range.framesPerPacket) / expected.sampleRate
         let attempts = 3
         for attempt in 0..<attempts {
             try Task.checkCancellation()
             if attempt == 0 {
-                try await MusicLibraryAudio.decodeMP3Packets(url: packets, destination: raw)
+                try await MusicLibraryAudio.decodeMP3Packets(url: packets, destination: raw, maximumSeconds: seconds)
             } else {
-                // Request two more MP3 packets so the decoder can finish its last partial buffer.
-                let seconds = Double(range.start + expected.frameCount + 2 * range.framesPerPacket) / expected.sampleRate
                 try await MusicLibraryAudio.decodeAsset(url: packets, destination: raw, maximumSeconds: seconds)
             }
             let result = try await worker.run { check in
@@ -83,11 +82,10 @@ public enum SavedMP3Audio {
         let framesPerPacket = Int64(format.mFramesPerPacket)
         guard let packetFrames = packetFrameCount(handle, framesPerPacket: framesPerPacket) else { return nil }
         let start: Int64
-        let recount: Bool
+        var staleDuration: Int64?
         let extra = expected.frameCount - packetFrames
         if extra == 0 || extra == 529 || (extra == 512 && expected.sampleRate == 48_000) {
             start = 0
-            recount = false
         } else {
             var table = AudioFilePacketTableInfo()
             size = UInt32(MemoryLayout.size(ofValue: table))
@@ -95,13 +93,14 @@ public enum SavedMP3Audio {
             if hasTable, table.mNumberValidFrames > 0, (1...framesPerPacket).contains(Int64(table.mPrimingFrames)) {
                 // Some Music exports skip the priming interval twice. The complete file must still match.
                 start = 2 * Int64(table.mPrimingFrames)
-                recount = abs(table.mNumberValidFrames - expected.frameCount) > 4 * framesPerPacket
-                if recount && offset == 0 { return nil }
+                if abs(table.mNumberValidFrames - expected.frameCount) > 4 * framesPerPacket {
+                    guard offset > 0 else { return nil }
+                    staleDuration = table.mNumberValidFrames
+                }
             } else {
                 // Without priming data, the packet count can include one extra header packet.
                 guard extra == -framesPerPacket else { return nil }
                 start = 0
-                recount = false
             }
         }
         let input = try FileHandle(forReadingFrom: source)
@@ -122,15 +121,17 @@ public enum SavedMP3Audio {
             try output.write(contentsOf: data)
             return true
         }) {}
-        if recount {
-            // A stale duration tag can describe a longer recording. Check the private packet copy.
+        if let staleDuration {
+            // A short tag and a longer stream can put the saved ending between the two estimates.
             try check()
             var stream: AudioFileID?
             guard AudioFileOpenURL(url as CFURL, .readPermission, kAudioFileMP3Type, &stream) == noErr,
                 let stream else { return nil }
             defer { AudioFileClose(stream) }
-            guard let frames = packetFrameCount(stream, framesPerPacket: framesPerPacket),
-                abs(frames - start - expected.frameCount) <= 4 * framesPerPacket else { return nil }
+            guard let frames = packetFrameCount(stream, framesPerPacket: framesPerPacket) else { return nil }
+            let available = frames - start
+            guard abs(available - expected.frameCount) <= 4 * framesPerPacket
+                || (staleDuration < expected.frameCount && available > expected.frameCount) else { return nil }
         }
         return (start, framesPerPacket)
     }
@@ -146,22 +147,26 @@ public enum SavedMP3Audio {
             start >= 0, input.length > start, expected.frameCount > 0 else { return .incompatible }
         let available = input.length - start
         let missing = expected.frameCount - available
+        guard available - expected.frameCount <= maximumTail else { return .incompatible }
+        // The decoder can return the first 512 frames of a 529-frame silent ending.
+        let partialTail = missing == 17 && start == 1056 && expected.sampleRate == 44_100
+            && input.length % 1152 == 512
+        let silence = partialTail ? 529 : missing
         if missing > 0 {
-            guard missing == 529 || (missing == 512 && start == 0 && expected.sampleRate == 48_000)
+            guard partialTail || missing == 529 || (missing == 512 && start == 0 && expected.sampleRate == 48_000)
             else { return .incompatible }
             guard restoreSilentTail else { return .shortTail }
-            guard available >= missing else { return .incompatible }
+            guard available >= silence else { return .incompatible }
         }
-        guard available - expected.frameCount <= maximumTail,
-            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32768)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32768)
         else { return .incompatible }
         // Some saved preparations include the decoder's silent tail. Verify the preceding interval first.
         if missing > 0 {
             try check()
-            input.framePosition = input.length - missing
-            try input.read(into: buffer, frameCount: AVAudioFrameCount(missing))
-            guard buffer.frameLength == missing, let samples = buffer.floatChannelData?[0],
-                UnsafeBufferPointer(start: samples, count: Int(missing) * expected.channels).allSatisfy({ $0 == 0 })
+            input.framePosition = input.length - silence
+            try input.read(into: buffer, frameCount: AVAudioFrameCount(silence))
+            guard buffer.frameLength == silence, let samples = buffer.floatChannelData?[0],
+                UnsafeBufferPointer(start: samples, count: Int(silence) * expected.channels).allSatisfy({ $0 == 0 })
             else { return .incompatible }
         }
         try check()

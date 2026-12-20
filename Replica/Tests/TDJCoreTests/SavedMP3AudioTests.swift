@@ -78,6 +78,36 @@ private func writePCM(to url: URL, frames: Int, at first: Int, rate: Double = 44
     }
 }
 
+@Test func savedMP3DistinguishesAPartialSilentTailFromMissingAudio() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let output = folder.appendingPathComponent("output.caf")
+    let raw = folder.appendingPathComponent("raw.caf")
+    let reference = folder.appendingPathComponent("reference.caf")
+    let start = 1056
+    let end = 60 * 1152 + 512
+    let length = end - start + 17
+    try writePCM(to: reference, frames: length, at: start, silentFrom: end - start - 529)
+    let identity = try await AnalysisWorker.shared.audioIdentity(url: reference)
+    try writePCM(to: raw, frames: end, at: 0, silentFrom: end - 529)
+    for offset in [start - 1, start, start + 1] {
+        let result = try SavedMP3Audio.extract(raw, start: Int64(offset), expected: identity,
+                                               to: output, maximumTail: 4608, check: {})
+        #expect(result == (offset == start ? .shortTail : .incompatible))
+    }
+    let active = folder.appendingPathComponent("active.caf")
+    try writePCM(to: active, frames: end, at: 0, silentFrom: end - 528)
+    let refused = try SavedMP3Audio.extract(active, start: Int64(start), expected: identity, to: output,
+                                           maximumTail: 4608, restoreSilentTail: true, check: {})
+    #expect(refused == .incompatible)
+    #expect(!FileManager.default.fileExists(atPath: output.path))
+    let result = try SavedMP3Audio.extract(raw, start: Int64(start), expected: identity, to: output,
+                                          maximumTail: 4608, restoreSilentTail: true, check: {})
+    try #require(result == .written)
+    #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == identity)
+}
+
 @Test func savedMP3OnlyRestoresAVerifiedSilentEnding() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
