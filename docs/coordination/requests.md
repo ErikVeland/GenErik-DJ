@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1182 | UI response | Keep the displayed track stable when playback accepts it. | [Long queue gaps fell from 48 to 20 in 96 matched Mac loads](r1182-commit-gap.md). Check the 12 ms cue and both displays on the A10X after the hold. |
 | R1181 | Pool matching | Restore a missing waveform when the audio hash differs from the library ID. | [The Mac restored 461,819 bins and reopened both Music entries](r1181-native-waveform-repair.md). Check native exports and display timing on the A10X after the hold. |
 | R1180 | Pool matching | Check whether full rhythm matches still require bar analysis. | [All 1,523 private records matched and 1,009 still requested bar analysis](r1180-archive-bars.md). Check waveform recovery when the library ID differs from the audio hash. |
 | R1179 | UI response | Stop rebuilding waveform indexes when alternating two long mixes. | [The Mac cache reused both recordings on 58 of 60 requests](r1179-waveform-cache.md). Test alternating full deck loads and display timing on the A10X after the hold. |

@@ -1209,11 +1209,27 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored private var pendingLoadKeys: [UUID: WeakPendingLoadKey] = [:]
     private struct StoredPreparationKey { let value: MusicalKey? }
     @ObservationIgnored private var storedPreparationKeys: [String: StoredPreparationKey] = [:]
+    // The transport accepts a load after the deck can already display its track.
+    @Observable fileprivate final class PlaybackGeneration {
+        var value: UInt64?
+        init(_ value: UInt64?) { self.value = value }
+    }
     private struct LoadPreparation {
         let token: UUID
         var track: Track
-        var generation: UInt64?
-        var openingPreview: (bins: [WaveformBin], frames: Int64)?
+        let openingPreview: (bins: [WaveformBin], frames: Int64)?
+        private let playbackGeneration: PlaybackGeneration
+        var generation: UInt64? { playbackGeneration.value }
+
+        init(token: UUID, track: Track, generation: UInt64? = nil,
+             openingPreview: (bins: [WaveformBin], frames: Int64)? = nil) {
+            self.token = token
+            self.track = track
+            self.openingPreview = openingPreview
+            playbackGeneration = PlaybackGeneration(generation)
+        }
+
+        func acceptPlayback(_ generation: UInt64?) { playbackGeneration.value = generation }
     }
     @ObservationIgnored private lazy var loadPreparations = DeckLoadValues<LoadPreparation>(
         changed: { [weak self] deck in self?.loadedTrackCache[deck] = nil })
@@ -2059,10 +2075,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadReturned") }
                 let currentGrid = current.track.grid
                 if let grid = currentGrid, grid != sourceTrack.grid { try playback.updateGrid(grid, deck: deck) }
-                var committed = current
-                committed.generation = playback.generations[deck]
-                loadPreparations[deck] = committed
-                committedPreparations[deck] = committed
+                current.acceptPlayback(playback.generations[deck])
+                committedPreparations[deck] = current
                 let retained = Set(loaded.values)
                 loadedWaveforms = loadedWaveforms.filter { retained.contains($0.key) }
                 for (id, work) in waveformWork where !retained.contains(id) {
@@ -2351,7 +2365,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     private func prepareWaveform(_ track: Track, takingPreviewFrom deck: DeckID? = nil) {
-        guard !waveformShutdown, waveformWork[track.id] == nil else { return }
+        guard !waveformShutdown, waveformWork[track.id] == nil,
+            track.analysis.waveformReference != nil || !track.analysis.waveform.isEmpty
+        else { return }
         if let cached = loadedWaveforms[track.id], cached.configurationID == track.analysis.configurationID,
             cached.waveformReference == track.analysis.waveformReference
         {

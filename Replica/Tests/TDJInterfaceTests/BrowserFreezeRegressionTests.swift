@@ -125,6 +125,48 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     }
 }
 
+@Test @MainActor func playbackCommitKeepsThePreparedTrackAndUpdatesTransport() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.pressPlay(deck: .a)
+    await model.flushTransportRequests()
+    try #require(model.playback.core.snapshot()?.a.phase == .playing)
+    let second = model.library.tracks[1]
+    try #require(second.analysis.waveform.isEmpty && second.analysis.waveformReference == nil)
+    model.load(trackID: second.id, deck: .b)
+    #expect(!model.preparingWaveforms.contains(second.id))
+    let token = try #require(model.loadIdentity(.b))
+    try #require(model.track(.b)?.id == second.id && model.isPreparingTrack(.b))
+    try #require(model.waveformTransport(.b) == nil)
+    let track = BrowserFreezeCounter()
+    let identity = BrowserFreezeCounter()
+    let transport = BrowserFreezeCounter()
+    withObservationTracking { _ = model.track(.b) } onChange: { track.increment() }
+    withObservationTracking { _ = model.loadIdentity(.b) } onChange: { identity.increment() }
+    withObservationTracking { _ = model.waveformTransport(.b) } onChange: { transport.increment() }
+    await model.flushWrites()
+    await model.flushWaveforms()
+    model.refreshPlayback()
+    let generation = try #require(model.playback.core.snapshot()?.b.generation)
+    #expect(model.waveformTransport(.b)?.generation == generation)
+    #expect(model.waveformPlayback(.b)?.generation == generation)
+    #expect(transport.value == 1)
+    #expect(model.loadIdentity(.b) == token)
+    #expect(track.value == 0)
+    #expect(identity.value == 0)
+    model.load(trackID: second.id, deck: .b)
+    #expect(model.loadIdentity(.b) != token)
+    #expect(model.waveformTransport(.b) == nil)
+    #expect(track.value == 1)
+    #expect(identity.value == 1)
+    await model.flushWrites()
+    model.refreshPlayback()
+    let replacement = try #require(model.waveformPlayback(.b))
+    #expect(replacement.generation != generation)
+    #expect(model.waveformTransport(.b)?.generation == replacement.generation)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func peerDeckLoadDoesNotInvalidatePlayingTrackOrWaveform() async throws {
     let (model, root) = try await browserFreezeFixture()
     defer { try? FileManager.default.removeItem(at: root) }
