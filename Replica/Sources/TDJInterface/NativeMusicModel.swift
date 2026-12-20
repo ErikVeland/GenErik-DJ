@@ -44,6 +44,34 @@ import TDJCore
 
 @MainActor private final class NativeMusicLoadAttempt { var failure: Error? }
 
+private struct NativeSourceOpening: Sendable {
+    typealias Playback = (source: PreparedMusicLibraryAudio, opening: NativePlaybackOpening)
+    let stages: [NativeLoadStage]
+    let result: Result<Playback?, Error>
+
+    static func start(_ item: MusicLibraryItem, provider: any ConcurrentMusicPlaybackSource) async -> Self {
+        var stages = [NativeLoadStage("providerRequested")]
+        do {
+            try Task.checkCancellation()
+            guard let source = try await provider.playbackSource(item) else {
+                return Self(stages: stages, result: .success(nil))
+            }
+            stages.append(NativeLoadStage("sourceResolved"))
+            let playback = try await open(item, source: source)
+            return Self(stages: stages, result: .success(playback))
+        } catch {
+            return Self(stages: stages, result: .failure(error))
+        }
+    }
+
+    static func open(_ item: MusicLibraryItem, source: PreparedMusicLibraryAudio) async throws -> Playback {
+        let opening = try await NativePlaybackOpening.open(url: source.url, sourceIdentity: item.source.id) {
+            if source.temporary { try? FileManager.default.removeItem(at: source.url) }
+        }
+        return (source, opening)
+    }
+}
+
 private enum LibraryMatchingSource: String {
     case traktorBoth = "traktor"
     case traktorGrid, traktorKey, saved, fresh, failed
@@ -631,12 +659,12 @@ extension ReplicaModel {
 
     public func loadNativeMusic(_ item: MusicLibraryItem, deck: DeckID) {
         cancelCloudSyncForPlayback()
-        beginNativeMusicLoad(deck: deck, selection: item, libraryPresentation: currentLibraryLoadPresentation()) { item }
+        beginNativeMusicLoad(deck: deck, selection: item, libraryPresentation: currentLibraryLoadPresentation())
     }
 
     @discardableResult private func beginNativeMusicLoad(
         deck: DeckID, selection: MusicLibraryItem? = nil, libraryPresentation: LibraryLoadPresentation? = nil,
-        recalledTrackID: String? = nil, resolve: @escaping @MainActor () async -> MusicLibraryItem?
+        recalledTrackID: String? = nil, resolve: (@MainActor @Sendable () async -> MusicLibraryItem?)? = nil
     ) -> Task<Void, Never>? {
         let selectionStage = NativeLoadStage("selection")
         let selectedAt = deck == .b && selection?.isOnDevice == true ? PerformanceHealthRecorder.musicCueClock() : nil
@@ -689,7 +717,7 @@ extension ReplicaModel {
             }
         }
         if !recalling { status = selection.map { "Preparing \($0.title)…" } ?? "Preparing track…" }
-        let work = Task(priority: recalling ? .utility : nil) { [weak self] in
+        let finish: @MainActor @Sendable (NativeSourceOpening?) async -> Void = { [weak self] started in
             guard let self else {
                 state.loads[token] = nil
                 return
@@ -713,23 +741,28 @@ extension ReplicaModel {
             var selectedID: String?
             var selectedTitle = selection?.title ?? "Music track"
             do {
-                let item = await resolve()
+                let item = if let resolve { await resolve() } else { selection }
                 try Task.checkCancellation()
                 guard state.loadOwners[deck] == token else { throw CancellationError() }
                 guard let item else { throw MusicLibraryError.missingAudio }
-                pendingNativeSelection[deck] = item
+                if resolve != nil { pendingNativeSelection[deck] = item }
                 selectedID = item.id
                 selectedTitle = item.title
                 if !recalling, selection?.title != item.title { status = "Preparing \(item.title)…" }
-                let direct: (source: PreparedMusicLibraryAudio, opening: NativePlaybackOpening)?
-                performanceHealth.markLoad(token, "providerRequested")
-                if item.isOnDevice, let source = try await musicLibraryProvider.playbackSource(item) {
-                    performanceHealth.markLoad(token, "sourceResolved")
-                    let opening = try await NativePlaybackOpening.open(
-                        url: source.url, sourceIdentity: item.source.id,
-                        cleanup: {
-                            if source.temporary { try? FileManager.default.removeItem(at: source.url) }
-                        })
+                let direct: NativeSourceOpening.Playback?
+                if let started {
+                    performanceHealth.recordSourceStages(started.stages, owner: token)
+                    direct = try started.result.get()
+                } else {
+                    performanceHealth.markLoad(token, "providerRequested")
+                    if item.isOnDevice, let source = try await musicLibraryProvider.playbackSource(item) {
+                        performanceHealth.markLoad(token, "sourceResolved")
+                        direct = try await NativeSourceOpening.open(item, source: source)
+                    } else {
+                        direct = nil
+                    }
+                }
+                if let opening = direct?.opening {
                     try Task.checkCancellation()
                     guard state.loadOwners[deck] == token else { throw CancellationError() }
                     performanceHealth.opened(opening, owner: token)
@@ -742,9 +775,6 @@ extension ReplicaModel {
                         pendingNativeWaveforms[deck] = preview
                     }
                     revealDeck(for: libraryPresentation)
-                    direct = (source, opening)
-                } else {
-                    direct = nil
                 }
                 if !workspaceReady {
                     _ = try await service
@@ -828,6 +858,18 @@ extension ReplicaModel {
                 if let selectedID { musicLibraryNotices.setFailure(error.localizedDescription, for: selectedID) }
                 reportTrackLoadFailure(deck: deck, title: selectedTitle, error: error)
             }
+        }
+        let work: Task<Void, Never>
+        if resolve == nil, let selection, selection.isOnDevice,
+            let provider = musicLibraryProvider as? any ConcurrentMusicPlaybackSource
+        {
+            // Keep one task per selection so a replacement cancels both opening and adoption.
+            work = Task.detached(priority: .userInitiated) {
+                let started = await NativeSourceOpening.start(selection, provider: provider)
+                await finish(started)
+            }
+        } else {
+            work = Task(priority: recalling ? .utility : nil) { await finish(nil) }
         }
         state.loads[token] = work
         return work

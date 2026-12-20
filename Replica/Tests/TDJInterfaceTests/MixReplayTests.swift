@@ -27,15 +27,98 @@ private struct ReplaySource: Decodable {
     }
 }
 
-@MainActor private final class ReplayProvider: LocalMusicLibraryProviding {
+@MainActor private final class ReplayProvider: LocalMusicLibraryProviding, ConcurrentMusicPlaybackSource {
+    let started: DispatchSemaphore?
+    let temporary: URL?
+    init(started: DispatchSemaphore? = nil, temporary: URL? = nil) {
+        self.started = started
+        self.temporary = temporary
+    }
+
     func catalog() async throws -> MusicLibraryCatalog { .init(items: [], playlists: []) }
     func prepare(_ item: MusicLibraryItem, in directory: URL) async throws -> PreparedMusicLibraryAudio {
         throw MusicLibraryError.missingAudio
     }
-    func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? {
+    nonisolated func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? {
+        started?.signal()
         guard let url = item.assetURL, url.isFileURL else { throw MusicLibraryError.missingAudio }
-        return .init(url: url, metadata: .init(item: item))
+        return .init(url: url, metadata: .init(item: item), temporary: url == temporary)
     }
+}
+
+private func replayClockURL() -> URL {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    return base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+}
+
+@Test @MainActor func nativeSourceStartsDuringPendingLayout() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let started = DispatchSemaphore(value: 0)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true),
+        musicLibraryProvider: ReplayProvider(started: started))
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "first"),
+        title: "Mix", artist: "", duration: 64 * 60, assetURL: replayClockURL(), availability: .available)
+    func selectAndMount() throws {
+        model.showLibrary(fullyExpanded: true)
+        model.loadNativeMusic(item, deck: .a)
+        #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
+        // Keep the main actor in this turn until the provider starts or the test times out.
+        let began = started.wait(timeout: .now() + 1)
+        #expect(began == .success)
+        let owner = try #require(model.nativeMusic.loadOwners[.a])
+        model.performanceHealth.markLoad(owner, "pendingMounted")
+    }
+    try selectAndMount()
+    await model.flushNativeMusicLoads()
+    let trace = try #require(model.performanceHealth.report.nativeLoads.last)
+    #expect(trace.stages.map(\.uptimeSeconds) == trace.stages.map(\.uptimeSeconds).sorted())
+    let requested = try #require(trace.stages.first { $0.name == "providerRequested" })
+    let mounted = try #require(trace.stages.first { $0.name == "pendingMounted" })
+    #expect(!requested.mainThread && requested.uptimeSeconds <= mounted.uptimeSeconds)
+    #expect(trace.stages.first { $0.name == "sourceResolved" }?.mainThread == false)
+    #expect(model.playback.core.snapshot()?.a.phase == .ready)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func nativeSourceReplacementReleasesTheCancelledOpening() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let copy = root.appendingPathComponent("temporary.wav")
+    try FileManager.default.copyItem(at: replayClockURL(), to: copy)
+    let started = DispatchSemaphore(value: 0)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true),
+        musicLibraryProvider: ReplayProvider(started: started, temporary: copy))
+    func item(_ name: String, _ url: URL) -> MusicLibraryItem {
+        .init(source: .init(platform: .iosMusic, persistentID: name), title: name, artist: "",
+              assetURL: url, availability: .available)
+    }
+    func replaceBeforeAdoption() throws {
+        model.loadNativeMusic(item("First", copy), deck: .b)
+        let first = try #require(model.nativeMusic.loads.values.first)
+        let began = started.wait(timeout: .now() + 1)
+        try #require(began == .success)
+        model.loadNativeMusic(item("Replacement", replayClockURL()), deck: .b)
+        #expect(first.isCancelled)
+        #expect(model.pendingNativeSelection[.b]?.title == "Replacement")
+    }
+    try replaceBeforeAdoption()
+    await model.flushNativeMusicLoads()
+    #expect(!FileManager.default.fileExists(atPath: copy.path))
+    #expect(model.track(.b)?.title == "Replacement")
+    #expect(model.trackLoadFailures[.b] == nil)
+    #expect(model.performanceHealth.report.nativeLoads.filter { trace in
+        trace.stages.contains { $0.name == "transportCommitted" }
+    }.count == 1)
+    model.pressPlay(deck: .b)
+    await model.flushTransportRequests()
+    try #require(model.playback.core.snapshot()?.b.phase == .playing)
+    model.loadNativeMusic(item("Protected", copy), deck: .b)
+    #expect(model.nativeMusic.loads.isEmpty && model.pendingNativeSelection[.b] == nil)
+    #expect(model.playback.core.snapshot()?.b.phase == .playing)
+    await model.finishForShutdown()
 }
 
 private final class ReplayRead: @unchecked Sendable {

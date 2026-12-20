@@ -226,13 +226,20 @@ struct PerformanceHealthReport: Encodable, Sendable {
         if name == "pendingMounted", windows[deck]?.owner == owner { windows[deck]?.pendingMounted = true }
     }
 
+    func recordSourceStages(_ stages: [NativeLoadStage], owner: UUID) {
+        guard let index = report.nativeLoads.lastIndex(where: { $0.owner == owner }) else { return }
+        // The deck can mount while the provider and decoder run on other threads.
+        report.nativeLoads[index].stages.append(contentsOf: stages)
+        report.nativeLoads[index].stages.sort { $0.uptimeSeconds < $1.uptimeSeconds }
+    }
+
     func opened(_ opening: NativePlaybackOpening, owner: UUID) {
         guard let index = report.nativeLoads.lastIndex(where: { $0.owner == owner }) else { return }
         report.nativeLoads[index].sourceIdentity = opening.analysis.contentSHA256
         report.nativeLoads[index].audioFingerprint = opening.audioFingerprint
         report.nativeLoads[index].frameCount = opening.analysis.frameCount
         report.nativeLoads[index].sampleRate = opening.analysis.sampleRate
-        report.nativeLoads[index].stages.append(contentsOf: opening.stages)
+        recordSourceStages(opening.stages, owner: owner)
         markLoad(owner, "openingReturned")
     }
 

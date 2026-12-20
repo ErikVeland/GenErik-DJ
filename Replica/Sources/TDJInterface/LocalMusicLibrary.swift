@@ -30,7 +30,12 @@ extension LocalMusicLibraryProviding {
     public func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? { nil }
 }
 
-@MainActor public final class LocalMusicLibrary: LocalMusicLibraryProviding {
+// Only providers that can validate the selection without the main actor may start during layout.
+protocol ConcurrentMusicPlaybackSource: Sendable {
+    nonisolated func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio?
+}
+
+@MainActor public final class LocalMusicLibrary: LocalMusicLibraryProviding, ConcurrentMusicPlaybackSource {
     private nonisolated static let mediaQueue = DispatchQueue(label: "org.generikdj.music-library", qos: .background)
     private nonisolated static let playbackQueue = DispatchQueue(
         label: "org.generikdj.music-playback-source", qos: .userInitiated)
@@ -94,13 +99,13 @@ extension LocalMusicLibraryProviding {
         #endif
     }
 
-    public func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? {
+    public nonisolated func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? {
         try await prepare(item, in: FileManager.default.temporaryDirectory, export: false)
     }
     public func prepare(_ item: MusicLibraryItem, in directory: URL) async throws -> PreparedMusicLibraryAudio {
         try await prepare(item, in: directory, export: true)
     }
-    private func prepare(_ item: MusicLibraryItem, in directory: URL, export: Bool) async throws
+    private nonisolated func prepare(_ item: MusicLibraryItem, in directory: URL, export: Bool) async throws
         -> PreparedMusicLibraryAudio
     {
         guard item.availability != .protected else { throw MusicLibraryError.protected }
@@ -108,8 +113,8 @@ extension LocalMusicLibraryProviding {
         var url = catalogURL
         var metadata = MusicLibraryImportMetadata(item: item)
         #if os(iOS)
-            guard MPMediaLibrary.authorizationStatus() == .authorized else { throw MusicLibraryError.permissionDenied }
             let prepared = try await Self.onMediaQueue(playback: !export) { () -> (URL, MusicLibraryImportMetadata) in
+                guard MPMediaLibrary.authorizationStatus() == .authorized else { throw MusicLibraryError.permissionDenied }
                 guard let persistentID = UInt64(item.source.persistentID) else { throw MusicLibraryError.missingAudio }
                 let query = MPMediaQuery.songs()
                 query.addFilterPredicate(

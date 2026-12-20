@@ -66,6 +66,7 @@ final class DecodedAudioSource: @unchecked Sendable {
     }
     static func open(url: URL, cleanup: @escaping @Sendable () -> Void) async throws -> DecodedAudioSource {
         let lease = DecodedSourceLease(cleanup)
+        try Task.checkCancellation()
         if url.isFileURL {
             let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
             return try DecodedAudioSource(
