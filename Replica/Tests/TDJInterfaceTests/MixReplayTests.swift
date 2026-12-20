@@ -278,12 +278,17 @@ private final class ReplayRead: @unchecked Sendable {
         let before: ReplayLayoutSample
         let returned: ReplayLayoutSample
         let layout: ReplayLayoutSample?
+        let hadHeader: Bool
+        let hasHeader: Bool
 
         init(model: ReplicaModel, layoutWindow: NSWindow?) {
+            let display = model.controlDisplay[.a]
+            hadHeader = display.arrangementHeader != nil
             time = ProcessInfo.processInfo.systemUptime
             before = ReplayLayoutSample()
             model.refreshPlayback()
             returned = ReplayLayoutSample()
+            hasHeader = display.arrangementHeader != nil
             if let layoutWindow {
                 layoutWindow.contentView?.layoutSubtreeIfNeeded()
                 layout = ReplayLayoutSample()
@@ -296,11 +301,22 @@ private final class ReplayRead: @unchecked Sendable {
     private enum ReplayCueTiming: String {
         case fixed = "1"
         case phases
+        case firstRefresh, secondRefresh, thirdRefresh
+
+        var refreshNumber: Int? {
+            switch self {
+            case .fixed, .phases: nil
+            case .firstRefresh: 1
+            case .secondRefresh: 2
+            case .thirdRefresh: 3
+            }
+        }
 
         func milliseconds(pass: Int) -> Int {
             switch self {
             case .fixed: 4
             case .phases: 4 + 8 * (pass % 4)
+            case .firstRefresh, .secondRefresh, .thirdRefresh: 1
             }
         }
     }
@@ -308,6 +324,13 @@ private final class ReplayRead: @unchecked Sendable {
     @Test func replayCueTimingKeepsTheSameDelayAcrossSourcesOnEachPass() {
         #expect((0..<8).map { ReplayCueTiming.phases.milliseconds(pass: $0) } == [4, 12, 20, 28, 4, 12, 20, 28])
         #expect((0..<4).map { ReplayCueTiming.fixed.milliseconds(pass: $0) } == [4, 4, 4, 4])
+    }
+
+    @Test func replayCueTimingTargetsOnePlaybackUpdate() {
+        let updates: [ReplayCueTiming] = [.firstRefresh, .secondRefresh, .thirdRefresh]
+        #expect(updates.compactMap(\.refreshNumber) == [1, 2, 3])
+        #expect(updates.allSatisfy { $0.milliseconds(pass: 0) == 1 && $0.milliseconds(pass: 3) == 1 })
+        #expect(ReplayCueTiming.fixed.refreshNumber == nil && ReplayCueTiming.phases.refreshNumber == nil)
     }
 
     // Schedule one input per load. The observer reads the same value as the headphone button.
@@ -337,12 +360,22 @@ private final class ReplayRead: @unchecked Sendable {
             if handled != nil, observed == nil, value == expected { observed = ProcessInfo.processInfo.systemUptime }
         }
 
-        func check(load: Int, start: Double, commit: Double, actual: Bool) throws {
+        func check(
+            load: Int, start: Double, commit: Double, end: Double, refreshes: [ReplayRefresh], actual: Bool
+        ) throws {
             let handled = try #require(handled)
             let observed = try #require(observed)
             #expect(actual == expected)
-            #expect(start <= due && due < commit)
-            #expect(handled < commit && handled <= observed)
+            #expect(start <= due && handled <= observed)
+            if let number = timing.refreshNumber {
+                try #require(refreshes.count >= number)
+                let target = refreshes[number - 1]
+                #expect(due >= target.time && observed <= end)
+                print("Mac cue target load=\(load) refresh=\(number) dueAfterStartMS=\((due - target.time) * 1000) "
+                    + "observerMS=\((observed - handled) * 1000)")
+            } else {
+                #expect(due < commit && handled < commit)
+            }
             print("Mac cue load=\(load) dueMS=\((due - start) * 1000) "
                 + "handlingMS=\((handled - due) * 1000) responseMS=\((observed - due) * 1000) "
                 + "beforeCommit=\(observed <= commit)")
@@ -389,6 +422,7 @@ private final class ReplayRead: @unchecked Sendable {
         func report(_ refresh: ReplayRefresh, start: Double, load: Int) {
             var line = "Mac playback tick load=\(load) atMS=\((refresh.time - start) * 1000) "
                 + refresh.returned.interval(since: refresh.before, name: "refresh")
+            line += " hadHeader=\(refresh.hadHeader) hasHeader=\(refresh.hasHeader)"
             if let layout = refresh.layout {
                 line += " " + layout.interval(since: refresh.returned, name: "layout")
             }
@@ -587,6 +621,7 @@ private final class ReplayRead: @unchecked Sendable {
             let timing = ReplayCueTiming(rawValue: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_CUE"] ?? "")
             let cue = timing.map { ReplayCueProbe(timing: $0) }
             try #require(cue == nil || windowed)
+            try #require(timing?.refreshNumber == nil || refreshDuringLoad)
             let window = windowed ? try makeReplayWindow(model: model, cue: cue) : nil
             // Advance the offline loop during the existing wait for the window to settle.
             func settleWindow(milliseconds: Int) async throws {
@@ -658,11 +693,14 @@ private final class ReplayRead: @unchecked Sendable {
                         let delay = refreshes.isEmpty ? firstDelay : 33
                         do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
                         guard !Task.isCancelled else { return }
+                        if timing?.refreshNumber == refreshes.count + 1 {
+                            cue?.schedule(model: model, pass: pass)
+                        }
                         refreshes.append(ReplayRefresh(model: model, layoutWindow: layoutAfterRefresh ? window : nil))
                     }
                 } : nil
                 defer { refresh?.cancel() }
-                cue?.schedule(model: model, pass: pass)
+                if timing?.refreshNumber == nil { cue?.schedule(model: model, pass: pass) }
                 let selection = windowed ? ReplayLayoutSample() : nil
             #endif
             if let detail { model.loadLibraryEntry(detail, deck: .a) }
@@ -728,7 +766,9 @@ private final class ReplayRead: @unchecked Sendable {
                     print("Mac playback refreshes load=\(ordinal) count=\(refreshes.count) firstDelayMS=\(firstDelay)")
                     for sample in refreshes { monitor?.report(sample, start: start, load: ordinal) }
                 }
-                try cue?.check(load: ordinal, start: start, commit: finish, actual: state.b.mixer.cue)
+                try cue?.check(
+                    load: ordinal, start: start, commit: finish, end: writesFinished,
+                    refreshes: refreshes, actual: state.b.mixer.cue)
                 if withHints { #expect(model.library.track(for: item.source)?.grid?.bpm == 124) }
             #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")

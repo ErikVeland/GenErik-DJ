@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, cue timing.** [All 72 cues during the first three updates reached SwiftUI within 16.60 ms](r1190-cue-response.md). Five of the 24 earlier inputs exceeded 16.67 ms. The Mac test now measures both periods.
+
 **21 December, pool recovery.** [One missing waveform stopped a 152-track lookup](r1189-paired-replies.md). The reader now continues the scan. After repair, both reply orders restored every arrangement and cue set. Seventy tracks had no audit flags.
 
 **21 December, cue layout.** [Median layout CPU time at the second update fell from 10.51 to 7.88 ms](r1188-first-layout.md). Six of 72 normal Mac loads still had a long gap. The worst gap reached 22.28 ms.
