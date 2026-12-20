@@ -17,6 +17,7 @@ actor BandWaveforms {
     private var cache: [String: BandWaveform] = [:]
     private var order: [String] = []
     private let byteBudget: Int
+    private var cacheGeneration: UInt64 = 0
     private(set) var cachedBytes = 0
     var cachedCount: Int { cache.count }
     init(byteBudget: Int = 32 * 1024 * 1024) { self.byteBudget = max(0, byteBudget) }
@@ -40,16 +41,19 @@ actor BandWaveforms {
     }
 
     func trimCache() {
+        cacheGeneration &+= 1
         cache.removeAll()
         order.removeAll()
         cachedBytes = 0
     }
     private struct Pending {
         let token: UUID
+        let cacheGeneration: UInt64
         let task: Task<BandWaveform?, Never>
         var readers: Set<UUID>
     }
     private var pending: [String: Pending] = [:]
+    var pendingReaderCount: Int { pending.values.reduce(0) { $0 + $1.readers.count } }
 
     static func cacheURL(track: Track, store: WorkspaceStore) -> URL {
         store.root.appendingPathComponent("PlaybackCache", isDirectory: true).appendingPathComponent(
@@ -96,7 +100,7 @@ actor BandWaveforms {
             }
             return nil
         }
-        let work = Pending(token: UUID(), task: task, readers: [reader])
+        let work = Pending(token: UUID(), cacheGeneration: cacheGeneration, task: task, readers: [reader])
         pending[track.id] = work
         return await result(work, trackID: track.id, reader: reader)
     }
@@ -105,7 +109,7 @@ actor BandWaveforms {
             let result = await work.task.value
             if pending[trackID]?.token == work.token {
                 pending[trackID] = nil
-                if let result {
+                if let result, work.cacheGeneration == cacheGeneration {
                     retain(result, trackID: trackID)
                 }
             }

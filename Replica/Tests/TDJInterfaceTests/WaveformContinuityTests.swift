@@ -463,6 +463,71 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     #expect(WaveformIndexes.visible(differentLength, prepared: prepared).count == 128)
 }
 
+@Test func waveformIndexTrimKeepsTheDrawingWithoutRefillingTheCache() async throws {
+    let queue = DispatchQueue(label: "test.waveform-index")
+    let indexes = WaveformIndexes(worker: queue)
+    let analysis = displayAnalysis(count: 388_443)
+    let work: Task<WaveformRangeIndex, Never>
+    do {
+        queue.suspend()
+        defer { queue.resume() }
+        work = Task { await indexes.load(analysis) }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while await indexes.pendingCount == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try #require(await indexes.pendingCount == 1)
+        await indexes.trimCache()
+        await indexes.trimCache()
+    }
+    let result = await work.value
+    #expect(result.count == analysis.waveform.count)
+    #expect(await indexes.pendingCount == 0)
+    let retained = await indexes.cachedBytes
+    #expect(retained == 0)
+    let fresh = await indexes.load(analysis)
+    #expect(fresh.storageBytes > 0)
+    #expect(await indexes.cachedBytes == fresh.storageBytes)
+    await indexes.trimCache()
+    #expect(await indexes.cachedBytes == 0)
+}
+
+@Test @MainActor func bandWaveformTrimKeepsBothReadersWithoutRefillingTheCache() async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.2, count: 48000 * 4), sampleRate: 48000)
+    let generation = try core.load(asset, deck: .b, grid: nil)
+    try core.play(deck: .b, generation: generation)
+    _ = core.renderOffline(frames: 128)
+    let bands = BandWaveforms()
+    let first = Task { await bands.load(track: track, store: model.store, core: core) }
+    let second = Task { await bands.load(track: track, store: model.store, core: core) }
+    defer {
+        first.cancel()
+        second.cancel()
+    }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while await bands.pendingReaderCount < 2 && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(await bands.pendingReaderCount == 2)
+    await bands.trimCache()
+    try core.play(deck: .b, generation: generation)
+    core.processControlsWhileIdle()
+    #expect(await first.value?.frameCount == Int(track.analysis.frameCount))
+    #expect(await second.value?.frameCount == Int(track.analysis.frameCount))
+    #expect(await bands.pendingReaderCount == 0)
+    let retained = await bands.cachedBytes
+    #expect(retained == 0)
+    #expect(await bands.cachedCount == 0)
+    let fresh = await bands.load(track: track, store: model.store, core: core)
+    #expect(fresh?.frameCount == Int(track.analysis.frameCount))
+    #expect(await bands.cachedBytes > 0)
+    #expect(await bands.cachedCount == 1)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func bandWaveformWaitsForPlaybackBeforePreparingItsPCMCache() async throws {
     let (model, root, track) = try await loadPlayheadFixture()
     defer { try? FileManager.default.removeItem(at: root) }

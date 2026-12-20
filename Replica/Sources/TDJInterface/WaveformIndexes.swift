@@ -47,25 +47,32 @@ actor WaveformIndexes {
         // Keep an opening visible while the full index prepares off the UI thread.
         return WaveformRangeIndex(Array(analysis.waveform.prefix(128)))
     }
-    private static let worker = DispatchQueue(label: "dj.waveform-index", qos: .background)
+    private let worker: DispatchQueue
     private var cache: [WaveformIndexKey: WaveformRangeIndex] = [:]
     private var order: [WaveformIndexKey] = []
     private var pending: [WaveformIndexKey: Task<WaveformRangeIndex, Never>] = [:]
-    private var bytes = 0
+    private var cacheGeneration: UInt64 = 0
+    private(set) var cachedBytes = 0
+    var pendingCount: Int { pending.count }
     private let budget = 16 * 1024 * 1024
+    init(worker: DispatchQueue = DispatchQueue(label: "dj.waveform-index", qos: .background)) {
+        self.worker = worker
+    }
     func trimCache() {
+        cacheGeneration &+= 1
         cache.removeAll()
         order.removeAll()
-        bytes = 0
+        cachedBytes = 0
     }
     func load(_ analysis: AudioAnalysis) async -> WaveformRangeIndex {
         let key = WaveformIndexKey(analysis)
         if let result = cache[key] { return result }
         if let task = pending[key] { return await task.value }
+        let generation = cacheGeneration
         let bins = analysis.waveform
-        let task = Task {
+        let task = Task { [worker] in
             await withCheckedContinuation { continuation in
-                Self.worker.async(qos: .background, flags: .enforceQoS) {
+                worker.async(qos: .background, flags: .enforceQoS) {
                     continuation.resume(returning: WaveformRangeIndex(bins))
                 }
             }
@@ -73,14 +80,14 @@ actor WaveformIndexes {
         pending[key] = task
         let result = await task.value
         pending[key] = nil
-        if result.storageBytes <= budget {
-            while bytes + result.storageBytes > budget || order.count >= 8 {
+        if generation == cacheGeneration, result.storageBytes <= budget {
+            while cachedBytes + result.storageBytes > budget || order.count >= 8 {
                 let oldest = order.removeFirst()
-                bytes -= cache.removeValue(forKey: oldest)?.storageBytes ?? 0
+                cachedBytes -= cache.removeValue(forKey: oldest)?.storageBytes ?? 0
             }
             cache[key] = result
             order.append(key)
-            bytes += result.storageBytes
+            cachedBytes += result.storageBytes
         }
         return result
     }
