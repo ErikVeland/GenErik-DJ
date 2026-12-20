@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1126 | Waveform display | Reduce the cost of drawing the three fallback waveform layers during a load. | [45 paths matched and 21 Mac tests passed](r1126-waveform-heights.md). Verify the loading display and contact response on the A10X. |
 | R1125 | Library matching | Check the remaining saved Music identities against the Mac library. | [First 40 additional recordings passed the Mac replay](r1125-local-recovery.md). Check the remaining local batches. Keep delivery on hold. |
 | R1124 | Browser response | Keep prep list and selection updates independent of library size. | [25 Mac checks passed twice](r1124-browser-lookup.md). Verify both tabs, controller selection and touch response on the A10X. |
 | R1123 | Arrangement matching | Trace rejected automatic sections and check the remaining crate tracks. | [Fixed duplicate section IDs](r1123-verified-sections.md). All 99 registered crate tracks have current sections and cue suggestions on the Mac. Check adoption after the hold. |

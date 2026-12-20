@@ -45,6 +45,9 @@
                 .init(start: 6.5 * rate, end: 10.5 * rate, role: .chorus),
                 .init(start: 10.5 * rate, end: Double(analysis.frameCount), role: .bridge),
             ], landmarks: [], musicalEnd: Double(analysis.frameCount), rhythmicEnd: nil)
+        model.refreshPlayback()
+        let header = try #require(model.controlDisplay[deck].arrangementHeader)
+        #expect(header.label.uppercased().contains("INTRO"))
         let panels = DeckPanelPresentation()
         panels.configure(width: 1004, portrait: false, handleExtent: 12)
         panels.setTrackAvailable(true)

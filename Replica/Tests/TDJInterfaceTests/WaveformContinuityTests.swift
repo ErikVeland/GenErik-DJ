@@ -14,6 +14,25 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
         bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
 }
 
+@Test func fallbackWaveformKeepsEveryLayerAtItsOriginalPixel() {
+    let index = WaveformRangeIndex([
+        WaveformBin(minimum: -0.85, maximum: 0.3, rms: 0.2),
+        WaveformBin(minimum: 0, maximum: 0, rms: 0),
+        WaveformBin(minimum: -0.1, maximum: 0.25, rms: 0.04),
+    ])
+    let layers = WaveformLayers(index: index, framesPerBin: 480, left: -480, span: 2400, width: 5, height: 100)
+    #expect(layers.columns.map(\.x) == [1, 2, 3])
+    let heights = WaveformSilhouette.heights(layers, count: 5)
+    #expect(heights == [
+        [0] + layers.columns.map(\.peak) + [0],
+        [0] + layers.columns.map(\.body) + [0],
+        [0] + layers.columns.map(\.core) + [0],
+    ])
+    let clipped = WaveformSilhouette.heights(layers, count: 3)
+    #expect(clipped == heights.map { Array($0.prefix(3)) })
+    #expect(WaveformSilhouette.heights(layers, count: 0) == [[], [], []])
+}
+
 @Test func fastWaveformDragKeepsItsContactAnchorThroughTheFileBoundary() {
     var drag = WaveformDragMotion(frame: 12_000, x: 0.25, time: 1, span: 96_000, limit: 200_000)
     drag.move(x: 0.75, time: 1.01)

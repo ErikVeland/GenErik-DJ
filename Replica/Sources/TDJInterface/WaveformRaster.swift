@@ -36,11 +36,15 @@ enum WaveformSilhouette {
     }
 
     static func heights(_ layers: WaveformLayers, count: Int) -> [[Double]] {
-        [\WaveformLayers.Column.peak, \WaveformLayers.Column.body, \WaveformLayers.Column.core].map { value in
-            var heights = [Double](repeating: 0, count: count)
-            for column in layers.columns where column.x < count { heights[column.x] = column[keyPath: value] }
-            return heights
+        var peak = [Double](repeating: 0, count: count)
+        var body = [Double](repeating: 0, count: count)
+        var core = [Double](repeating: 0, count: count)
+        for column in layers.columns where column.x < count {
+            peak[column.x] = column.peak
+            body[column.x] = column.body
+            core[column.x] = column.core
         }
+        return [peak, body, core]
     }
 }
 
