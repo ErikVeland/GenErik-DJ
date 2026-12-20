@@ -64,6 +64,43 @@
         try check(Image(systemName: "plus"), x: 328, name: "Double loop length")
     }
 
+    @Test(arguments: [DeckID.a, .b], [false, true]) @MainActor
+    func pendingWaveformKeepsHotcueHeight(deck: DeckID, pads: Bool) async throws {
+        var base = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { base.deleteLastPathComponent() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+        let analysis = try await AnalysisWorker.shared.waveformOnly(url: source)
+        let track = try Track(title: "Preview", mediaFilename: "clock.wav", analysis: analysis)
+        let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+        if pads { model.toggleHotcuePads(deck: deck) }
+        model.pendingNativeSelection[deck] = .init(
+            source: .init(platform: .iosMusic, persistentID: "preview"), title: track.title, artist: "",
+            assetURL: source, availability: .available)
+        model.pendingNativeWaveforms[deck] = track
+        let width = 1004.0, height = 344.0
+        let panels = DeckPanelPresentation()
+        panels.configure(width: width, portrait: false, handleExtent: 12)
+        let view = DeckView(model: model, deck: deck, panels: panels, sharedPreviewStripHeight: 36)
+            .frame(width: width, height: height).environment(\.colorScheme, .dark)
+        let image = try #require(ImageRenderer(content: view).cgImage)
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        let ready = AdaptiveDeckGeometry(
+            height: height - 2 * AdaptiveDeckGeometry.inset, hotcues: pads, compactControls: true, previewStripHeight: 36)
+        let top = Int(AdaptiveDeckGeometry.inset + ready.headerHeight)
+        func red(_ x: Int, _ y: Int) -> Bool {
+            guard let p = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+            return p.redComponent > 0.75 && p.greenComponent < 0.45 && p.blueComponent < 0.45
+        }
+        // The playhead spans the waveform. Its horizontal position depends on the optional tempo fader.
+        let middle = image.width / 2
+        let x = try #require(((middle - 60)...(middle + 4)).first { red($0, top + 10) && red($0, top + 40) })
+        let end = try #require(((top + 10)..<image.height).first { !red(x, $0) })
+        #expect(abs(Double(end - top) - ready.waveformHeight) <= 1)
+        await model.finishForShutdown()
+    }
+
     @Test(arguments: [DeckID.a, .b], [1004.0, 726]) @MainActor func deckControlsRenderInsideTheirAllocatedSpace(
         deck: DeckID, width: Double
     ) async throws {

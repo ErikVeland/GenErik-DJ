@@ -731,6 +731,12 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
             let cue = timing.map { ReplayCueProbe(timing: $0) }
             try #require(cue == nil || windowed)
             try #require(timing?.refreshNumber == nil || refreshDuringLoad)
+            let withPads = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_HOTCUES"] == "1"
+            if withPads {
+                try #require(windowed)
+                model.toggleHotcuePads(deck: .a)
+                print("Replay hotcue pads on deck A")
+            }
             let window = windowed ? try makeReplayWindow(model: model, cue: cue) : nil
             // Advance the offline loop during the existing wait for the window to settle.
             func settleWindow(milliseconds: Int) async throws {
@@ -866,6 +872,9 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
             let state = try #require(playback.core.snapshot())
             let report = try #require(model.performanceHealth.report.nativeLoads.last)
             try #require(state.a.phase == .ready && report.deck == .a)
+            #if os(macOS)
+                if withPads { #expect(model.hotcuePadsVisible.contains(.a)) }
+            #endif
             #expect(state.b.generation == before.generation && state.b.phase == .playing && state.b.loopEnabled)
             #expect(!peerRead.invalidated)
             if pass == 0 { identities[index] = report.sourceIdentity }

@@ -732,11 +732,11 @@ private struct DeckPanelHorizontalBounds: Shape {
     @ViewBuilder func content(size: CGSize) -> some View {
         let sideHandleExtent = showsSideHandles ? handleExtent : 0
         let zoom = waveformZoom
-        let showsHotcues = track != nil && model.hotcuePadsVisible.contains(deck)
+        let reserveHotcues = (track != nil || selection != nil) && model.hotcuePadsVisible.contains(deck)
         let inset = AdaptiveDeckGeometry.inset
         let layout = AdaptiveDeckGeometry(
             height: max(0, size.height - inset - bottomPadding),
-            hotcues: showsHotcues,
+            hotcues: reserveHotcues,
             compactControls: track != nil || selection != nil, editing: editing, previewStripHeight: previewStripHeight)
         let faderGap = 4.0
         let reserveFader = tempoFader && (track != nil || selection != nil)
@@ -836,9 +836,11 @@ private struct DeckPanelHorizontalBounds: Shape {
                             }
                         #endif
                     }
-                    if showsHotcues {
+                    if reserveHotcues && track != nil {
                         HotcuePadRow(model: model, deck: deck).frame(height: layout.hotcueHeight).clipped()
                             .allowsHitTesting(layout.hotcueHeight >= 44).protectsFrontDeckSwipe()
+                    } else if reserveHotcues {
+                        Color.clear.frame(height: layout.hotcueHeight).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }.frame(width: sizes.mainWidth)
                 if reserveFader {
@@ -918,7 +920,7 @@ private struct DeckPanelHorizontalBounds: Shape {
             if sectionPanel.isPresented { sectionPanel.setPresented(false) }
         }.onChange(of: panels.spaceRequestID) { _, _ in
             if panels.spaceRequestKind != .extra && layout.waveformHeight < 184 {
-                requestPerformanceSpace(236 + (editing ? 44 : previewStripHeight) + (showsHotcues ? 56 : 0))
+                requestPerformanceSpace(236 + (editing ? 44 : previewStripHeight) + (reserveHotcues ? 56 : 0))
             }
         }
     }
