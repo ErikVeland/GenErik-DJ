@@ -108,7 +108,8 @@ enum MacLibraryAnalysis {
                 }
                 var selected: String?
                 for path in item.paths {
-                    let inputAudio = try AVAudioFile(forReading: URL(fileURLWithPath: path))
+                    let source = URL(fileURLWithPath: path)
+                    let inputAudio = try AVAudioFile(forReading: source)
                     let decodedBytes = Double(inputAudio.length) * Double(inputAudio.processingFormat.channelCount) * 4
                     let attributes = try FileManager.default.attributesOfFileSystem(forPath: output.path)
                     let freeBytes = (attributes[.systemFreeSize] as? NSNumber)?.doubleValue ?? 0
@@ -117,21 +118,23 @@ enum MacLibraryAnalysis {
                     }
                     // MP3 tail padding can vary. Every retry must match the saved full identity.
                     let attempts = item.expected != nil && item.usePreparedAudio != true
-                        && URL(fileURLWithPath: path).pathExtension.lowercased() == "mp3" ? 3 : 1
+                        && source.pathExtension.lowercased() == "mp3" ? 3 : 1
                     for _ in 0..<attempts {
                         try Task.checkCancellation()
                         if FileManager.default.fileExists(atPath: audio.path) {
                             try FileManager.default.removeItem(at: audio)
                         }
                         if item.usePreparedAudio == true {
-                            try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: audio)
+                            try FileManager.default.copyItem(at: source, to: audio)
                         } else {
-                            try await MusicLibraryAudio.decodeAsset(url: URL(fileURLWithPath: path), destination: audio)
+                            let limit = MusicLibraryAudio.savedAACReadLimit(
+                                for: source, matching: item.expected.map { AnalysisAudioIdentity($0.analysis) })
+                            try await MusicLibraryAudio.decodeAsset(url: source, destination: audio, maximumSeconds: limit)
                         }
                         let hash = try MacAnalysisAudit.digest(audio)
                         result.audioSHA256 = hash
                         if let expected = item.expected, hash != expected.analysis.contentSHA256 {
-                            guard item.usePreparedAudio != true, URL(fileURLWithPath: path).pathExtension.lowercased() == "m4a",
+                            guard item.usePreparedAudio != true, source.pathExtension.lowercased() == "m4a",
                                 try await MusicLibraryAudio.recoverSavedAACInterval(
                                     in: audio, matching: AnalysisAudioIdentity(expected.analysis))
                             else { continue }
@@ -141,10 +144,15 @@ enum MacLibraryAnalysis {
                         break
                     }
                     if selected == nil, attempts > 1, let expected = item.expected {
-                        try FileManager.default.removeItem(at: audio)
                         let identity = AnalysisAudioIdentity(expected.analysis)
+                        if try await MusicLibraryAudio.recoverSavedMP3Interval(in: audio, matching: identity) {
+                            selected = path
+                            result.audioSHA256 = identity.sha256
+                            break
+                        }
+                        try FileManager.default.removeItem(at: audio)
                         do {
-                            if try await SavedMP3Audio.recover(source: URL(fileURLWithPath: path),
+                            if try await SavedMP3Audio.recover(source: source,
                                                                destination: audio, matching: identity) {
                                 selected = path
                                 result.audioSHA256 = identity.sha256

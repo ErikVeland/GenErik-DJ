@@ -4,12 +4,31 @@ import AVFoundation
 import Foundation
 
 extension MusicLibraryAudio {
-    /// Use only a private decode. Keep the original on any identity mismatch.
+    package static func savedAACReadLimit(for source: URL, matching expected: AnalysisAudioIdentity?) -> Double? {
+        guard source.isFileURL, source.pathExtension.lowercased() == "m4a",
+            let expected, expected.sampleRate == 48_000, expected.channels == 2,
+            (1...48_000 * 86_400).contains(expected.frameCount)
+        else { return nil }
+        // The reader uses 600 ticks per second. One extra tick keeps the final packet in the read.
+        return (ceil(Double(expected.frameCount) * 600 / expected.sampleRate) + 1) / 600
+    }
+
     public static func recoverSavedAACInterval(in decoded: URL, matching expected: AnalysisAudioIdentity) async throws -> Bool {
+        try await recoverSavedInterval(in: decoded, matching: expected, mp3: false)
+    }
+
+    package static func recoverSavedMP3Interval(in decoded: URL, matching expected: AnalysisAudioIdentity) async throws -> Bool {
+        try await recoverSavedInterval(in: decoded, matching: expected, mp3: true)
+    }
+
+    /// Use only a private decode. Keep the original on any identity mismatch.
+    private static func recoverSavedInterval(
+        in decoded: URL, matching expected: AnalysisAudioIdentity, mp3: Bool
+    ) async throws -> Bool {
         try Task.checkCancellation()
         guard decoded.isFileURL, decoded.pathExtension.lowercased() == "caf",
-            expected.sampleRate == 44_100, expected.channels == 2,
-            expected.frameCount > 0, expected.frameCount <= 44_100 * 86_400
+            expected.sampleRate == 44_100 || expected.sampleRate == 48_000, expected.channels == 2,
+            expected.frameCount > 0, expected.frameCount <= Int64(expected.sampleRate) * 86_400
         else { return false }
         let folder = decoded.deletingLastPathComponent()
         let candidate = folder.appendingPathComponent(UUID().uuidString + ".caf")
@@ -18,13 +37,23 @@ extension MusicLibraryAudio {
         let worker = AnalysisWorker.shared
         let written = try await worker.run { check in
             let input = try AVAudioFile(forReading: decoded)
-            guard input.length == expected.frameCount + 64 else { return false }
+            let extraFrames = input.length - expected.frameCount
+            if mp3 {
+                guard extraFrames == -529 else { return false }
+            } else if expected.sampleRate == 44_100 {
+                guard extraFrames == 64 else { return false }
+            } else {
+                // A 48 kHz decode can include part of one extra AAC packet.
+                guard (1...1024).contains(extraFrames) else { return false }
+            }
             let available = try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey])
             guard let free = available.volumeAvailableCapacity,
                 Int64(free) > expected.frameCount * 8 + (5 << 30)
             else { return false }
-            return try SavedMP3Audio.extract(decoded, start: 0, expected: expected, to: candidate,
-                                             maximumTail: 64, check: check) == .written
+            return try SavedMP3Audio.extract(
+                decoded, start: 0, expected: expected, to: candidate, maximumTail: max(0, extraFrames),
+                restoreSilentTail: mp3, check: check
+            ) == .written
         }
         guard written, try await worker.audioIdentity(url: candidate) == expected else { return false }
         try Task.checkCancellation()

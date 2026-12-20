@@ -42,6 +42,61 @@ private func writePCM(to url: URL, frames: Int, at first: Int, rate: Double = 44
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 5)
 }
 
+@Test func savedAACLeavesOneTickAfterTheLastKnownFrame() {
+    func limit(_ frames: Int64, rate: Double = 48_000, channels: Int = 2, name: String = "source.m4a") -> Double? {
+        let expected = AnalysisAudioIdentity(
+            sha256: String(repeating: "0", count: 64), sampleRate: rate, frameCount: frames, channels: channels)
+        return MusicLibraryAudio.savedAACReadLimit(for: URL(fileURLWithPath: name), matching: expected)
+    }
+    #expect(limit(48_000) == 601.0 / 600)
+    #expect(limit(48_001) == 602.0 / 600)
+    #expect(limit(0) == nil)
+    #expect(limit(48_000, rate: 44_100) == nil)
+    #expect(limit(48_000, channels: 1) == nil)
+    #expect(limit(48_000, name: "source.mp3") == nil)
+    #expect(MusicLibraryAudio.savedAACReadLimit(for: URL(fileURLWithPath: "source.m4a"), matching: nil) == nil)
+}
+
+@Test func savedAACBoundsTheExtraPacketAt48kHz() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let saved = folder.appendingPathComponent("saved.caf")
+    try writePCM(to: saved, frames: 70_001, at: 0, rate: 48_000)
+    let expected = try await AnalysisWorker.shared.audioIdentity(url: saved)
+    for (extra, offset) in [(-1, 0), (0, 0), (480, 0), (688, 0), (688, 1), (1024, 0), (1025, 0)] {
+        let decoded = folder.appendingPathComponent(UUID().uuidString + ".caf")
+        try writePCM(to: decoded, frames: 70_001 + extra, at: offset, rate: 48_000)
+        let original = try await AnalysisWorker.shared.audioIdentity(url: decoded)
+        let recovered = try await MusicLibraryAudio.recoverSavedAACInterval(in: decoded, matching: expected)
+        let shouldMatch = (1...1024).contains(extra) && offset == 0
+        #expect(recovered == shouldMatch)
+        #expect(try await AnalysisWorker.shared.audioIdentity(url: decoded) == (shouldMatch ? expected : original))
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 8)
+}
+
+@Test(arguments: [44_100.0, 48_000.0])
+func savedMP3RestoresOnlyAnExactSilentTailOnTheTaggedDecode(rate: Double) async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let saved = folder.appendingPathComponent("saved.caf")
+    try writePCM(to: saved, frames: 70_001, at: 0, rate: rate, silentFrom: 70_001 - 1058)
+    let expected = try await AnalysisWorker.shared.audioIdentity(url: saved)
+    for (missing, offset, silent) in [(528, 0, 530), (530, 0, 528), (529, 1, 529), (529, 0, 528), (529, 0, 529)] {
+        let decoded = folder.appendingPathComponent(UUID().uuidString + ".caf")
+        let count = 70_001 - missing
+        try writePCM(to: decoded, frames: count, at: offset, rate: rate, silentFrom: count - silent)
+        let original = try await AnalysisWorker.shared.audioIdentity(url: decoded)
+        let recovered = try await MusicLibraryAudio.recoverSavedMP3Interval(in: decoded, matching: expected)
+        let shouldMatch = missing == 529 && offset == 0 && silent == 529
+        #expect(recovered == shouldMatch)
+        #expect(try await AnalysisWorker.shared.audioIdentity(url: decoded) == (shouldMatch ? expected : original))
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 6)
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_SAVED_AAC_FIXTURE"] != nil))
 func savedAACMatchesTheCompleteLocalRecording() async throws {
     struct Inventory: Decodable {

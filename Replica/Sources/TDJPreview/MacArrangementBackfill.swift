@@ -110,7 +110,9 @@ enum MacArrangementBackfill {
                 try Task.checkCancellation()
                 if files.fileExists(atPath: decoded.path) { try files.removeItem(at: decoded) }
                 do {
-                    try await MusicLibraryAudio.decodeAsset(url: source, destination: decoded)
+                    try await MusicLibraryAudio.decodeAsset(
+                        url: source, destination: decoded,
+                        maximumSeconds: MusicLibraryAudio.savedAACReadLimit(for: source, matching: identity))
                     if try MacAnalysisAudit.digest(decoded) == identity.sha256 { return (source, decoded) }
                     if source.pathExtension.lowercased() == "m4a",
                         try await MusicLibraryAudio.recoverSavedAACInterval(in: decoded, matching: identity) {
@@ -119,8 +121,13 @@ enum MacArrangementBackfill {
                 } catch is CancellationError { throw CancellationError() } catch { break }
             }
             if attempts > 1 {
-                if files.fileExists(atPath: decoded.path) { try files.removeItem(at: decoded) }
                 do {
+                    if files.fileExists(atPath: decoded.path) {
+                        if try await MusicLibraryAudio.recoverSavedMP3Interval(in: decoded, matching: identity) {
+                            return (source, decoded)
+                        }
+                        try files.removeItem(at: decoded)
+                    }
                     if try await SavedMP3Audio.recover(source: source, destination: decoded, matching: identity) {
                         return (source, decoded)
                     }

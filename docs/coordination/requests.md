@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1156 | Crate coverage | Check the Mac sources for 39 crate entries without a saved audio identity. | [The Mac reader recovered the MP3 and M4A endings. All 39 candidates have full waveforms, rhythm, grids, sections and suggested cues](r1156-crate-candidates.md). Verify device identities after the hold. One crate grid, 14 keys and three durations need review. |
 | R1155 | Pool matching | Reuse playlist membership for shared lookups and browser selection. | [All 851 playlist pages matched. The browser and both pool settings found the local copy after an unavailable row](r1155-pool-playlists.md). Verify current device adoption, touch and both displays after the hold. |
 | R1154 | Load response | Measure the first layout that delays cues on the playing deck. | [Closing the browser stopped ten row updates per selection. The slowest scheduled cue reached SwiftUI in 29.46 ms across 240 Mac loads](r1154-load-layout.md). Check the remaining interval at selection, physical touch, both displays and sound after the hold. |
 | R1153 | Music matching | Recover the exact saved M4A interval when the Mac decoder adds 64 frames. | [All 1,360 candidates matched. The reader accepted deep results for 1,572 of 1,574 registered misses](r1153-saved-aac.md). Two sources and 1,120 unregistered entries remain. Verify adoption after the hold. |
