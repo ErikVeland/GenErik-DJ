@@ -1,0 +1,84 @@
+#if os(macOS)
+    import Foundation
+    import Testing
+
+    @testable import TDJCore
+    @testable import TDJInterface
+
+    /// Use saved replies in a temporary library. Keep the audit away from Music assets.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_POOL_STORAGE_FIXTURE"] != nil))
+    @MainActor func sharedCatalogueStorageReplay() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["TDJ_POOL_STORAGE_FIXTURE"])
+        let fixture = URL(fileURLWithPath: path, isDirectory: true)
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let store = try WorkspaceStore(root: root)
+        try files.copyItem(at: fixture.appendingPathComponent("library.json"), to: store.libraryURL)
+        let waves = fixture.appendingPathComponent("Waveforms").resolvingSymlinksInPath()
+        let includesWaves = files.fileExists(atPath: waves.path)
+        if includesWaves { try files.copyItem(at: waves, to: store.waveformDirectory) }
+        let original = try store.load(includeWaveforms: false)
+        try #require(!original.tracks.isEmpty)
+        let catalog = try JSONDecoder().decode(
+            MusicLibraryCatalog.self, from: Data(contentsOf: fixture.appendingPathComponent("catalog.json")))
+        let available = Set(try files.contentsOfDirectory(atPath: path))
+        func reply(_ name: String) throws -> Data? {
+            let file = name + ".payload"
+            guard available.contains(file) else { return nil }
+            return try Data(contentsOf: fixture.appendingPathComponent(file))
+        }
+
+        let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+        model.musicLibraryCatalog = catalog
+        let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+        var start = 0, pages = 0
+        repeat {
+            try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+                try #require(names.count <= SharedAnalysisCatalogue.batchSize)
+                var replies: [String: Data] = [:]
+                for name in names { replies[name] = try reply(name) }
+                return replies
+            }
+            let next = try JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))
+            try #require(next == 0 || (next > start && next < original.tracks.count))
+            start = next
+            pages += 1
+        } while start != 0
+        await model.finishForShutdown()
+
+        let output = root.appendingPathComponent("audit")
+        try await DeviceAnalysisAudit.run(root: root, catalog: .init(items: [], playlists: []), output: output)
+        let flags = try JSONDecoder().decode(
+            [String: [String]].self, from: Data(contentsOf: output.appendingPathComponent("stored.json")))
+        let reopened = try store.load(includeWaveforms: false)
+        try #require(reopened.tracks.count == original.tracks.count)
+        var adopted = 0, existing = 0, sections = 0, cues = 0
+        for before in original.tracks {
+            let after = try #require(reopened.track(id: before.id))
+            let issues = try #require(flags[after.id])
+            let deep = try #require(after.analysis.deepBeatAnalysis)
+            if let previous = before.analysis.deepBeatAnalysis {
+                #expect(deep == previous)
+                existing += 1
+            } else {
+                let data = try #require(try reply(SharedAnalysisCatalogue.recordName(for: before.analysis)))
+                #expect(SharedAnalysisCatalogue.decode(data, matching: before) == deep)
+                adopted += 1
+            }
+            #expect(deep.coveredFrames == after.analysis.frameCount)
+            #expect(after.preparation.correctedKey == before.preparation.correctedKey)
+            if before.preparation.gridLocked || before.preparation.gridIsManual { #expect(after.grid == before.grid) }
+            if includesWaves { #expect(!issues.contains("waveform")) }
+            let names = SharedTrackArrangement.lookupNames(for: after.analysis)
+            if names.contains(where: { available.contains($0 + ".payload") }) {
+                #expect(!issues.contains("structureOrCues"))
+                #expect(!issues.contains("noActionableCue"))
+                if !issues.contains("structureOrCues") { sections += 1 }
+                if !issues.contains("noActionableCue") { cues += 1 }
+            }
+            print("Stored track id=\(after.id) issues=\(issues.joined(separator: ","))")
+        }
+        print("Stored replay pages=\(pages) adopted=\(adopted) existing=\(existing) sections=\(sections) cues=\(cues) waves=\(includesWaves)")
+    }
+#endif

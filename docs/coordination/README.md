@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, stored pool results.** [All 99 historical crate recordings reopened with deep rhythm, waveforms, sections and suggested cues](r1171-pool-readback.md). The separate 39 Mac candidates still need device confirmation.
+
 **21 December, waveform handoff.** [The header now updates before the waveform preview clears](r1170-pending-handoff.md). The longest cue delay fell in the matched Mac comparison. The saved ID median rose by 1.94 ms.
 
 **21 December, arrangement checks.** [The Mac reader accepted 18 arrangements across 48 historical recordings](r1169-offline-arrangements.md). The first six new results passed. The analysis continues locally.
