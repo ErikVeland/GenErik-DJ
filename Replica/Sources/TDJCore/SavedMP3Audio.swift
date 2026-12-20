@@ -53,6 +53,14 @@ public enum SavedMP3Audio {
         return false
     }
 
+    private static func packetFrameCount(_ file: AudioFileID, framesPerPacket: Int64) -> Int64? {
+        var count: UInt64 = 0
+        var size = UInt32(MemoryLayout.size(ofValue: count))
+        guard AudioFileGetProperty(file, kAudioFilePropertyAudioDataPacketCount, &size, &count) == noErr,
+            count > 0, count <= UInt64((Int64.max - 529) / framesPerPacket) else { return nil }
+        return Int64(count) * framesPerPacket
+    }
+
     private static func copyPackets(
         _ source: URL, to url: URL, matching expected: AnalysisAudioIdentity, check: @Sendable () throws -> Void
     ) throws -> (start: Int64, framesPerPacket: Int64)? {
@@ -71,23 +79,22 @@ public enum SavedMP3Audio {
             format.mSampleRate == expected.sampleRate, Int(format.mChannelsPerFrame) == expected.channels
         else { return nil }
         let framesPerPacket = Int64(format.mFramesPerPacket)
-        var packetCount: UInt64 = 0
-        size = UInt32(MemoryLayout.size(ofValue: packetCount))
-        guard AudioFileGetProperty(handle, kAudioFilePropertyAudioDataPacketCount, &size, &packetCount) == noErr,
-            packetCount > 0, packetCount <= UInt64((Int64.max - 529) / framesPerPacket) else { return nil }
-        let packetFrames = Int64(packetCount) * framesPerPacket
+        guard let packetFrames = packetFrameCount(handle, framesPerPacket: framesPerPacket) else { return nil }
         let start: Int64
+        let recount: Bool
         if expected.frameCount == packetFrames || expected.frameCount == packetFrames + 529 {
             start = 0
+            recount = false
         } else {
             var table = AudioFilePacketTableInfo()
             size = UInt32(MemoryLayout.size(ofValue: table))
             guard AudioFileGetProperty(handle, kAudioFilePropertyPacketTableInfo, &size, &table) == noErr,
-                (1...framesPerPacket).contains(Int64(table.mPrimingFrames)), table.mNumberValidFrames > 0,
-                abs(table.mNumberValidFrames - expected.frameCount) <= 4 * framesPerPacket
+                (1...framesPerPacket).contains(Int64(table.mPrimingFrames)), table.mNumberValidFrames > 0
             else { return nil }
             // Some Music exports skip the priming interval twice. The complete file must still match.
             start = 2 * Int64(table.mPrimingFrames)
+            recount = abs(table.mNumberValidFrames - expected.frameCount) > 4 * framesPerPacket
+            if recount && offset == 0 { return nil }
         }
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
@@ -107,6 +114,16 @@ public enum SavedMP3Audio {
             try output.write(contentsOf: data)
             return true
         }) {}
+        if recount {
+            // A stale duration tag can describe a longer recording. Check the private packet copy.
+            try check()
+            var stream: AudioFileID?
+            guard AudioFileOpenURL(url as CFURL, .readPermission, kAudioFileMP3Type, &stream) == noErr,
+                let stream else { return nil }
+            defer { AudioFileClose(stream) }
+            guard let frames = packetFrameCount(stream, framesPerPacket: framesPerPacket),
+                abs(frames - start - expected.frameCount) <= 4 * framesPerPacket else { return nil }
+        }
         return (start, framesPerPacket)
     }
 

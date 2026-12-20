@@ -1,4 +1,5 @@
 #if os(macOS)
+import AudioToolbox
 import AVFoundation
 import Foundation
 import Testing
@@ -52,6 +53,49 @@ private func writePCM(to url: URL, frames: Int, at first: Int) throws {
                                                    destination: output, matching: identity)
     #expect(!occupied)
     #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == identity)
+}
+
+@Test func savedMP3RecountsPacketsWhenTheDurationTagIncludesAnOldEnding() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let input = folder.appendingPathComponent("source.caf")
+    try writePCM(to: input, frames: 88_200, at: 0)
+    let export = try RecordingExport.run(
+        source: input, format: .mp3, metadata: .init(fields: [:], tracklist: "Test", artwork: Data([1])),
+        directory: folder)
+    let data = try Data(contentsOf: export.audio)
+    var handle: AudioFileID?
+    try #require(AudioFileOpenURL(export.audio as CFURL, .readPermission, kAudioFileMP3Type, &handle) == noErr)
+    let file = try #require(handle)
+    defer { AudioFileClose(file) }
+    var offset: Int64 = 0
+    var size = UInt32(MemoryLayout.size(ofValue: offset))
+    try #require(AudioFileGetProperty(file, kAudioFilePropertyDataOffset, &size, &offset) == noErr)
+    // Retain 70 whole packets of the 320 kbps export. Leave its original length in the header.
+    var end = Int(offset)
+    for _ in 0..<70 {
+        try #require(end + 2 < data.count)
+        let padding = Int((data[end + 2] >> 1) & 1)
+        end += 144 * 320_000 / 44_100 + padding
+    }
+    try #require(end < data.count)
+    let shortened = folder.appendingPathComponent("shortened.mp3")
+    let packets = folder.appendingPathComponent("stream.mp3")
+    try data.prefix(end).write(to: shortened)
+    try data[Int(offset)..<end].write(to: packets)
+    let raw = folder.appendingPathComponent("raw.caf")
+    try await MusicLibraryAudio.decodeMP3Packets(url: packets, destination: raw)
+    let reference = folder.appendingPathComponent("reference.caf")
+    let range = AnalysisAudioIdentity(sha256: "", sampleRate: 44_100, frameCount: 68 * 1152, channels: 2)
+    let extracted = try SavedMP3Audio.extract(raw, start: 1152, expected: range, to: reference,
+                                              maximumTail: 4 * 1152, check: {})
+    try #require(extracted == .written)
+    let expected = try await AnalysisWorker.shared.audioIdentity(url: reference)
+    let output = folder.appendingPathComponent("recovered.caf")
+    let matched = try await SavedMP3Audio.recover(source: shortened, destination: output, matching: expected)
+    try #require(matched)
+    #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == expected)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MP3_RECOVERY_REPLAY"] != nil))
