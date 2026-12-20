@@ -33,17 +33,30 @@
         model.musicLibraryCatalog = catalog
         let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
         let sectionsFirst = ProcessInfo.processInfo.environment["TDJ_POOL_SECTIONS_FIRST"] == "1"
+        let partial = ProcessInfo.processInfo.environment["TDJ_POOL_PARTIAL"] == "1"
         var pages = 0
+        var retries = 0
         func scan(_ model: ReplicaModel, prefix: String?) async throws {
             var start = 0
             model.sharedAnalysisRetryAt = .distantPast
             repeat {
-                try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
-                    try #require(names.count <= SharedAnalysisCatalogue.batchSize)
-                    guard let prefix else { return [:] }
-                    var replies: [String: Data] = [:]
-                    for name in names where prefix.isEmpty || name.hasPrefix(prefix) { replies[name] = try reply(name) }
-                    return replies
+                let before = partial ? (try? Data(contentsOf: cursor)) : nil
+                var retry = false
+                for attempt in 0...1 {
+                    try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+                        try #require(names.count <= SharedAnalysisCatalogue.batchSize)
+                        guard let prefix else { return [:] }
+                        var replies: [String: Data] = [:]
+                        for name in names where prefix.isEmpty || name.hasPrefix(prefix) { replies[name] = try reply(name) }
+                        guard partial, attempt == 0, replies.count > 1, let delayed = replies.keys.min() else { return replies }
+                        retry = true
+                        return try sharedCatalogueTestReplies(for: names, payloads: replies, delaying: delayed)
+                    }
+                    guard attempt == 0, retry else { break }
+                    try #require((try? Data(contentsOf: cursor)) == before)
+                    try #require(model.sharedAnalysisRetryAt > Date())
+                    model.sharedAnalysisRetryAt = .distantPast
+                    retries += 1
                 }
                 let next = try JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))
                 try #require(next == 0 || (next > start && next < original.tracks.count))
@@ -53,6 +66,10 @@
         }
         for prefix in sectionsFirst ? ["structure-", "deep-"] : [""] {
             try await scan(model, prefix: prefix)
+        }
+        if partial {
+            try #require(retries > 0)
+            print("Temporary record failures=\(retries)")
         }
         await model.finishForShutdown()
 

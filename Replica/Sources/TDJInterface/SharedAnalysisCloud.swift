@@ -59,23 +59,7 @@ enum SharedAnalysisCloud {
             try await withCheckedThrowingContinuation { continuation in
                 operation.fetchRecordsResultBlock = { result in
                     continuation.resume(with: Result {
-                        if case .failure(let error) = result, (error as? CKError)?.code != .partialFailure {
-                            throw error
-                        }
-                        let collected = replies.withLock { $0 }
-                        var payloads: [String: Data] = [:]
-                        for name in names {
-                            guard let reply = collected[name] else {
-                                try result.get()
-                                continue
-                            }
-                            do {
-                                payloads[name] = try reply.get()
-                            } catch let error as CKError where error.code == .unknownItem {
-                                continue
-                            }
-                        }
-                        return payloads
+                        try payloads(for: names, replies: replies.withLock { $0 }, result: result)
                     })
                 }
                 database.add(operation)
@@ -83,6 +67,47 @@ enum SharedAnalysisCloud {
         } onCancel: {
             operation.cancel()
         }
+    }
+
+    struct IncompletePage: Error {
+        let payloads: [String: Data]
+        let failure: CKError
+        let retryAfter: TimeInterval
+    }
+
+    static func payloads(
+        for names: [String], replies: [String: Result<Data?, Error>], result: Result<Void, Error>
+    ) throws -> [String: Data] {
+        var partial: CKError?
+        if case .failure(let error) = result {
+            guard let cloud = error as? CKError, cloud.code == .partialFailure else { throw error }
+            partial = cloud
+        }
+        var retryAfter: TimeInterval?
+        var payloads: [String: Data] = [:]
+        for name in names {
+            let failure = partial?.partialErrorsByItemID?[CKRecord.ID(recordName: name)]
+            guard let reply = replies[name] ?? failure.map({ .failure($0) }) else {
+                try result.get()
+                continue
+            }
+            do {
+                payloads[name] = try reply.get()
+            } catch let error as CKError {
+                switch error.code {
+                case .unknownItem: continue
+                case .requestRateLimited, .serviceUnavailable, .zoneBusy, .networkFailure, .networkUnavailable:
+                    guard partial != nil, names.count > 1 else { throw error }
+                    retryAfter = max(retryAfter ?? 0, error.retryAfterSeconds ?? 0)
+                default: throw error
+                }
+            }
+        }
+        if let partial, let retryAfter {
+            throw IncompletePage(payloads: payloads, failure: partial,
+                                 retryAfter: max(retryAfter, partial.retryAfterSeconds ?? 0))
+        }
+        return payloads
     }
 }
 
@@ -282,14 +307,17 @@ extension ReplicaModel {
             lookupSucceeded = true
         } catch {
             try Task.checkCancellation()
-            let retry = (error as? CKError)?.retryAfterSeconds ?? 0
+            let incomplete = error as? SharedAnalysisCloud.IncompletePage
+            let retry = incomplete?.retryAfter ?? (error as? CKError)?.retryAfterSeconds ?? 0
             sharedAnalysisRetryAt = Date().addingTimeInterval(max(300, retry))
-            logAnalysis("Shared catalogue lookup could not finish. \(Self.cloudErrorSummary(error))")
+            logAnalysis("Shared catalogue lookup could not finish. \(Self.cloudErrorSummary(incomplete?.failure ?? error))")
             guard !(error is CancellationError), (error as? CKError)?.code != .operationCancelled else { return }
-            // Retry this page later. A saved reply can still use the local grid.
-            candidates.removeAll { $0.analysis.deepBeatAnalysis == nil }
-            guard !candidates.isEmpty else { return }
-            payloads = [:]
+            // Keep the cursor on this page. Check each successful reply against the local recording.
+            payloads = incomplete?.payloads ?? [:]
+            if payloads.isEmpty {
+                candidates.removeAll { $0.analysis.deepBeatAnalysis == nil }
+                guard !candidates.isEmpty else { return }
+            }
             lookupSucceeded = false
         }
         try Task.checkCancellation()

@@ -1,3 +1,4 @@
+import CloudKit
 import Foundation
 import Testing
 
@@ -308,7 +309,65 @@ func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Boo
     #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).isEmpty)
 }
 
-@Test @MainActor func sharedCatalogueResumesOnlyAfterAnIdlePageCommits() async throws {
+func sharedCatalogueTestReplies(
+    for names: [String], payloads replies: [String: Data], delaying delayed: String
+) throws -> [String: Data] {
+    let missing = NSError(domain: CKErrorDomain, code: CKError.Code.unknownItem.rawValue)
+    let busy = NSError(domain: CKErrorDomain, code: CKError.Code.requestRateLimited.rawValue,
+                       userInfo: [CKErrorRetryAfterKey: 601.0])
+    var records: [String: Result<Data?, Error>] = [:]
+    for name in names {
+        if name == delayed { records[name] = .failure(busy) }
+        else if let data = replies[name] { records[name] = .success(data) }
+        else { records[name] = .failure(missing) }
+    }
+    let error = NSError(domain: CKErrorDomain, code: CKError.Code.partialFailure.rawValue,
+                        userInfo: [CKPartialErrorsByItemIDKey: [CKRecord.ID(recordName: delayed): busy]])
+    return try SharedAnalysisCloud.payloads(for: names, replies: records, result: .failure(error))
+}
+
+@Test func sharedCatalogueKeepsOnlyExplicitMatchesDuringTemporaryFailures() throws {
+    let data = Data([1, 2])
+    let missing = NSError(domain: CKErrorDomain, code: CKError.Code.unknownItem.rawValue)
+    let busy = NSError(domain: CKErrorDomain, code: CKError.Code.serviceUnavailable.rawValue,
+                       userInfo: [CKErrorRetryAfterKey: 900.0])
+    let error = NSError(domain: CKErrorDomain, code: CKError.Code.partialFailure.rawValue, userInfo: [
+        CKPartialErrorsByItemIDKey: [CKRecord.ID(recordName: "missing"): missing, CKRecord.ID(recordName: "busy"): busy]
+    ])
+    let replies: [String: Result<Data?, Error>] = ["saved": .success(data), "other": .success(data)]
+    for names in [["saved", "missing", "busy"], ["busy", "missing", "saved"]] {
+        do {
+            _ = try SharedAnalysisCloud.payloads(for: names, replies: replies, result: .failure(error))
+            Issue.record("The app treated an incomplete page as complete.")
+        } catch let page as SharedAnalysisCloud.IncompletePage {
+            #expect(page.payloads == ["saved": data])
+            #expect(page.retryAfter == 900)
+        }
+    }
+    for code in [CKError.Code.operationCancelled, .permissionFailure, .notAuthenticated] {
+        let failure = NSError(domain: CKErrorDomain, code: code.rawValue)
+        var mixed = replies
+        mixed["stop"] = .failure(failure)
+        do {
+            _ = try SharedAnalysisCloud.payloads(for: ["saved", "busy", "stop"], replies: mixed, result: .failure(error))
+            Issue.record("The app ignored a failed record.")
+        } catch let failure as CKError {
+            #expect(failure.code == code)
+        }
+    }
+    let absent = NSError(domain: CKErrorDomain, code: CKError.Code.partialFailure.rawValue, userInfo: [
+        CKPartialErrorsByItemIDKey: [CKRecord.ID(recordName: "missing"): missing]
+    ])
+    let confirmed = try SharedAnalysisCloud.payloads(
+        for: ["saved", "missing"], replies: replies, result: .failure(absent))
+    #expect(confirmed == ["saved": data])
+    #expect(throws: CKError.self) {
+        try SharedAnalysisCloud.payloads(for: ["saved", "unknown"], replies: replies, result: .failure(absent))
+    }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func sharedCatalogueResumesOnlyAfterAnIdlePageCommits(partial: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
@@ -341,6 +400,12 @@ func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Boo
     fields["version"] = 6
     let legacy = SharedTrackArrangement.lookupNames(for: first.analysis)[1]
     let replies = [rhythm: try JSONEncoder().encode(deep), legacy: try JSONSerialization.data(withJSONObject: fields)]
+    let delayed = SharedAnalysisCatalogue.recordName(for: library.tracks[1].analysis)
+    let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+    func lookup(_ names: [String]) throws -> [String: Data] {
+        guard partial else { return replies }
+        return try sharedCatalogueTestReplies(for: names, payloads: replies, delaying: delayed)
+    }
     try await model.checkSharedAnalysisCatalogue(enabled: { false }) { _ in
         Issue.record("The catalogue fetched records without consent.")
         return [:]
@@ -349,17 +414,30 @@ func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Boo
     try await model.checkSharedAnalysisCatalogue(enabled: { true }) { names in
         requested = Set(names)
         model.preparingPlayback.insert(.b)
-        return replies
+        return try lookup(names)
     }
     #expect(requested.contains(rhythm) && requested.contains(legacy))
     #expect(model.library.tracks[0].analysis.deepBeatAnalysis == nil)
     #expect(!FileManager.default.fileExists(atPath: model.arrangementURL(first.id).path))
     model.preparingPlayback.remove(.b)
+    model.sharedAnalysisRetryAt = .distantPast
+    let started = Date()
     try await model.checkSharedAnalysisCatalogue(enabled: { true }) { names in
         #expect(Set(names) == requested)
-        return replies
+        return try lookup(names)
     }
     #expect(try store.load().tracks[0].analysis.deepBeatAnalysis == deep)
+    if partial {
+        #expect(!FileManager.default.fileExists(atPath: cursor.path))
+        #expect(model.sharedAnalysisRetryAt >= started.addingTimeInterval(601))
+        #expect(model.library.tracks[1].analysis.deepBeatAnalysis == nil)
+        model.sharedAnalysisRetryAt = .distantPast
+        try await model.checkSharedAnalysisCatalogue(enabled: { true }) { names in
+            #expect(names.contains(delayed))
+            #expect(!names.contains(rhythm) && !names.contains(legacy))
+            return [:]
+        }
+    }
     let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(first.id)))
     let adopted = model.library.tracks[0]
     #expect(!saved.isCurrent(for: adopted.analysis, context: .init(track: adopted)))

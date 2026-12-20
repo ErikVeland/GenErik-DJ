@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, pool replies.** [The reader now keeps verified records when another lookup needs a retry](r1198-partial-lookup.md). All 99 simulated failures recovered. The crate replay still has 19 recordings with audit flags.
+
 **21 December, song selection.** [The Mac separated the selected song from the load command](r1197-library-request.md). Of 192 cue responses, 101 exceeded 16.67 ms. The trial change to recommendations increased slow cues and was removed.
 
 **21 December, tablet history.** [The Mac replay now uses the tablet recommendation logic with the tablet panel policy](r1196-tablet-history.md). Of 96 tablet replays, 49 early cue responses exceeded 16.67 ms.
