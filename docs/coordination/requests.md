@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1191 | UI response | Locate the early input delay and test direct model references. | [The trial had ten slow cues in 84 loads and the control had nine](r1191-early-cue.md). The app keeps the original bindings. Isolate work after registration. |
 | R1190 | UI response | Measure the other deck during the first three playback updates. | [The revised views cut long queue gaps from 27 to 10 in 96 Mac loads per version](r1190-cue-response.md). Trace five slow early cues and repeat on the A10X after the hold. |
 | R1189 | Pool matching | Continue the playlist lookup after a waveform file error. | [The Mac kept 151 of 152 arrangements usable and restored the last one after repair](r1189-paired-replies.md). Verify actual files and adoption after the hold. |
 | R1188 | UI response | Keep the cues visible and reduce the first layout delay. | [Long gaps ending after handoff fell from 13 to two across 72 Mac loads per version](r1188-first-layout.md). Trace the early 22.28 ms gap and check both displays after the hold. |

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, early cues.** [The handler took at most 0.25 ms in six traced loads](r1191-early-cue.md). SwiftUI reported the change up to 7.34 ms after the handler returned. The binding trial increased slow responses.
+
 **21 December, cue timing.** [All 72 cues during the first three updates reached SwiftUI within 16.60 ms](r1190-cue-response.md). Five of the 24 earlier inputs exceeded 16.67 ms. The Mac test now measures both periods.
 
 **21 December, pool recovery.** [One missing waveform stopped a 152-track lookup](r1189-paired-replies.md). The reader now continues the scan. After repair, both reply orders restored every arrangement and cue set. Seventy tracks had no audit flags.
