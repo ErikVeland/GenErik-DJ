@@ -472,6 +472,7 @@ private final class ReplayRead: @unchecked Sendable {
                 _ = model.loadIdentity(.b)
                 _ = model.pendingNativeSelection[.b]
                 _ = model.isPreparingTrack(.b)
+                _ = model.hasPendingPlay(.b)
                 _ = model.nativeWaveformCacheReady[.b]
                 _ = model.trackLoadFailures[.b]
                 _ = model.waveformPreparation[.b]

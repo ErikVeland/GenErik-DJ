@@ -189,6 +189,33 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     await model.finishForShutdown()
 }
 
+@Test @MainActor func queuedPlayObservesOnlyItsOwnDeck() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let peer = BrowserFreezeCounter()
+    let own = BrowserFreezeCounter()
+    let all = BrowserFreezeCounter()
+    withObservationTracking { _ = model.hasPendingPlay(.a) } onChange: { peer.increment() }
+    withObservationTracking { _ = model.hasPendingPlay(.b) } onChange: { own.increment() }
+    withObservationTracking { _ = model.playWhenReady } onChange: { all.increment() }
+
+    model.cancelDeckLoadIntent(deck: .b)
+    #expect(own.value == 0 && all.value == 0)
+    model.preparingNativeMusic.insert(.b)
+    model.nativeMusic.loadOwners[.b] = UUID()
+    model.pressPlay(deck: .b)
+    #expect(model.hasPendingPlay(.b) && model.playWhenReady == [.b])
+    #expect(own.value == 1 && all.value == 1)
+    let cancelled = BrowserFreezeCounter()
+    withObservationTracking { _ = model.hasPendingPlay(.b) } onChange: { cancelled.increment() }
+    model.pressPlay(deck: .b)
+    #expect(!model.hasPendingPlay(.b) && model.playWhenReady.isEmpty)
+    #expect(cancelled.value == 1)
+    #expect(peer.value == 0)
+    model.cancelNativeMusicLoad(deck: .b)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func peerNativeSelectionOnlyNotifiesItsOwnDeck() async throws {
     let (model, root) = try await browserFreezeFixture()
     defer { try? FileManager.default.removeItem(at: root) }

@@ -543,9 +543,13 @@ extension BrowserView {
                 Text("All songs").foregroundStyle(PerformancePalette.secondaryText)
             }
             Spacer(minLength: 4)
-            HStack(spacing: 4) {
-                LibraryDeckBadge(model: model, deck: rowLoadTargets.upper, showsPlayback: model.browserVisible)
-                LibraryDeckBadge(model: model, deck: rowLoadTargets.lower, showsPlayback: model.browserVisible)
+            LibraryPaneContent {
+                HStack(spacing: 4) {
+                    LibraryDeckBadge(model: model, deck: rowLoadTargets.upper, showsPlayback: model.browserVisible)
+                    LibraryDeckBadge(model: model, deck: rowLoadTargets.lower, showsPlayback: model.browserVisible)
+                }.onChange(of: model.browserVisible) { _, visible in
+                    if !visible { searchFocused = false }
+                }
             }
             Button(selecting ? "Done" : "Edit") {
                 selecting.toggle()
@@ -564,7 +568,7 @@ extension BrowserView {
             ).contentShape(Rectangle()).simultaneousGesture(libraryHeaderSwipe)
             .onChange(of: headerTouched) { _, touched in if !touched { cancelHeaderPull() } }
             .onDisappear(perform: cancelHeaderPull)
-            .onChange(of: model.browserVisible) { _, visible in if !visible { searchFocused = false } }.accessibilityAction(named: "Close songs") { model.browserVisible = false }
+            .accessibilityAction(named: "Close songs") { model.browserVisible = false }
     }
 
     fileprivate var iconRail: some View {

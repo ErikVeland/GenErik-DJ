@@ -1228,9 +1228,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private var waveformZoom: [DeckID: (loadID: UUID, seconds: Double)] = [:]
     private var playbackMonitor: Task<Void, Never>?
     var hasPlaybackMonitor: Bool { playbackMonitor != nil }
-    private var pendingLoadPlay: [DeckID: UUID] = [:]
+    private let pendingLoadPlay = DeckLoadValues<UUID>(same: ==)
     private var pendingControllerPlay: Set<DeckID> = []
-    public var playWhenReady: Set<DeckID> { Set(pendingLoadPlay.keys).union(playback.deferredPlayDecks) }
+    public var playWhenReady: Set<DeckID> {
+        Set(DeckID.allCases.filter { pendingLoadPlay[$0] != nil }).union(playback.deferredPlayDecks)
+    }
 
     func hasPendingPlay(_ deck: DeckID) -> Bool {
         pendingLoadPlay[deck] != nil || controlDisplay[deck].pendingPlay
@@ -1900,7 +1902,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         if nativeLoadOwner == nil {
             if !recalling { interruptDeckRecall(replacing: deck) }
-            pendingLoadPlay.removeValue(forKey: deck)
+            pendingLoadPlay[deck] = nil
             pendingControllerPlay.remove(deck)
         }
         cancelNativeMusicAnalysis()
@@ -2198,7 +2200,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
 
     func cancelDeckLoadIntent(deck: DeckID) {
         if deck == .b { performanceHealth.cancelMusicCueLoad() }
-        pendingLoadPlay.removeValue(forKey: deck)
+        pendingLoadPlay[deck] = nil
         pendingControllerPlay.remove(deck)
         deckAnalysisTasks[deck]?.cancel()
         nativeWaveformTasks[deck]?.cancel()
@@ -2659,7 +2661,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     committedFrozenViews[deck] = nil
                     committedTrackIDs[deck] = nil
                     recordDeckRecall(deck: deck, track: nil)
-                    pendingLoadPlay.removeValue(forKey: deck)
+                    pendingLoadPlay[deck] = nil
                     pendingControllerPlay.remove(deck)
                     trackLoadFailures[deck] = nil
                     loaded[deck] = nil
