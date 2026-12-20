@@ -43,6 +43,40 @@ struct VocalPhrasePreparation: Sendable {
 
 /// Offline preparation only. No text leaves this function or enters a saved arrangement.
 enum VocalPhraseRecognizer {
+    private static let maximumSeconds = 45.0 * 60
+
+    static func usesMixWindows(_ analysis: AudioAnalysis) -> Bool {
+        #if os(macOS)
+            AnalysisExecution.offlineBatch && analysis.duration > maximumSeconds
+        #else
+            false
+        #endif
+    }
+
+    #if os(macOS)
+        struct MixWindow {
+            let read: Range<Int64>
+            let owned: Range<Int64>
+        }
+
+        // Give each side of a boundary half a decoder window. Each midpoint has one owner.
+        static func mixWindows(rate: Double, frames: Int64) throws -> [MixWindow] {
+            guard (8000...384000).contains(rate), frames > 0, Double(frames) / rate <= 86400 else {
+                throw CoreError.invalidAudio("The mix duration or sample rate is invalid.")
+            }
+            let step = Int64(rate * 600)
+            let padding = Int64(rate * 15)
+            var windows = [MixWindow]()
+            var start: Int64 = 0
+            while start < frames {
+                let end = min(frames, start + step)
+                windows.append(.init(read: max(0, start - padding)..<min(frames, end + padding), owned: start..<end))
+                start = end
+            }
+            return windows
+        }
+    #endif
+
     static var bundledModel: URL? {
         #if SWIFT_PACKAGE
             Bundle.module.url(forResource: "vocal-model", withExtension: "bin", subdirectory: "VocalModelAssets")
@@ -55,7 +89,8 @@ enum VocalPhraseRecognizer {
         -> [VocalPhrase]
     {
         try cancellation.check()
-        let samples = try monoSamples(pcm: pcm, analysis: analysis, cancellation: cancellation, progressRange: 0.84...0.87)
+        let samples = usesMixWindows(analysis) ? nil : try monoSamples(
+            pcm: pcm, analysis: analysis, cancellation: cancellation, progressRange: 0.84...0.87)
         var contextParameters = whisper_context_default_params()
         contextParameters.use_gpu = false
         guard let context = whisper_init_from_file_with_params(model.path, contextParameters) else {
@@ -63,11 +98,36 @@ enum VocalPhraseRecognizer {
         }
         defer { whisper_free(context) }
         try cancellation.check()
-        return try samples.withUnsafeBufferPointer {
-            try decode(
-                $0, sourceOffset: 0, ownedStart: 0, ownedEnd: Double(analysis.frameCount), analysis: analysis,
-                context: context, cancellation: cancellation, progressRange: 0.87...0.96)
+        if let samples {
+            return try samples.withUnsafeBufferPointer {
+                try decode(
+                    $0, sourceOffset: 0, ownedStart: 0, ownedEnd: Double(analysis.frameCount), analysis: analysis,
+                    context: context, cancellation: cancellation, progressRange: 0.87...0.96)
+            }
         }
+        #if os(macOS)
+            let windows = try mixWindows(rate: analysis.sampleRate, frames: analysis.frameCount)
+            let share = 0.12 / Double(windows.count)
+            var result = [VocalPhrase]()
+            for (index, window) in windows.enumerated() {
+                try cancellation.check()
+                let start = 0.84 + Double(index) * share
+                let ready = start + share * 0.1
+                let region = try monoSamples(
+                    pcm: pcm, analysis: analysis, cancellation: cancellation, progressRange: start...ready,
+                    range: window.read)
+                result += try region.withUnsafeBufferPointer {
+                    try decode(
+                        $0, sourceOffset: Double(window.read.lowerBound),
+                        ownedStart: Double(window.owned.lowerBound), ownedEnd: Double(window.owned.upperBound),
+                        analysis: analysis, context: context, cancellation: cancellation,
+                        progressRange: ready...(start + share))
+                }
+            }
+            return result
+        #else
+            throw CoreError.invalidAudio("Offline vocal analysis supports tracks up to 45 minutes.")
+        #endif
     }
 
     static func refine(
@@ -86,7 +146,8 @@ enum VocalPhraseRecognizer {
         let windows = VocalRecognitionWindow.plan(
             features: features, sampleRate: analysis.sampleRate, frameCount: analysis.frameCount)
         guard !windows.isEmpty else { return unchanged }
-        let samples = try monoSamples(pcm: pcm, analysis: analysis, cancellation: cancellation, progressRange: 0.96...0.97)
+        let samples = usesMixWindows(analysis) ? nil : try monoSamples(
+            pcm: pcm, analysis: analysis, cancellation: cancellation, progressRange: 0.96...0.97)
         var parameters = whisper_context_default_params()
         parameters.use_gpu = false
         guard let inference = whisper_init_from_file_with_params(model.path, parameters) else {
@@ -97,11 +158,25 @@ enum VocalPhraseRecognizer {
         let share = 0.02 / Double(windows.count)
         for (index, window) in windows.sorted(by: { $0.vocalScore > $1.vocalScore }).enumerated() {
             try cancellation.check()
+            let startProgress = 0.97 + Double(index) * share
+            guard let samples else {
+                let start = Int64(window.start.rounded(.down))
+                let end = Int64(window.end.rounded(.up))
+                let region = try monoSamples(
+                    pcm: pcm, analysis: analysis, cancellation: cancellation,
+                    progressRange: startProgress...(startProgress + share * 0.1), range: start..<end)
+                phrases += try region.withUnsafeBufferPointer {
+                    try decode(
+                        $0, sourceOffset: Double(start), ownedStart: window.coreStart, ownedEnd: window.coreEnd,
+                        analysis: analysis, context: inference, cancellation: cancellation, musicWindow: true,
+                        progressRange: (startProgress + share * 0.1)...(startProgress + share))
+                }
+                continue
+            }
             let start = max(0, min(samples.count, Int((window.start / analysis.sampleRate * 16000).rounded())))
             let end = max(start, min(samples.count, Int((window.end / analysis.sampleRate * 16000).rounded())))
             guard end > start else { continue }
             let offset = Double(start) / 16000 * analysis.sampleRate
-            let startProgress = 0.97 + Double(index) * share
             phrases += try samples.withUnsafeBufferPointer { buffer in
                 let region = UnsafeBufferPointer(start: buffer.baseAddress!.advanced(by: start), count: end - start)
                 return try decode(
@@ -192,17 +267,20 @@ enum VocalPhraseRecognizer {
     }
 
     static func monoSamples(pcm: URL, analysis: AudioAnalysis, cancellation: VocalInferenceCancellation,
-        progressRange: ClosedRange<Double>
+        progressRange: ClosedRange<Double>, range: Range<Int64>? = nil
     ) throws
         -> [Float]
     {
         let rate = analysis.sampleRate
-        let frames = analysis.frameCount
-        guard rate.isFinite, rate >= 8000, rate <= 384000, frames > 0, frames <= Int64(Int.max / 8),
-            Double(frames) / rate <= 2700
+        let total = analysis.frameCount
+        let first = range?.lowerBound ?? 0
+        let end = range?.upperBound ?? total
+        guard rate.isFinite, rate >= 8000, rate <= 384000, total > 0, total <= Int64(Int.max / 8),
+            first >= 0, end > first, end <= total, Double(end - first) / rate <= maximumSeconds
         else { throw CoreError.invalidAudio("Offline vocal analysis supports tracks up to 45 minutes.") }
+        let frames = end - first
         let data = try Data(contentsOf: pcm, options: .alwaysMapped)
-        guard data.count == Int(frames) * 8,
+        guard data.count == Int(total) * 8,
             let inputFormat = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
             let outputFormat = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1),
             let converter = AVAudioConverter(from: inputFormat, to: outputFormat),
@@ -227,7 +305,8 @@ enum VocalPhraseRecognizer {
                     }
                     let count = min(Int(requested), Int(input.frameCapacity), Int(frames) - position)
                     for offset in 0..<count {
-                        mono[offset] = (stereo[(position + offset) * 2] + stereo[(position + offset) * 2 + 1]) * 0.5
+                        let index = (Int(first) + position + offset) * 2
+                        mono[offset] = (stereo[index] + stereo[index + 1]) * 0.5
                     }
                     input.frameLength = AVAudioFrameCount(count)
                     position += count

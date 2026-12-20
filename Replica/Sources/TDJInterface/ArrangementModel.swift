@@ -495,7 +495,10 @@ public enum OfflineArrangementPreparation {
         source: URL, pcm: URL, analysis: AudioAnalysis, context: MusicalStructureContext
     ) async throws -> TrackArrangement {
         try await PCMCache.writeStructurePCM(source: source, destination: pcm, matching: analysis)
-        switch await ArrangementPreparationQueue.shared.prepare(pcm: pcm, analysis: analysis, context: context) {
+        let result = await AnalysisExecution.$offlineBatch.withValue(true) {
+            await ArrangementPreparationQueue.shared.prepare(pcm: pcm, analysis: analysis, context: context)
+        }
+        switch result {
         case .ready(let arrangement): return arrangement
         case .cancelled: throw CancellationError()
         case .failed(let message): throw CoreError.invalidAudio(message)

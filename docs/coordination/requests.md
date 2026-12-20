@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1174 | Pool matching | Analyse long recordings without a full mono copy. | [The Mac processed vocal windows beyond the earlier duration limit](r1174-mix-analysis.md). Check the 64 KiB export limit for the six remaining mixes and verify adoption after the hold. |
 | R1173 | UI response | Locate the worst gap and keep the same touch through its handler and display callback. | [The Mac recorder distinguished two different delayed touches](r1173-load-timing.md). Verify the load trace against both displays on the A10X. |
 | R1172 | Pool matching | Check the eight remaining preparation flags against exact audio. | [Four refreshed recordings kept their timing](r1172-crate-preparation.md). The private replay retained the earlier timing for four others. Verify 14 keys, one grid and the current iPad registrations. |
 | R1171 | Pool matching | Confirm which local results survive an actual save and reload. | [The Mac restored 99 registered crate waveforms and checked 39 simulated registrations](r1171-pool-readback.md). Resolve 23 preparation, grid or key exceptions and check the current iPad after the hold. |

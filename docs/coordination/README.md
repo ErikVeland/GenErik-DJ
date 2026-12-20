@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, long recordings.** [The Mac reopened 42 of 48 historical recordings with sections and suggested cues](r1174-mix-analysis.md). The six long mixes need separate export checks.
+
 **21 December, timing evidence.** [Each load now records the endpoint of the longest display interval](r1173-load-timing.md). The handler and callback for the longest touch wait stay together.
 
 **21 December, crate preparation.** [The Mac replay cleared 83 of 99 earlier registrations and 36 of 39 simulated registrations](r1172-crate-preparation.md). Four refreshed grids moved. The conservative replay kept their earlier timing.
