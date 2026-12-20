@@ -1,4 +1,5 @@
 import Foundation
+import zlib
 
 public struct SharedTrackArrangement: Codable, Sendable {
     public let version: Int
@@ -28,8 +29,7 @@ public struct SharedTrackArrangement: Codable, Sendable {
     ) -> (version: Int, arrangement: TrackArrangement)? {
         guard CloudPreparationArchive.hasAudioIdentity(track) else { return nil }
         for name in lookupNames(for: track.analysis) {
-            guard let data = replies[name], data.count <= SharedAnalysisCatalogue.maximumBytes,
-                let value = try? JSONDecoder().decode(Self.self, from: data),
+            guard let data = replies[name], let value = try? unpack(data, matching: track),
                 value.recordName == name, value.matches(track),
                 (try? value.validate(allowPublishedV6: true)) != nil else { continue }
             var result = value.arrangement
@@ -51,15 +51,74 @@ public struct SharedTrackArrangement: Codable, Sendable {
     public func encoded() throws -> Data {
         try validate()
         let data = try JSONEncoder.sorted.encode(self)
-        guard data.count <= SharedAnalysisCatalogue.maximumBytes else { throw Self.invalid }
-        return data
+        if data.count <= SharedAnalysisCatalogue.maximumBytes { return data }
+        let packed = try Packed(version: version, audio: audio, arrangement: .init(data))
+        let result = try JSONEncoder.sorted.encode(packed)
+        guard result.count <= SharedAnalysisCatalogue.maximumBytes else { throw Self.invalid }
+        return result
     }
 
     public static func decode(_ data: Data) throws -> Self {
-        guard data.count <= SharedAnalysisCatalogue.maximumBytes else { throw invalid }
-        let payload = try JSONDecoder().decode(Self.self, from: data)
+        let payload = try unpack(data)
         try payload.validate()
         return payload
+    }
+
+    // Keep existing records byte for byte. Only oversized automatic results use this representation.
+    private struct Packed: Codable {
+        let version: Int
+        let audio: AnalysisAudioIdentity
+        let arrangement: Body
+
+        struct Body: Codable {
+            static let maximum = 512 * 1024
+            let bytes: Int
+            let zlibV1: Data
+
+            init(_ data: Data) throws {
+                guard data.count <= Self.maximum else { throw invalid }
+                bytes = data.count
+                var length = uLong(SharedAnalysisCatalogue.maximumBytes)
+                var buffer = Data(count: Int(length))
+                let status = buffer.withUnsafeMutableBytes { output in
+                    data.withUnsafeBytes { input in
+                        compress2(output.bindMemory(to: Bytef.self).baseAddress, &length,
+                            input.bindMemory(to: Bytef.self).baseAddress, uLong(data.count), Z_BEST_COMPRESSION)
+                    }
+                }
+                guard status == Z_OK else { throw invalid }
+                zlibV1 = buffer.prefix(Int(length))
+            }
+
+            func expanded() throws -> Data {
+                guard bytes > SharedAnalysisCatalogue.maximumBytes, bytes <= Self.maximum, !zlibV1.isEmpty
+                else { throw invalid }
+                var buffer = Data(count: bytes)
+                var length = uLong(bytes)
+                var consumed = uLong(zlibV1.count)
+                let status = buffer.withUnsafeMutableBytes { output in
+                    zlibV1.withUnsafeBytes { input in
+                        uncompress2(output.bindMemory(to: Bytef.self).baseAddress, &length,
+                            input.bindMemory(to: Bytef.self).baseAddress, &consumed)
+                    }
+                }
+                guard status == Z_OK, length == bytes, consumed == zlibV1.count else { throw invalid }
+                return buffer
+            }
+        }
+    }
+
+    private static func unpack(_ data: Data, matching track: Track? = nil) throws -> Self {
+        guard data.count <= SharedAnalysisCatalogue.maximumBytes else { throw invalid }
+        let decoder = JSONDecoder()
+        if let plain = try? decoder.decode(Self.self, from: data) { return plain }
+        let packed = try decoder.decode(Packed.self, from: data)
+        guard packed.version == MusicalStructureAnalyzer.version,
+            track.map({ packed.audio == AnalysisAudioIdentity($0.analysis) }) ?? true
+        else { throw invalid }
+        let result = try decoder.decode(Self.self, from: packed.arrangement.expanded())
+        guard result.version == packed.version, result.audio == packed.audio else { throw invalid }
+        return result
     }
 
     private func validate(allowPublishedV6: Bool = false) throws {

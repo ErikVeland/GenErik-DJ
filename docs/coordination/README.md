@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, pool size.** [The Mac reopened a large arrangement within the 64 KiB limit](r1175-large-arrangements.md). The diagnostic sample omitted vocal phrases. Keep the 42 confirmed results separate until the new analyses finish.
+
 **21 December, long recordings.** [The Mac reopened 42 of 48 historical recordings with sections and suggested cues](r1174-mix-analysis.md). The six long mixes need separate export checks.
 
 **21 December, timing evidence.** [Each load now records the endpoint of the longest display interval](r1173-load-timing.md). The handler and callback for the longest touch wait stay together.

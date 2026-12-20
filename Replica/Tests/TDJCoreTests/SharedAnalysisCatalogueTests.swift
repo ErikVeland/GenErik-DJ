@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import zlib
 
 @testable import TDJCore
 
@@ -312,4 +313,90 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
     let locked = try legacy(previous)
     #expect(SharedTrackArrangement.resolve([names[1]: locked], for: track) == nil)
     #expect(SharedTrackArrangement.resolve([names[1]: Data(repeating: 0, count: 65537)], for: track) == nil)
+}
+
+private func largeSharedArrangement() -> TrackArrangement {
+    let sections = (0..<360).map { index in
+        ArrangementSection(start: Double(index * 1200), end: Double((index + 1) * 1200), role: .instrumental)
+    }
+    let landmarks = (0..<80).map { index in
+        ArrangementLandmark(frame: Double(index * 4800), name: "Vocal entry", kind: .vocal)
+    }
+    return TrackArrangement(sections: sections, landmarks: landmarks, musicalEnd: 441000, rhythmicEnd: nil)
+}
+
+@Test func sharedArrangementFitsLongMixWithoutRemovingEvidence() throws {
+    let track = try sharedTrack(1, savedDeep: true)
+    let original = largeSharedArrangement()
+    let large = SharedTrackArrangement(analysis: track.analysis, arrangement: original)
+    let plain = try JSONEncoder().encode(large)
+    #expect(plain.count > SharedAnalysisCatalogue.maximumBytes)
+    #expect(throws: (any Error).self) { try SharedTrackArrangement.decode(plain) }
+    let data = try large.encoded()
+    #expect(data.count <= SharedAnalysisCatalogue.maximumBytes)
+    let result = try SharedTrackArrangement.decode(data)
+    #expect(result.audio == large.audio)
+    #expect(result.recordName == large.recordName)
+    #expect(result.arrangement == original)
+    let accepted = SharedTrackArrangement.resolve([large.recordName: data], for: track)
+    #expect(accepted?.version == large.version)
+    let other = try sharedTrack(2)
+    let wrong = SharedTrackArrangement.recordName(for: other.analysis)
+    #expect(SharedTrackArrangement.resolve([wrong: data], for: other) == nil)
+    var short = original
+    short.sections = Array(short.sections.prefix(2))
+    short.landmarks = []
+    let small = SharedTrackArrangement(analysis: track.analysis, arrangement: short)
+    #expect(try small.encoded() == JSONEncoder.sorted.encode(small))
+}
+
+@Test func sharedArrangementRejectsInvalidCompressedRecords() throws {
+    let track = try sharedTrack(1)
+    let large = SharedTrackArrangement(analysis: track.analysis, arrangement: largeSharedArrangement())
+    let data = try large.encoded()
+    let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let body = try #require(fields["arrangement"] as? [String: Any])
+    let count = try #require(body["bytes"] as? Int)
+    let text = try #require(body["zlibV1"] as? String)
+    let stream = try #require(Data(base64Encoded: text))
+
+    func reject(_ bytes: Data, _ size: Int, outer: [String: Any]? = nil) throws {
+        var record = outer ?? fields
+        record["arrangement"] = ["bytes": size, "zlibV1": bytes.base64EncodedString()]
+        let invalid = try JSONSerialization.data(withJSONObject: record)
+        try #require(invalid.count <= SharedAnalysisCatalogue.maximumBytes)
+        #expect(throws: (any Error).self) { try SharedTrackArrangement.decode(invalid) }
+        #expect(SharedTrackArrangement.resolve([large.recordName: invalid], for: track) == nil)
+    }
+    try reject(stream, -1)
+    try reject(stream, count - 1)
+    try reject(stream, count + 1)
+    try reject(stream, Int.max)
+    try reject(Data(), count)
+    try reject(stream.dropLast(), count)
+    try reject(stream + Data([0]), count)
+    var wrong = fields
+    wrong["version"] = 6
+    try reject(stream, count, outer: wrong)
+    var audio = try #require(fields["audio"] as? [String: Any])
+    audio["frameCount"] = 441001
+    wrong = fields
+    wrong["audio"] = audio
+    try reject(stream, count, outer: wrong)
+
+    var manual = large.arrangement
+    manual.sections[0].locked = true
+    let edited = SharedTrackArrangement(analysis: track.analysis, arrangement: manual)
+    #expect(throws: (any Error).self) { try edited.encoded() }
+    let raw = try JSONEncoder.sorted.encode(edited)
+    var length = compressBound(uLong(raw.count))
+    var compressed = Data(count: Int(length))
+    let status = compressed.withUnsafeMutableBytes { output in
+        raw.withUnsafeBytes { input in
+            compress2(output.bindMemory(to: Bytef.self).baseAddress, &length,
+                input.bindMemory(to: Bytef.self).baseAddress, uLong(raw.count), Z_BEST_COMPRESSION)
+        }
+    }
+    try #require(status == Z_OK)
+    try reject(compressed.prefix(Int(length)), raw.count)
 }
