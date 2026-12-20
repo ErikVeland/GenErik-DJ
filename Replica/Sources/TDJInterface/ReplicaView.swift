@@ -16,6 +16,36 @@ private let surface = PerformancePalette.panel
     var panel = LibraryPanelState()
 }
 
+// Keep the browser actions stable as the surrounding workspace moves.
+@MainActor private struct WorkspaceBrowser: View {
+    let model: ReplicaModel
+    let library: WorkspaceLibrary
+    let isPhone: Bool
+    @Binding var importPresented: Bool
+    @Binding var traktorImportPresented: Bool
+
+    var body: some View {
+        BrowserView(
+            model: model, importAudio: { importPresented = true },
+            linkCollection: { traktorImportPresented = true },
+            beginHeaderPull: isPhone ? nil : {
+                guard !library.panel.isDragging else { return false }
+                library.panel.beginDrag()
+                return true
+            },
+            updateHeaderPull: { library.panel.updateDrag(translation: -$0) },
+            finishHeaderPull: { close in
+                guard library.panel.isDragging else { return }
+                library.panel.cancelDrag()
+                if close {
+                    library.panel.setPresented(false)
+                    model.browserVisible = false
+                }
+            }
+        )
+    }
+}
+
 @MainActor public struct ReplicaView: View {
     @State private var model: ReplicaModel
     @State private var importPresented = false
@@ -361,23 +391,9 @@ private let surface = PerformancePalette.panel
                                     .background(largePanelHandles ? PerformancePalette.frame : Color.clear)
                                     .frame(height: workspaceHandle, alignment: .bottom)
                             }
-                            BrowserView(
-                                model: model, importAudio: { importPresented = true },
-                                linkCollection: { traktorImportPresented = true },
-                                beginHeaderPull: isPhone ? nil : {
-                                    guard !library.panel.isDragging else { return false }
-                                    library.panel.beginDrag()
-                                    return true
-                                },
-                                updateHeaderPull: { library.panel.updateDrag(translation: -$0) },
-                                finishHeaderPull: { close in
-                                    guard library.panel.isDragging else { return }
-                                    library.panel.cancelDrag()
-                                    if close {
-                                        library.panel.setPresented(false)
-                                        model.browserVisible = false
-                                    }
-                                }
+                            WorkspaceBrowser(
+                                model: model, library: library, isPhone: isPhone,
+                                importPresented: $importPresented, traktorImportPresented: $traktorImportPresented
                             ).environment(\.loadDeckTargets, .init(upper: upper, lower: lower))
                             .frame(height: isPhone ? library.panel.contentHeight : library.panel.tabletContentHeight, alignment: .top)
                             .frame(

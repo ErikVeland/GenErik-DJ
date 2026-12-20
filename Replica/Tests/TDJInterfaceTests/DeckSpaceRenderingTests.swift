@@ -6,46 +6,55 @@
     import TDJCore
     @testable import TDJInterface
 
-    // Match the visible glyphs in the compact control strip. Allow a one-point shift for pixel alignment.
-    @MainActor private func checkDeckControls(
-        _ bitmap: NSBitmapImageRep, width: CGFloat, height: CGFloat, visible: Bool
+    // Allow a one-point shift for pixel alignment.
+    @MainActor func checkDeckGlyph(
+        _ glyph: some View, name: String, in bitmap: NSBitmapImageRep, width: CGFloat,
+        center: CGPoint, visible: Bool = true
     ) throws {
         let scale = CGFloat(bitmap.pixelsWide) / width
         let tolerance = Int(ceil(scale))
+        let renderer = ImageRenderer(content: glyph
+            .foregroundStyle(.white).frame(width: 32, height: 32))
+        renderer.scale = scale
+        let mask = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        let left = Int((center.x * scale).rounded()) - mask.pixelsWide / 2
+        let top = Int((center.y * scale).rounded()) - mask.pixelsHigh / 2
+        try #require(left >= 0 && top >= 0 && left + mask.pixelsWide <= bitmap.pixelsWide)
+        try #require(top + mask.pixelsHigh <= bitmap.pixelsHigh)
+        let stride = mask.pixelsWide + 2 * tolerance
+        var expected = Set<Int>()
+        var actual = Set<Int>()
+        for row in 0..<mask.pixelsHigh {
+            for col in 0..<mask.pixelsWide {
+                let key = row * stride + col
+                if let ink = mask.colorAt(x: col, y: row), ink.alphaComponent > 0.5 { expected.insert(key) }
+                if let pixel = bitmap.colorAt(x: left + col, y: top + row)?.usingColorSpace(.sRGB),
+                    pixel.blueComponent > 0.38 { actual.insert(key) }
+            }
+        }
+        try #require(!expected.isEmpty)
+        var best = 0
+        for dy in -tolerance...tolerance {
+            for dx in -tolerance...tolerance {
+                let offset = dy * stride + dx
+                let overlap = expected.reduce(0) { $0 + (actual.contains($1 + offset) ? 1 : 0) }
+                best = max(best, overlap)
+            }
+        }
+        let score = 2 * Double(best) / Double(expected.count + actual.count)
+        #expect((score >= 0.80) == visible, "Check \(name) at \(center). Overlap score \(score)")
+    }
+
+    @MainActor private func checkDeckControls(
+        _ bitmap: NSBitmapImageRep, width: CGFloat, height: CGFloat, visible: Bool
+    ) throws {
         let layout = AdaptiveDeckGeometry(
             height: height - 2 * AdaptiveDeckGeometry.inset, hotcues: true, compactControls: true)
         let centerY = height - AdaptiveDeckGeometry.inset - layout.footerHeight - layout.hotcueHeight - 24
         @MainActor func check(_ glyph: some View, x: CGFloat, name: String) throws {
-            let renderer = ImageRenderer(content: glyph.font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white).frame(width: 32, height: 32))
-            renderer.scale = scale
-            let mask = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-            let left = Int((x * scale).rounded()) - mask.pixelsWide / 2
-            let top = Int((centerY * scale).rounded()) - mask.pixelsHigh / 2
-            try #require(left >= 0 && top >= 0 && left + mask.pixelsWide <= bitmap.pixelsWide)
-            try #require(top + mask.pixelsHigh <= bitmap.pixelsHigh)
-            let stride = mask.pixelsWide + 2 * tolerance
-            var expected = Set<Int>()
-            var actual = Set<Int>()
-            for row in 0..<mask.pixelsHigh {
-                for col in 0..<mask.pixelsWide {
-                    let key = row * stride + col
-                    if let ink = mask.colorAt(x: col, y: row), ink.alphaComponent > 0.5 { expected.insert(key) }
-                    if let pixel = bitmap.colorAt(x: left + col, y: top + row)?.usingColorSpace(.sRGB),
-                        pixel.blueComponent > 0.38 { actual.insert(key) }
-                }
-            }
-            try #require(!expected.isEmpty)
-            var best = 0
-            for dy in -tolerance...tolerance {
-                for dx in -tolerance...tolerance {
-                    let offset = dy * stride + dx
-                    let overlap = expected.reduce(0) { $0 + (actual.contains($1 + offset) ? 1 : 0) }
-                    best = max(best, overlap)
-                }
-            }
-            let score = 2 * Double(best) / Double(expected.count + actual.count)
-            #expect((score >= 0.80) == visible, "Check \(name) at \(x), \(centerY). Overlap score \(score)")
+            try checkDeckGlyph(
+                glyph.font(.system(size: 16, weight: .semibold)), name: name, in: bitmap, width: width,
+                center: CGPoint(x: x, y: centerY), visible: visible)
         }
         try check(Image(systemName: "arrow.right.to.line"), x: 78, name: "Flux")
         try check(Image(systemName: "snowflake"), x: 128, name: "Freeze")

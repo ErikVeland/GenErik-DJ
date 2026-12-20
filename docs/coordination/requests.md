@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1154 | Load response | Measure the first layout that delays cues on the playing deck. | [Closing the browser stopped ten row updates per selection. The slowest scheduled cue reached SwiftUI in 29.46 ms across 240 Mac loads](r1154-load-layout.md). Check the remaining interval at selection, physical touch, both displays and sound after the hold. |
 | R1153 | Music matching | Recover the exact saved M4A interval when the Mac decoder adds 64 frames. | [All 1,360 candidates matched. The reader accepted deep results for 1,572 of 1,574 registered misses](r1153-saved-aac.md). Two sources and 1,120 unregistered entries remain. Verify adoption after the hold. |
 | R1152 | Waveform loading | Reuse the pending waveform read when the audio opens first. | [The median first full waveform time fell from 278 to 145 ms](r1152-waveform-read.md). The first layout still delayed controls. Check physical touch, both displays and sound after the hold. |
 | R1151 | Linked Music | Check the two Music IDs linked to the prepared mix. Keep the opening visible while the file loads. | [Both first loads retained the 50 opening bins](r1151-linked-mix.md). The full waveform took up to 543 ms. Check the duplicate read and verify both displays, touch and sound after the hold. |

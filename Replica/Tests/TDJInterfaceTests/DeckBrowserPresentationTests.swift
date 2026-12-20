@@ -78,6 +78,7 @@
         defer { try? FileManager.default.removeItem(at: root) }
         let keys = [
             DeckToolSettings.cueButton, DeckToolSettings.headphoneButton, DeckToolSettings.tempoFader,
+            DeckToolSettings.largePanelHandles,
         ]
         let previous = keys.map { UserDefaults.standard.object(forKey: $0) }
         defer {
@@ -89,7 +90,9 @@
                 }
             }
         }
-        for key in keys { UserDefaults.standard.set(true, forKey: key) }
+        for key in keys {
+            UserDefaults.standard.set(key != DeckToolSettings.largePanelHandles, forKey: key)
+        }
         model.toggleHotcuePads(deck: .a)
         model.toggleHotcuePads(deck: .b)
         model.browserVisible = true
@@ -109,7 +112,17 @@
         try VNImageRequestHandler(cgImage: try #require(bitmap.cgImage), options: [:]).perform([request])
         let labels = request.results?.compactMap { $0.topCandidates(1).first?.string.uppercased() } ?? []
         #expect(model.browserVisible)
-        #expect(labels.filter { $0.contains("ACTIONS") }.count == 2)
+        let deckHeight = AdaptivePerformanceLayout.minimumCompactDeckHeight
+        let inset = AdaptiveDeckGeometry.inset
+        let layout = AdaptiveDeckGeometry(height: deckHeight - 2 * inset, hotcues: true, compactControls: true)
+        let firstY = 60 + deckHeight - inset - layout.footerHeight - layout.hotcueHeight - 24
+        let divider = max(22, PanelHandleMetrics(expanded: false).extent)
+        for (deck, y) in [(DeckID.a, firstY), (.b, firstY + deckHeight + divider)] {
+            try checkDeckGlyph(
+                Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .semibold)),
+                name: "Utility strip for deck \(deck.rawValue)", in: bitmap, width: size.width,
+                center: CGPoint(x: 6 + inset + 22, y: y))
+        }
         #expect(labels.filter { $0.contains("PRESENTATION FIXTURE") }.count >= 2)
         #expect(labels.filter { $0.contains("0:00") }.count >= 2)
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["DECK_RENDER_OUTPUT"] ?? root.path)

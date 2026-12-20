@@ -8,6 +8,12 @@ private let deckBlue = PerformancePalette.cyan
 private let surface = PerformancePalette.panel
 private let selectedTeal = Color(red: 0.17, green: 0.45, blue: 0.5)
 
+// Observe visibility in the header and detail pane so closing the library leaves the song rows alone.
+@MainActor private struct LibraryPaneContent<Content: View>: View {
+    let makeContent: () -> Content
+    var body: some View { makeContent() }
+}
+
 struct BrowserView: View {
     @AppStorage(BrowserSettings.keyNotationKey) private var keyNotation = KeyNotation.openKey
     @Bindable var model: ReplicaModel
@@ -162,7 +168,7 @@ struct BrowserView: View {
     }
     private var content: some View {
         VStack(spacing: 0) {
-            searchBar
+            LibraryPaneContent { searchBar }
             GeometryReader { geometry in
                 let available = max(0, geometry.size.width - 64)
                 let categoryWidth = min(180, available * 0.3)
@@ -230,8 +236,9 @@ struct BrowserView: View {
                             }
                         }
                         if !layout.detailHidden || layout.detailOffset < 0 {
-                            detailPane(width: detailWidth, height: geometry.size.height).frame(
-                                width: detailWidth, height: geometry.size.height, alignment: .topLeading
+                            let height = geometry.size.height
+                            LibraryPaneContent { detailPane(width: detailWidth, height: height) }.frame(
+                                width: detailWidth, height: height, alignment: .topLeading
                             ).offset(x: detailWidth - detailVisible).frame(
                                 width: detailVisible, alignment: .leading
                             ).clipped().contentShape(Rectangle()).overlay(alignment: .trailing) {
