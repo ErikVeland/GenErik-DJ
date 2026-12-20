@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1133 | Playback and pool verification | Stress the 64-minute load and audit each saved Music entry. | [240 Mac loads passed and 972 missing entries have exact private matches](r1133-mac-replay.md). Finish the batch. Verify touch, display, sound and adoption on the A10X after the hold. |
 | R1132 | Deck readability | Check the current symbols and timer positions in the deck render test. | All 16 deck renders and 25 combined Mac checks passed. See [the test record](r1128-library-dismissal.md#deck-render-checks). Check actual touch targets and contrast on the A10X after the hold. |
 | R1131 | Playback readiness | Keep source access independent of the catalogue file queue. | [Playback started the decoder in under 0.02 ms after source resolution in four Mac queue tests](r1131-playback-access.md). Repeat during catalogue work on the A10X after the hold. |
 | R1130 | Load response | Avoid a second layout for closed side panels when a new track replaces the previous one. | [One incoming layout per selection across 40 Mac loads](r1130-pending-width.md). Verify on the A10X with and without the tempo fader after the hold. |
