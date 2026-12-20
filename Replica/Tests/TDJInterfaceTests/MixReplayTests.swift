@@ -31,12 +31,13 @@ private struct ReplaySource: Decodable {
 @MainActor private final class ReplayProvider: LocalMusicLibraryProviding, ConcurrentMusicPlaybackSource {
     let started: DispatchSemaphore?
     let temporary: URL?
+    var savedCatalogue = MusicLibraryCatalog(items: [], playlists: [])
     init(started: DispatchSemaphore? = nil, temporary: URL? = nil) {
         self.started = started
         self.temporary = temporary
     }
 
-    func catalog() async throws -> MusicLibraryCatalog { .init(items: [], playlists: []) }
+    func catalog() async throws -> MusicLibraryCatalog { savedCatalogue }
     func prepare(_ item: MusicLibraryItem, in directory: URL) async throws -> PreparedMusicLibraryAudio {
         throw MusicLibraryError.missingAudio
     }
@@ -261,7 +262,26 @@ private final class ReplayRead: @unchecked Sendable {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let playback = try PlaybackController(offline: true)
-        let model = try ReplicaModel(root: root, playback: playback, musicLibraryProvider: ReplayProvider())
+        let provider = ReplayProvider()
+        #if os(macOS)
+            // Copy metadata to a disposable workspace. The provider opens only the local replay files.
+            if let directory = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_LIBRARY"] {
+                let saved = URL(fileURLWithPath: directory, isDirectory: true)
+                let workspace = try WorkspaceStore(root: root)
+                try FileManager.default.copyItem(at: saved.appendingPathComponent("library.json"), to: workspace.libraryURL)
+                provider.savedCatalogue = try JSONDecoder().decode(MusicLibraryCatalog.self,
+                    from: Data(contentsOf: saved.appendingPathComponent("catalog.json")))
+                try #require(!provider.savedCatalogue.items.isEmpty)
+            }
+        #endif
+        let model = try ReplicaModel(root: root, playback: playback, musicLibraryProvider: provider)
+        let savedCount = model.library.tracks.count
+        if !provider.savedCatalogue.items.isEmpty {
+            try #require(savedCount > 0)
+            model.musicLibraryCatalog = provider.savedCatalogue
+            print("Replay library tracks=\(savedCount) items=\(provider.savedCatalogue.items.count) "
+                + "playlists=\(provider.savedCatalogue.playlists.count)")
+        }
         session = model
         controller = playback
         let reference = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "reference"),
@@ -269,6 +289,10 @@ private final class ReplayRead: @unchecked Sendable {
         model.loadNativeMusic(reference, deck: .b)
         await model.flushNativeMusicLoads()
         let track = try #require(model.track(.b))
+        if windowed {
+            let peerLoad = try #require(model.performanceHealth.report.nativeLoads.last)
+            try #require(peerLoad.deck == .b && peerLoad.audioFingerprint == peer.fingerprint)
+        }
         try playback.perform(.loop, deck: .b, value: 0, end: track.analysis.sampleRate * 4)
         await playback.flushSourcePreparations()
         model.pressPlay(deck: .b)
@@ -278,6 +302,11 @@ private final class ReplayRead: @unchecked Sendable {
         let before = try #require(playback.core.snapshot()?.b)
         try #require(before.phase == .playing && before.loopEnabled)
         #if os(macOS)
+            if ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WAIT_FOR_HISTORY"] == "1" {
+                let started = ProcessInfo.processInfo.systemUptime
+                await model.flushWrites()
+                print("Peer writes ms=\((ProcessInfo.processInfo.systemUptime - started) * 1000)")
+            }
             let window = windowed ? makeReplayWindow(model: model) : nil
             if let window {
                 try await Task.sleep(for: .milliseconds(700))
@@ -330,7 +359,11 @@ private final class ReplayRead: @unchecked Sendable {
                 _ = playback.core.renderOffline(frames: 512)
                 try await Task.sleep(for: .milliseconds(3))
             }
+            let flushStarted = ProcessInfo.processInfo.systemUptime
             await model.flushWrites()
+            if windowed {
+                print("Replay writes load=\(ordinal) ms=\((ProcessInfo.processInfo.systemUptime - flushStarted) * 1000)")
+            }
             model.refreshPlayback()
             let state = try #require(playback.core.snapshot())
             let report = try #require(model.performanceHealth.report.nativeLoads.last)
@@ -354,6 +387,10 @@ private final class ReplayRead: @unchecked Sendable {
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
         }
         let summary = playback.core.streamingSummary()
+        if !provider.savedCatalogue.items.isEmpty {
+            #expect(model.musicLibraryCatalog?.items.count == provider.savedCatalogue.items.count)
+            #expect(model.library.tracks.count == savedCount + identities.count + 1)
+        }
         #expect(summary.sourceReadMisses == 0)
         #expect(summary.missingOutputFrames == 0)
         #expect(summary.ioErrors == 0)

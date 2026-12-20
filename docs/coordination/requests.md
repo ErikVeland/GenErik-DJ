@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1142 | Load response | Measure cold and repeat loads with the saved Music catalogue and workspace metadata. | [The first mix waited 7.08 s for the library actor. Waiting for the preceding save removed that wait](r1142-library-replay.md). Check registration persistence separately from physical display and touch. |
 | R1141 | Waveform display | Avoid unnecessary drawing while the opening waveform loads. | [Removed 18 empty drawings and 18 index requests in 20 Mac selections](r1141-empty-waveform.md). The worst main queue gap stayed near 21 ms. Verify display, control and sound on the A10X after the hold. |
 | R1140 | Load response | Locate the 1.74 s gap in the profiled Mac replay. | [160 loads showed a cost from sampling](r1140-mac-layout-timing.md). The 1.74 s gap did not recur within a load. The cause remains open. Compare unprofiled display and touch timings after the hold. |
 | R1139 | Music matching | Match saved MP3 audio when the stream has no duration table and two extra packets. | [31 full recordings matched. The Mac replay covered 1,295 Music entries with missing deep results](r1139-saved-mp3-length.md). Finish the batch and verify adoption on the A10X after the hold. |
