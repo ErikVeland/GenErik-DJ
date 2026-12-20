@@ -134,6 +134,17 @@ enum MacLibraryAnalysis {
                         selected = path
                         break
                     }
+                    if selected == nil, attempts > 1, let expected = item.expected {
+                        try FileManager.default.removeItem(at: audio)
+                        let identity = AnalysisAudioIdentity(expected.analysis)
+                        do {
+                            if try await SavedMP3Audio.recover(source: URL(fileURLWithPath: path),
+                                                               destination: audio, matching: identity) {
+                                selected = path
+                                result.audioSHA256 = identity.sha256
+                            }
+                        } catch is CancellationError { throw CancellationError() } catch { continue }
+                    }
                     if selected != nil { break }
                 }
                 guard let selected else {

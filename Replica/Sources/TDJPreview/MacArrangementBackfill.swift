@@ -81,7 +81,7 @@ enum MacArrangementBackfill {
         try files.createDirectory(at: scratch, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: scratch) }
         let decoded = scratch.appendingPathComponent("source.caf")
-        let source = try await matchingSource(job.sources, decoded: decoded, hash: deep.audio.sha256)
+        let source = try await matchingSource(job.sources, decoded: decoded, identity: deep.audio)
         track.genre = await genre(at: source.original)
         for cache in job.caches {
             if let saved = OfflineArrangementPreparation.saved(cache, matching: track),
@@ -96,13 +96,13 @@ enum MacArrangementBackfill {
         return (try SharedTrackArrangement(analysis: track.analysis, arrangement: arrangement).encoded(), false)
     }
 
-    private static func matchingSource(_ paths: [String], decoded: URL, hash: String) async throws
+    private static func matchingSource(_ paths: [String], decoded: URL, identity: AnalysisAudioIdentity) async throws
         -> (original: URL, audio: URL)
     {
         let files = FileManager.default
         for path in paths where files.isReadableFile(atPath: path) {
             let source = URL(fileURLWithPath: path)
-            if source.pathExtension.lowercased() == "caf", try MacAnalysisAudit.digest(source) == hash {
+            if source.pathExtension.lowercased() == "caf", try MacAnalysisAudit.digest(source) == identity.sha256 {
                 return (source, source)
             }
             let attempts = source.pathExtension.lowercased() == "mp3" ? 3 : 1
@@ -111,8 +111,16 @@ enum MacArrangementBackfill {
                 if files.fileExists(atPath: decoded.path) { try files.removeItem(at: decoded) }
                 do {
                     try await MusicLibraryAudio.decodeAsset(url: source, destination: decoded)
-                    if try MacAnalysisAudit.digest(decoded) == hash { return (source, decoded) }
+                    if try MacAnalysisAudit.digest(decoded) == identity.sha256 { return (source, decoded) }
                 } catch is CancellationError { throw CancellationError() } catch { break }
+            }
+            if attempts > 1 {
+                if files.fileExists(atPath: decoded.path) { try files.removeItem(at: decoded) }
+                do {
+                    if try await SavedMP3Audio.recover(source: source, destination: decoded, matching: identity) {
+                        return (source, decoded)
+                    }
+                } catch is CancellationError { throw CancellationError() } catch { continue }
             }
         }
         throw CoreError.invalidAudio("The local sources did not reproduce the saved decoded audio.")

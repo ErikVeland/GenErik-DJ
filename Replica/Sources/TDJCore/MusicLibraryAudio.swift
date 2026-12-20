@@ -27,13 +27,20 @@ public enum MusicLibraryAudio {
         try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
     }
 
-    private static func decode(url: URL, destination: URL, maximumSeconds: Double?) async throws {
+    #if os(macOS)
+    static func decodeMP3Packets(url: URL, destination: URL) async throws {
+        try await decode(url: url, destination: destination, maximumSeconds: nil, preciseDuration: true)
+    }
+    #endif
+
+    private static func decode(url: URL, destination: URL, maximumSeconds: Double?,
+                               preciseDuration: Bool = false) async throws {
         try Task.checkCancellation()
         guard url.isFileURL || url.scheme?.lowercased() == "ipod-library" else { throw MusicLibraryError.missingAudio }
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             throw MusicLibraryError.decoding("The preparation file already exists.")
         }
-        let asset = AVURLAsset(url: url)
+        let asset = AVURLAsset(url: url, options: preciseDuration ? [AVURLAssetPreferPreciseDurationAndTimingKey: true] : nil)
         guard try await !asset.load(.hasProtectedContent) else { throw MusicLibraryError.protected }
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
             throw MusicLibraryError.missingAudio
