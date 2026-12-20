@@ -702,17 +702,17 @@ extension ReplicaModel {
             } else {
                 pendingNativeWaveforms[deck] = known
                 nativePreviewTasks[deck] = Task { [weak self] in
-                    guard let self else { return }
+                    guard let self else { return nil }
                     defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
-                    guard let hydrated = try? await store.hydrateAsync(known), !Task.isCancelled,
-                        state.loadOwners[deck] == token
-                    else { return }
+                    guard let hydrated = try? await store.hydrateAsync(known), !Task.isCancelled else { return nil }
+                    guard state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil else { return hydrated }
                     pendingNativeWaveforms[deck] = hydrated
                     if selection.isOnDevice, hydrated.hasRegisteredNativePlayback,
                         hydrated.analysis.waveformDecodedFrames == nil, !hydrated.analysis.waveform.isEmpty
                     {
                         revealDeck(for: libraryPresentation)
                     }
+                    return hydrated
                 }
             }
         }

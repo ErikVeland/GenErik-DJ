@@ -520,7 +520,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         didSet { updatePreparingDecks(preparingPlayback.symmetricDifference(oldValue)) }
     }
     public let pendingNativeWaveforms = DeckLoadValues<Track>()
-    @ObservationIgnored var nativePreviewTasks: [DeckID: Task<Void, Never>] = [:]
+    @ObservationIgnored var nativePreviewTasks: [DeckID: Task<Track?, Never>] = [:]
     public let pendingNativeSelection = DeckLoadValues<MusicLibraryItem>(same: ==)
     public let trackLoadFailures = DeckLoadValues<String>(same: ==)
     var preparingNativeMusic: Set<DeckID> = [] {
@@ -1947,18 +1947,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let event = PerformanceEvent(
             sessionID: sessionID, kind: .load, timestamp: Date(), fromTrackID: loaded[deck.opposite],
             toTrackID: trackID)
-        if nativeLoadOwner != nil, let preview = pendingNativeWaveforms[deck], preview.id == trackID,
-            let reference = preview.analysis.waveformReference, reference == track.analysis.waveformReference,
-            preview.analysis.configurationID == track.analysis.configurationID,
-            preview.analysis.waveformDecodedFrames == track.analysis.waveformDecodedFrames,
-            WaveformIndexKey(preview.analysis).hasSameSource(as: WaveformIndexKey(track.analysis)),
-            !preview.analysis.waveform.isEmpty
+        if nativeLoadOwner != nil, let preview = pendingNativeWaveforms[deck],
+            Self.matchesSavedWaveform(preview, track), cachedNativePreview(for: track) == nil
         {
-            if cachedNativePreview(for: track) == nil {
-                cacheWaveform(preview.analysis, for: trackID)
-            }
+            cacheWaveform(preview.analysis, for: trackID)
         }
-        prepareWaveform(track)
+        prepareWaveform(track, takingPreviewFrom: nativeLoadOwner == nil ? nil : deck)
         let previous = playbackLoads
         let loadTask = Task(priority: recalling ? .utility : nil) {
             await previous?.value
@@ -2343,9 +2337,19 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         await preparationWrites?.value
         await flushHistoryWrites()
     }
-    func flushNativeWaveformPreviews() async { for task in Array(nativePreviewTasks.values) { await task.value } }
+    func flushNativeWaveformPreviews() async { for task in Array(nativePreviewTasks.values) { _ = await task.value } }
     public func flushWaveforms() async { for work in Array(waveformWork.values) { await work.value } }
-    private func prepareWaveform(_ track: Track) {
+    private static func matchesSavedWaveform(_ preview: Track, _ track: Track) -> Bool {
+        let candidate = preview.analysis
+        let source = track.analysis
+        return preview.id == track.id && !candidate.waveform.isEmpty && source.waveformReference != nil
+            && candidate.waveformReference == source.waveformReference
+            && candidate.configurationID == source.configurationID && candidate.channelCount == source.channelCount
+            && candidate.waveformDecodedFrames == source.waveformDecodedFrames
+            && WaveformIndexKey(candidate).hasSameSource(as: WaveformIndexKey(source))
+    }
+
+    private func prepareWaveform(_ track: Track, takingPreviewFrom deck: DeckID? = nil) {
         guard !waveformShutdown, waveformWork[track.id] == nil else { return }
         if let cached = loadedWaveforms[track.id], cached.configurationID == track.analysis.configurationID,
             cached.waveformReference == track.analysis.waveformReference
@@ -2355,6 +2359,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let request = UUID()
         let id = track.id
         let storage = store
+        // Transfer the read before the pending view releases its remaining tasks.
+        let pending = deck.flatMap { deck -> Task<Track?, Never>? in
+            guard track.analysis.waveform.isEmpty, track.analysis.waveformReference != nil,
+                track.analysis.waveformDecodedFrames == nil else { return nil }
+            return nativePreviewTasks.removeValue(forKey: deck)
+        }
         waveformRequests[id] = request
         preparingWaveforms.insert(id)
         waveformWork[id] = Task { [weak self] in
@@ -2366,7 +2376,18 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 }
             }
             do {
-                let hydrated = try await storage.hydrateAsync(track)
+                let preview = await withTaskCancellationHandler {
+                    await pending?.value
+                } onCancel: {
+                    pending?.cancel()
+                }
+                try Task.checkCancellation()
+                let hydrated: Track
+                if let preview, Self.matchesSavedWaveform(preview, track) {
+                    hydrated = preview
+                } else {
+                    hydrated = try await storage.hydrateAsync(track)
+                }
                 guard !Task.isCancelled, let self, self.waveformRequests[id] == request, self.loaded.values.contains(id)
                 else { return }
                 self.cacheWaveform(hydrated.analysis, for: id)

@@ -474,7 +474,8 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     await model.finishForShutdown()
 }
 
-@Test @MainActor func savedNativeOpeningBridgesTheFirstWaveformRead() async throws {
+@Test(arguments: [false, true]) @MainActor
+func savedNativeOpeningBridgesTheFirstWaveformRead(staleRead: Bool) async throws {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let url = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
@@ -495,9 +496,21 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
     let compact = try #require(model.library.track(id: saved.id))
     try #require(compact.analysis.waveform.isEmpty && compact.analysis.waveformReference != nil)
+    var preview = try store.hydrate(compact)
+    if staleRead {
+        preview.analysis.waveformReference = "older.tdjwave"
+        preview.analysis = preview.analysis.replacingWaveform(opening.analysis.waveform)
+    } else {
+        let reference = try #require(compact.analysis.waveformReference)
+        try FileManager.default.removeItem(at: store.waveformDirectory.appendingPathComponent(reference))
+    }
+    let owner = UUID()
+    model.nativeMusic.loadOwners[.b] = owner
+    model.nativePreviewTasks[.b] = Task { [preview] in preview }
     let load = try #require(model.loadPreparedTrack(
         trackID: saved.id, deck: .b, sourceURL: url, nativeMetadata: .init(item: provider.item),
-        nativeLoadOwner: nil, opening: opening))
+        nativeLoadOwner: owner, opening: opening))
+    #expect(model.nativePreviewTasks[.b] == nil)
     let first = try #require(model.waveformTrack(.b))
     #expect(first.analysis.waveform == opening.analysis.waveform)
     #expect(first.analysis.waveformDecodedFrames == opening.analysis.waveformDecodedFrames)
