@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, arrangement checks.** [The Mac reader accepted 18 arrangements across 48 historical recordings](r1169-offline-arrangements.md). The first six new results passed. The analysis continues locally.
+
 **21 December, input timing.** [The worst Mac cue response took 28.24 ms](r1168-cue-phases.md). Later cues exposed a second wait before the transport request. Both displays, physical input, audio and the sustained set still need A10X verification.
 
 **21 December, first registration.** [The Mac trace isolated two browser updates before the playback task started](r1167-registration-layout.md). The revised browser reduced that wait. The slowest cue still took 27.54 ms to reach SwiftUI. Repeat selections and physical response remain open.
