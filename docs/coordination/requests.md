@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1172 | Pool matching | Check the eight remaining preparation flags against exact audio. | [Four refreshed recordings kept their timing](r1172-crate-preparation.md). The private replay retained the earlier timing for four others. Verify 14 keys, one grid and the current iPad registrations. |
 | R1171 | Pool matching | Confirm which local results survive an actual save and reload. | [The Mac restored 99 registered crate waveforms and checked 39 simulated registrations](r1171-pool-readback.md). Resolve 23 preparation, grid or key exceptions and check the current iPad after the hold. |
 | R1170 | UI response | Separate the header and waveform updates during playback preparation. | [The worst Mac gap across 240 further loads was 19.80 ms](r1170-pending-handoff.md). The slowest cue took 22.13 ms. Check later cues, physical touch and both A10X displays. |
 | R1169 | Pool matching | Test the missing arrangements against the historical recordings. | [The first six new arrangements supplied usable cue suggestions on the Mac](r1169-offline-arrangements.md). Finish the remaining 30 and check current device identities after the hold. |

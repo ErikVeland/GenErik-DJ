@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, crate preparation.** [The Mac replay cleared 83 of 99 earlier registrations and 36 of 39 simulated registrations](r1172-crate-preparation.md). Four refreshed grids moved. The conservative replay kept their earlier timing.
+
 **21 December, stored pool results.** [All 99 historical crate recordings reopened with deep rhythm, waveforms, sections and suggested cues](r1171-pool-readback.md). The separate 39 Mac candidates still need device confirmation.
 
 **21 December, waveform handoff.** [The header now updates before the waveform preview clears](r1170-pending-handoff.md). The longest cue delay fell in the matched Mac comparison. The saved ID median rose by 1.94 ms.
