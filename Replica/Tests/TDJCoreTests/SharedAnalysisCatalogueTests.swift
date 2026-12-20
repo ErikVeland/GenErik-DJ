@@ -128,6 +128,62 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
     #expect(try store.load().revision == saved.revision)
 }
 
+@Test func sharedCatalogueSaveKeepsTheFullLibraryFormatAndChecksBetweenTracks() throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    var library = LibrarySnapshot()
+    library.schemaVersion = 2
+    library.revision = 37
+    library.tracks = try (1...6).map { try sharedTrack($0, savedDeep: $0.isMultiple(of: 2)) }
+    library.events = [.init(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil,
+                            toTrackID: library.tracks[0].id)]
+    for calibration in [nil, syntheticCalibration()] {
+        library.calibration = calibration
+        let encoded = try library.encodeForSharedAnalysis(using: encoder, check: {})
+        #expect(try encoded == encoder.encode(library))
+        #expect(try JSONDecoder().decode(LibrarySnapshot.self, from: encoded) == library)
+    }
+    var checks = 0
+    #expect(throws: CancellationError.self) {
+        _ = try library.encodeForSharedAnalysis(using: encoder) {
+            checks += 1
+            if checks == 4 { throw CancellationError() }
+        }
+    }
+    #expect(checks == 4)
+}
+
+@Test func sharedCatalogueRetryKeepsLoadHistoryAndTheManualGrid() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    var track = try sharedTrack(1)
+    track.preparation.gridIsManual = true
+    track.preparation.grid = try BeatGrid(bpm: 123, anchorFrame: 456, sampleRate: 44100)
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let service = try LibraryService(store: store)
+    let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: track.id)
+    let recorded = try await service.record(event)
+    let gate = PerformanceWorkGate()
+    let matches = [track.id: sharedDeep(track.analysis)]
+    gate.setProtected(true)
+    await #expect(throws: CancellationError.self) {
+        _ = try await service.adoptDeepAnalyses(matches, onlyMissing: true, workGate: gate)
+    }
+    #expect(try store.load(includeWaveforms: false) == recorded)
+    gate.setProtected(false)
+    let saved = try await service.adoptDeepAnalyses(matches, onlyMissing: true, workGate: gate)
+    #expect(saved.revision == recorded.revision + 1)
+    #expect(saved.events == [event])
+    #expect(saved.track(id: track.id)?.analysis.deepBeatAnalysis == matches[track.id])
+    #expect(saved.track(id: track.id)?.grid == track.grid)
+    #expect(try store.load(includeWaveforms: false) == saved)
+    let retry = try await service.adoptDeepAnalyses(matches, onlyMissing: true, workGate: gate)
+    #expect(retry == saved)
+}
+
 @Test func sharedCatalogueContributionContainsOnlyValidatedAnalysis() throws {
     var track = try sharedTrack(1, savedDeep: true)
     track.preparation.correctedKey = .init(tonic: 4, mode: .minor)

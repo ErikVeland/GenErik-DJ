@@ -102,24 +102,43 @@ public struct WorkspaceStore: Sendable {
     fileprivate func save(_ snapshot: LibrarySnapshot, checkWorkAllowed: () throws -> Void) throws -> LibrarySnapshot {
         let span = AnalysisMeasurement.begin("persistence")
         defer { span?.finish() }
+        let prepared = try prepareSave(snapshot, checkWorkAllowed: checkWorkAllowed)
+        return try commit(prepared, checkWorkAllowed: checkWorkAllowed)
+    }
+
+    fileprivate struct PreparedSave: Sendable {
+        let originalSchema: Int
+        let compact: LibrarySnapshot
+        let data: Data
+    }
+
+    fileprivate func prepareSave(
+        _ snapshot: LibrarySnapshot, sharedAnalysis: Bool = false, checkWorkAllowed: () throws -> Void
+    ) throws -> PreparedSave {
         var compact = try metadataSnapshot(snapshot, checkWorkAllowed: checkWorkAllowed)
         try checkWorkAllowed()
         compact.schemaVersion = 2
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let data = try encoder.encode(compact)
+        let data = try sharedAnalysis
+            ? compact.encodeForSharedAnalysis(using: encoder, check: checkWorkAllowed)
+            : encoder.encode(compact)
+        return PreparedSave(originalSchema: snapshot.schemaVersion, compact: compact, data: data)
+    }
+
+    fileprivate func commit(_ prepared: PreparedSave, checkWorkAllowed: () throws -> Void) throws -> LibrarySnapshot {
         try checkWorkAllowed()
         let backup = root.appendingPathComponent("library.before-waveform-storage.json")
-        if snapshot.schemaVersion == 1, FileManager.default.fileExists(atPath: libraryURL.path),
+        if prepared.originalSchema == 1, FileManager.default.fileExists(atPath: libraryURL.path),
             !FileManager.default.fileExists(atPath: backup.path)
         {
             try FileManager.default.copyItem(at: libraryURL, to: backup)
         }
         try checkWorkAllowed()
-        try data.write(to: libraryURL, options: .atomic)
+        try prepared.data.write(to: libraryURL, options: .atomic)
         try? FileManager.default.removeItem(at: historyURL)
-        AnalysisMeasurement.current?.count("libraryBytesWritten", Int64(data.count))
-        return compact
+        AnalysisMeasurement.current?.count("libraryBytesWritten", Int64(prepared.data.count))
+        return prepared.compact
     }
     func metadataSnapshot(
         _ snapshot: LibrarySnapshot, checkWorkAllowed: () throws -> Void = {}
@@ -228,6 +247,7 @@ private final class LibraryExecutor: SerialExecutor {
 public actor LibraryService {
     public nonisolated var unownedExecutor: UnownedSerialExecutor { LibraryExecutor.shared.asUnownedSerialExecutor() }
     private static let importWorker = AnalysisWorker()
+    private static let sharedSaveWorker = AnalysisWorker(label: "org.generikdj.shared-analysis-save", qos: .background)
     private static let nativeQuickWorker = AnalysisWorker(label: "org.generikdj.native-quick-preparation")
     private let store: WorkspaceStore
     private var library: LibrarySnapshot {
@@ -739,14 +759,14 @@ public actor LibraryService {
 
     public func adoptDeepAnalysis(
         _ result: DeepBeatAnalysis, trackID: String, protectedTracks: Set<String> = []
-    ) throws -> LibrarySnapshot {
-        try adoptDeepAnalyses([trackID: result], protectedTracks: protectedTracks)
+    ) async throws -> LibrarySnapshot {
+        try await adoptDeepAnalyses([trackID: result], protectedTracks: protectedTracks)
     }
 
     public func adoptDeepAnalyses(
         _ results: [String: DeepBeatAnalysis], protectedTracks: Set<String> = [], onlyMissing: Bool = false,
         workGate: PerformanceWorkGate? = nil
-    ) throws -> LibrarySnapshot {
+    ) async throws -> LibrarySnapshot {
         func checkIdle() throws {
             try Task.checkCancellation()
             if workGate?.isProtected == true { throw CancellationError() }
@@ -772,7 +792,22 @@ public actor LibraryService {
         guard adopted else { return library }
         changed.revision += 1
         try checkIdle()
-        library = try store.save(changed, checkWorkAllowed: checkIdle)
+        guard let workGate else {
+            library = try store.save(changed, checkWorkAllowed: checkIdle)
+            return library
+        }
+        let span = AnalysisMeasurement.begin("persistence")
+        defer { span?.finish() }
+        let revision = library.revision
+        let prepared = try await Self.sharedSaveWorker.run { [store, changed] check in
+            try store.prepareSave(changed, sharedAnalysis: true) {
+                try check()
+                if workGate.isProtected { throw CancellationError() }
+            }
+        }
+        // A load or edit can advance the library while the worker encodes the previous revision.
+        guard library.revision == revision else { throw CancellationError() }
+        library = try store.commit(prepared, checkWorkAllowed: checkIdle)
         return library
     }
 

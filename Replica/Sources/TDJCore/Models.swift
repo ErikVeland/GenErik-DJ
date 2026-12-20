@@ -332,6 +332,33 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
         case backingTracks = "tracks"
     }
 
+    // Check for playback between tracks. One call to encode the entire array can take seconds.
+    func encodeForSharedAnalysis(using encoder: JSONEncoder, check: () throws -> Void) throws -> Data {
+        struct CheckedSave: Encodable {
+            let snapshot: LibrarySnapshot
+            let check: () throws -> Void
+
+            func encode(to encoder: any Encoder) throws {
+                var fields = encoder.container(keyedBy: CodingKeys.self)
+                try fields.encode(snapshot.schemaVersion, forKey: .schemaVersion)
+                try fields.encode(snapshot.revision, forKey: .revision)
+                var tracks = fields.nestedUnkeyedContainer(forKey: .backingTracks)
+                for track in snapshot.tracks {
+                    try check()
+                    try tracks.encode(track)
+                }
+                try check()
+                try fields.encode(snapshot.events, forKey: .events)
+                try fields.encode(snapshot.adaptiveMemory, forKey: .adaptiveMemory)
+                try fields.encodeIfPresent(snapshot.calibration, forKey: .calibration)
+                try check()
+            }
+        }
+        return try withoutActuallyEscaping(check) {
+            try encoder.encode(CheckedSave(snapshot: self, check: $0))
+        }
+    }
+
     public init() {}
 
     func trackIndex(id: String) -> Int? {
