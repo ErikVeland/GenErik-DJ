@@ -3,6 +3,8 @@ import Foundation
 private final class LibraryBrowserStorage: Sendable {
     let entries: [LibraryBrowserEntry]
     let allEntries: [LibraryBrowserEntry]
+    let rows: [String: Int]
+    let allRows: [String: Int]
     let groups: [CollectionGroup]
     let groupSource: LibraryGroupSource
     let playlistTargets: LibraryGroupSource
@@ -10,10 +12,22 @@ private final class LibraryBrowserStorage: Sendable {
     private static let retirement = DispatchQueue(label: "org.generikdj.browser-retirement", qos: .background)
     init(
         entries: [LibraryBrowserEntry], allEntries: [LibraryBrowserEntry], groups: [CollectionGroup],
-        groupSource: LibraryGroupSource, playlistTargets: LibraryGroupSource, selectedGroup: CollectionGroup?
-    ) {
+        groupSource: LibraryGroupSource, playlistTargets: LibraryGroupSource, selectedGroup: CollectionGroup?,
+        allRows: [String: Int], usesAllRows: Bool, check: @Sendable () throws -> Void
+    ) throws {
         self.entries = entries
         self.allEntries = allEntries
+        self.allRows = allRows
+        if usesAllRows {
+            rows = allRows
+        } else {
+            var lookup = [String: Int](minimumCapacity: entries.count)
+            for index in entries.indices {
+                if index & 255 == 0 { try check() }
+                lookup[entries[index].id] = index
+            }
+            rows = lookup
+        }
         self.groups = groups
         self.selectedGroup = selectedGroup
         self.groupSource = groupSource
@@ -22,9 +36,11 @@ private final class LibraryBrowserStorage: Sendable {
     deinit {
         let entries = self.entries
         let allEntries = self.allEntries
+        let rows = self.rows
+        let allRows = self.allRows
         let groups = self.groups
         Self.retirement.async(qos: .background, flags: .enforceQoS) {
-            withExtendedLifetime((entries, allEntries, groups)) {}
+            withExtendedLifetime((entries, allEntries, rows, allRows, groups)) {}
         }
     }
 }
@@ -38,6 +54,25 @@ public struct LibraryBrowserProjection: Sendable {
     public var playlistTargets: LibraryGroupSource { storage.playlistTargets }
     public var selectedGroup: CollectionGroup? { storage.selectedGroup }
     private static let worker = AnalysisWorker()
+
+    package func rowIndex(for id: String?) -> Int? {
+        id.flatMap { storage.rows[$0] }
+    }
+
+    package func prepList(for ids: [String]) -> (entries: [LibraryBrowserEntry], unavailable: [String]) {
+        var queued: [LibraryBrowserEntry] = []
+        var unavailable: [String] = []
+        for id in ids {
+            if let index = storage.rows[id] {
+                queued.append(entries[index])
+            } else if let index = storage.allRows[id] {
+                queued.append(allEntries[index])
+            } else {
+                unavailable.append(id)
+            }
+        }
+        return (queued, unavailable)
+    }
 
     public static func build(
         tracks: [Track], suggestionIDs: [String]?, search: String, sort: CollectionSort?, reversed: Bool = false,
@@ -114,6 +149,7 @@ public struct LibraryBrowserProjection: Sendable {
             if let item = items.first(where: \.isOnDevice) { return .init(track: track, nativeItem: item) }
             return nil
         }
+        let nativeCount = all.count
         for track in tracks where !represented.contains(track.id) {
             try tick()
             if let entry = canonical(track) { all.append(entry) }
@@ -155,7 +191,7 @@ public struct LibraryBrowserProjection: Sendable {
             return result
         }
         let words = search.split(whereSeparator: \.isWhitespace).map(String.init)
-        var candidates = all
+        var candidates: [LibraryBrowserEntry]?
         if words.isEmpty, let suggestionIDs {
             candidates = try resolve(suggestionIDs)
         } else if words.isEmpty, let group {
@@ -200,8 +236,13 @@ public struct LibraryBrowserProjection: Sendable {
                 }
             }
         }
+        // Resolve native playlist members before extending the Music index to local files.
+        for index in nativeCount..<all.count {
+            try tick()
+            byNative[all[index].id] = index
+        }
         let result = try matchingEntries(
-            candidates, words: words, sort: suggestionIDs == nil || !words.isEmpty ? sort : nil,
+            candidates ?? all, words: words, sort: suggestionIDs == nil || !words.isEmpty ? sort : nil,
             reversed: reversed, check: check)
         try check()
         let source = try LibraryGroupSource.prepared(
@@ -209,18 +250,20 @@ public struct LibraryBrowserProjection: Sendable {
         let targets = try LibraryGroupSource.prepared(
             groups: playlistTargets, sortByName: false, reusing: previous?.playlistTargets, checkCancellation: check)
         return Self(
-            storage: .init(
+            storage: try .init(
                 entries: result, allEntries: all, groups: groups, groupSource: source, playlistTargets: targets,
-                selectedGroup: source.group(for: group)))
+                selectedGroup: source.group(for: group), allRows: byNative,
+                usesAllRows: candidates == nil && words.isEmpty && sort == nil, check: check))
     }
 
     package func filteringAllEntries(search: String, sort: CollectionSort?, reversed: Bool) async throws -> Self {
         try await Self.worker.run { check in
             let words = search.split(whereSeparator: \.isWhitespace).map(String.init)
             let rows = try Self.matchingEntries(allEntries, words: words, sort: sort, reversed: reversed, check: check)
-            return Self(storage: .init(
+            return Self(storage: try .init(
                 entries: rows, allEntries: allEntries, groups: groups, groupSource: groupSource,
-                playlistTargets: playlistTargets, selectedGroup: selectedGroup))
+                playlistTargets: playlistTargets, selectedGroup: selectedGroup, allRows: storage.allRows,
+                usesAllRows: words.isEmpty && sort == nil, check: check))
         }
     }
 

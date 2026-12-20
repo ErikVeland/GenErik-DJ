@@ -347,7 +347,7 @@ struct BrowserView: View {
             } else {
                 index =
                     snapshotProjection?.tracks.firstIndex { $0.id == selected }
-                    ?? projection?.entries.firstIndex { $0.id == selected } ?? 0
+                    ?? projection?.rowIndex(for: selected) ?? 0
             }
             let start = max(0, min(index - 1, entryCount - 4))
             model.factoryBrowserRows = visibleEntries(in: start..<min(entryCount, start + 4)).map(\.title)
@@ -367,7 +367,7 @@ struct BrowserView: View {
                 guard let id = model.selectedTrackID else { return nil }
                 if let s2RowIndex, entry(at: s2RowIndex)?.id == id { return s2RowIndex }
                 return snapshotProjection?.tracks.firstIndex { $0.id == id }
-                    ?? projection?.entries.firstIndex { $0.id == id }
+                    ?? projection?.rowIndex(for: id)
             }
             while !model.s2BrowserCommands.isEmpty {
                 let command = model.s2BrowserCommands.removeFirst()
@@ -825,7 +825,7 @@ extension BrowserView {
                         trackedPlaylist = playlist
                         guard let playlist, let projection,
                             let id = model.playlistScrollHistory.restore(playlist, exists: { id in
-                                projection.entries.contains { $0.id == id }
+                                projection.rowIndex(for: id) != nil
                             })
                         else {
                             playlistScrollRow = nil
@@ -955,13 +955,14 @@ extension BrowserView {
                         ForEach(visibleRecommendations) { match in
                             recommendationRow(match.entry, keyOK: match.keyCompatible, tempoOK: match.tempoCompatible)
                         }
-                    } else {
-                        ForEach(queuedEntries, id: \.id) { entry in
+                    } else if let projection {
+                        let prep = projection.prepList(for: model.queuedIDs)
+                        ForEach(prep.entries, id: \.id) { entry in
                             recommendationRow(entry, keyOK: false, tempoOK: false).contextMenu {
                                 Button("Remove from prep list", role: .destructive) { model.dequeue(entry.id) }
                             }
                         }
-                        ForEach(unavailableQueuedIDs, id: \.self) { queuedID in
+                        ForEach(prep.unavailable, id: \.self) { queuedID in
                             HStack {
                                 Image(systemName: "exclamationmark.triangle").foregroundStyle(
                                     PerformancePalette.secondaryText)
@@ -1017,20 +1018,6 @@ extension BrowserView {
             }.font(.system(size: 14).monospacedDigit()).padding(.horizontal, 14).frame(height: 56).contentShape(
                 Rectangle())
         }
-    }
-    fileprivate var queuedEntries: [LibraryBrowserEntry] {
-        guard let projection else { return [] }
-        var byID: [String: LibraryBrowserEntry] = [:]
-        let wanted = Set(model.queuedIDs)
-        for entry in projection.allEntries + projection.entries where wanted.contains(entry.id) {
-            byID[entry.id] = entry
-        }
-        return model.queuedIDs.compactMap { byID[$0] }
-    }
-    private var unavailableQueuedIDs: [String] {
-        guard projection != nil else { return [] }
-        let availableIDs = Set(queuedEntries.map(\.id))
-        return model.queuedIDs.filter { !availableIDs.contains($0) }
     }
     /// Recomputes when a deck loads or starts playing, the destination changes, or the list or hints change.
     fileprivate var recommendationKey: String {
@@ -1130,7 +1117,8 @@ extension BrowserView {
         if let snapshotProjection {
             return snapshotProjection.tracks.first { $0.id == id }.map { LibraryBrowserEntry(track: $0) }
         }
-        return projection?.entries.first { $0.id == id }
+        guard let projection, let index = projection.rowIndex(for: id) else { return nil }
+        return projection.entries[index]
     }
 
 }

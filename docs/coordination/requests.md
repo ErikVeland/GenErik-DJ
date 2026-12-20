@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1124 | Browser response | Keep prep list and selection updates independent of library size. | [25 Mac checks passed twice](r1124-browser-lookup.md). Verify both tabs, controller selection and touch response on the A10X. |
 | R1123 | Arrangement matching | Trace rejected automatic sections and check the remaining crate tracks. | [Fixed duplicate section IDs](r1123-verified-sections.md). Both rejected recordings pass on the Mac. Check actual adoption and cues after the hold. |
 | R1122 | Pool matching | Explain remaining identity misses and recover only verified results. | [All 99 registered crate entries now have exact local deep results](r1122-mp3-matching.md). Complete the section audit. Check adoption and the remaining 39 registrations after the hold. |
 | R1121 | Waveform motion | Keep the five strips together and avoid a separate display commit per update. | [32 display checks and an accelerated timeline passed on the Mac](r1121-waveform-motion.md). Compare the live display after the hold. |

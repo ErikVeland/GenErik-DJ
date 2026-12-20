@@ -50,6 +50,29 @@ private func unifiedProjection(
     #expect(result.entries[3].nativeItem == nil && result.groups.isEmpty)
 }
 
+@Test func unifiedPrepListKeepsHiddenSongsAndResolvesPlaylistOccurrences() async throws {
+    let a = unifiedItem("a"), b = unifiedItem("b")
+    let file = try unifiedTrack(1)
+    let catalog = MusicLibraryCatalog(
+        items: [a, b], playlists: [.init(id: "p", name: "Set", itemIDs: [b.id, b.id])])
+    let list = try await unifiedProjection(tracks: [file], catalog: catalog, category: .playlists, group: "music:p")
+    try #require(list.entries.count == 2)
+    let second = list.entries[1].id
+    #expect(second != b.id)
+    #expect(list.rowIndex(for: second) == 1)
+    #expect(list.rowIndex(for: a.id) == nil)
+    #expect(list.rowIndex(for: nil) == nil)
+    let ids = ["missing", file.id, second, a.id, "removed", b.id, file.id]
+    let prep = list.prepList(for: ids)
+    #expect(prep.entries.map(\.id) == [file.id, second, a.id, b.id, file.id])
+    #expect(prep.unavailable == ["missing", "removed"])
+    let reset = try await list.filteringAllEntries(search: "", sort: nil, reversed: false)
+    #expect(reset.rowIndex(for: file.id) == 2)
+    #expect(reset.rowIndex(for: second) == nil)
+    #expect(reset.prepList(for: ids).unavailable == ["missing", second, "removed"])
+    #expect(reset.prepList(for: []).entries.isEmpty)
+}
+
 @Test func unifiedLibraryRetainsFilesWhenMusicIsDeniedOrEmpty() async throws {
     let file = try unifiedTrack(1)
     for catalog: MusicLibraryCatalog? in [nil, .init(items: [], playlists: [])] {
@@ -91,6 +114,7 @@ private func unifiedProjection(
         playlists: playlists)
     #expect(result.entries.map(\.id) == [prepared.id, raw.id, file.id])
     #expect(result.entries[0].nativeItem?.id == a.id && result.entries[0].track?.id == prepared.id)
+    #expect(result.prepList(for: [prepared.id, a.id]).entries.map(\.id) == [prepared.id, a.id])
 }
 
 @Test func unifiedCustomPlaylistKeepsReviewedOccurrencesAndFolderPath() async throws {
@@ -222,6 +246,12 @@ private func unifiedProjection(
     #expect(filtered.entries.map(\.id) == ["iosMusic:114999"])
     #expect(reused.entries.map(\.id) == filtered.entries.map(\.id))
     #expect(reused.allEntries.count == items.count)
+    #expect(result.rowIndex(for: "iosMusic:114999") == 114999)
+    #expect(reused.rowIndex(for: "iosMusic:114999") == 0)
+    #expect(reused.rowIndex(for: "iosMusic:0") == nil)
+    let prep = reused.prepList(for: ["iosMusic:0", "missing", "iosMusic:114999"])
+    #expect(prep.entries.map(\.id) == ["iosMusic:0", "iosMusic:114999"])
+    #expect(prep.unavailable == ["missing"])
 }
 
 @Test func unifiedDistinctArtistGroupsRetainSelectionAndPlaylistTargets() async throws {
@@ -392,6 +422,13 @@ private func unifiedProjection(
         category: .songs, group: nil, playlists: .init(), catalog: catalog)
     #expect(next.entries.map(\.id) == rebuilt.entries.map(\.id))
     #expect(next.entries.count == 3)
+    for (index, entry) in rebuilt.entries.enumerated() {
+        #expect(next.rowIndex(for: entry.id) == index)
+        #expect(rebuilt.rowIndex(for: entry.id) == index)
+    }
+    #expect(next.rowIndex(for: items[2].id) == nil)
+    #expect(next.prepList(for: [items[2].id]).entries.first?.title == "House")
     let cleared = try await next.filteringAllEntries(search: " ", sort: nil, reversed: false)
     #expect(cleared.entries.map(\.id) == items.map(\.id))
+    #expect(cleared.rowIndex(for: items[2].id) == 2)
 }
