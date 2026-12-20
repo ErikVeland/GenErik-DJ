@@ -1213,6 +1213,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let token: UUID
         var track: Track
         var generation: UInt64?
+        var openingPreview: (bins: [WaveformBin], frames: Int64)?
     }
     @ObservationIgnored private lazy var loadPreparations = DeckLoadValues<LoadPreparation>(
         changed: { [weak self] deck in self?.loadedTrackCache[deck] = nil })
@@ -1343,6 +1344,34 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         loadedTrackCache[deck] = (id, track)
         return track
     }
+    func waveformTrack(_ deck: DeckID) -> Track? {
+        guard var display = track(deck) else { return nil }
+        guard display.analysis.waveform.isEmpty, let pin = loadPreparations[deck],
+            pin.track.id == display.id, let preview = pin.openingPreview
+        else { return display }
+        // The full read needs the original empty waveform and its saved reference.
+        display.analysis = display.analysis.replacingWaveform(preview.bins)
+        display.analysis.waveformDecodedFrames = preview.frames
+        return display
+    }
+
+    private func openingPreview(
+        for track: Track, opening: NativePlaybackOpening?, source: MusicLibrarySource?
+    ) -> (bins: [WaveformBin], frames: Int64)? {
+        guard let opening, track.analysis.waveform.isEmpty, track.analysis.waveformReference != nil,
+            track.analysis.waveformDecodedFrames == nil, !opening.analysis.waveform.isEmpty,
+            let frames = opening.analysis.waveformDecodedFrames, frames > 0, frames < track.analysis.frameCount,
+            opening.analysis.waveformFramesPerBin == track.analysis.waveformFramesPerBin,
+            cachedNativePreview(for: track) == nil
+        else { return nil }
+        if !opening.matchesRegisteredSource(of: track) {
+            guard let source, let item = musicLibraryCatalog?.firstItem(matching: [source]),
+                opening.matchesLinkedMusic(of: track, item: item, catalog: musicLibraryCatalog)
+            else { return nil }
+        }
+        return (opening.analysis.waveform, frames)
+    }
+
     func prepareLoadedWaveforms() async throws {
         for deck in DeckID.allCases {
             guard let track = track(deck) else { continue }
@@ -1897,7 +1926,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 : nil
         }
         if let nativeLoadOwner { performanceHealth.bindWaveform(token, deck: deck, owner: nativeLoadOwner) }
-        loadPreparations[deck] = .init(token: token, track: track)
+        loadPreparations[deck] = .init(
+            token: token, track: track,
+            openingPreview: openingPreview(for: track, opening: opening, source: nativeMetadata?.source))
         if loaded[deck] != trackID { loaded[deck] = trackID }
         if stoppedStripePlayheads[deck] != nil { stoppedStripePlayheads[deck] = nil }
         if viewport[deck] != sourceFrame { viewport[deck] = sourceFrame }
@@ -1963,7 +1994,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                                 acceptedTrack.preparation.correctedKey = keyIntent.effective
                             }
                         }
-                        let actual = LoadPreparation(token: token, track: acceptedTrack, generation: generation)
+                        let actual = LoadPreparation(
+                            token: token, track: acceptedTrack, generation: generation,
+                            openingPreview: requested.openingPreview)
                         self.committedPreparations[deck] = actual
                         let frozenView = !recalling && self.performance.freezeOnLoad
                             ? self.automaticFreezeView(

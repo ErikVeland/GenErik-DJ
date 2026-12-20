@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1151 | Linked Music | Check the two Music IDs linked to the prepared mix. Keep the opening visible while the file loads. | [Both first loads retained the 50 opening bins](r1151-linked-mix.md). The full waveform took up to 543 ms. Check the duplicate read and verify both displays, touch and sound after the hold. |
 | R1150 | Load diagnosis | Determine whether the 1.73 s Mac pause coincides with suspension of the test process. | [All 36 threads waited for at least 1.62 s during a profiled gap](r1150-process-wait.md). The cause remains open. Use unprofiled runs for comparison. Keep the A10X incident separate. |
 | R1149 | Mix loading | Save automatic first-minute preparation without holding the library queue for a full save. | [First two waits for writes fell from 852 and 902 ms to 1.70 and 1.88 ms](r1149-mix-journal.md). All 120 cues reached SwiftUI before commit. Check the profiler pause, actual touches, visible updates and sound after the hold. |
 | R1148 | Mix loading | Remove the full-library search for a saved first-minute grid on the main actor. | [Median later interval fell from 16.18 to 11.43 ms](r1148-mix-hints.md). Check the separate write when a saved hint supplies a grid. Verify the result on the A10X after the hold. |

@@ -474,6 +474,44 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     await model.finishForShutdown()
 }
 
+@Test @MainActor func savedNativeOpeningBridgesTheFirstWaveformRead() async throws {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let url = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+    let provider = DirectNativeLibrary(url: url)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let analysis = try await AnalysisWorker.shared.waveformOnly(url: url)
+    let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: provider.item.id)
+    var saved = try Track(title: "Saved", artist: "Fixture", mediaFilename: "clock.native", analysis: analysis)
+    saved.nativeLibraryOnly = true
+    saved.musicLibrarySources = [provider.item.source]
+    saved.nativePlaybackIdentity = opening.analysis.contentSHA256
+    saved.nativeAudioFingerprint = opening.audioFingerprint
+    var library = LibrarySnapshot()
+    library.tracks = [saved]
+    try store.save(library)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let compact = try #require(model.library.track(id: saved.id))
+    try #require(compact.analysis.waveform.isEmpty && compact.analysis.waveformReference != nil)
+    let load = try #require(model.loadPreparedTrack(
+        trackID: saved.id, deck: .b, sourceURL: url, nativeMetadata: .init(item: provider.item),
+        nativeLoadOwner: nil, opening: opening))
+    let first = try #require(model.waveformTrack(.b))
+    #expect(first.analysis.waveform == opening.analysis.waveform)
+    #expect(first.analysis.waveformDecodedFrames == opening.analysis.waveformDecodedFrames)
+    #expect(first.analysis.contentSHA256 == analysis.contentSHA256)
+    #expect(model.track(.b)?.analysis.waveform.isEmpty == true)
+    #expect(model.cachedNativePreview(for: compact) == nil)
+    await load.value
+    await model.flushWaveforms()
+    #expect(model.waveformTrack(.b)?.analysis.waveform == analysis.waveform)
+    #expect(model.waveformTrack(.b)?.analysis.waveformDecodedFrames == nil)
+    #expect(model.cachedNativePreview(for: compact)?.analysis.waveform == analysis.waveform)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func musicCueTimingKeepsThePlayPressWhileTheSourceIsHeld() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
