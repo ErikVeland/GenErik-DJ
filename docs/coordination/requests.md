@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1180 | Pool matching | Check whether full rhythm matches still require bar analysis. | [All 1,523 private records matched and 1,009 still requested bar analysis](r1180-archive-bars.md). Check waveform recovery when the library ID differs from the audio hash. |
 | R1179 | UI response | Stop rebuilding waveform indexes when alternating two long mixes. | [The Mac cache reused both recordings on 58 of 60 requests](r1179-waveform-cache.md). Test alternating full deck loads and display timing on the A10X after the hold. |
 | R1178 | UI response | Keep the overview waveform when a preview becomes playable. | [The worst cue response fell from 23.19 to 18.38 ms for the highlighted row](r1178-overview-handoff.md). Check alternating recordings and the A10X after the hold. |
 | R1177 | Pool and UI | Check the actual 64-minute mix with its full saved results and the other deck playing. | [The private Mac copy passed every storage check](r1177-prepared-mix.md). The worst queue gap was 24.15 ms. Profile the handoff and verify the actual device after the hold. |

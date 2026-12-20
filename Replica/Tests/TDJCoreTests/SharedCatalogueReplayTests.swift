@@ -20,6 +20,8 @@ func sharedCatalogueReplay() throws {
     let sources = allDownloads ? Set(catalog.items.lazy.filter(\.isOnDevice).map(\.id))
                                : Set(catalog.playlists.flatMap(\.itemIDs))
     var accepted = Set<String>()
+    var pendingPreparation = 0, pendingBars = 0, missingGrid = 0, missingKey = 0, changedGrid = 0
+    var timingReady = 0
     repeat {
         let page = SharedAnalysisCatalogue.page(tracks: tracks, catalog: catalog, excluding: [], start: start,
                                                 includeOtherDownloads: allDownloads) {
@@ -36,8 +38,18 @@ func sharedCatalogueReplay() throws {
                 let deep = try #require(SharedAnalysisCatalogue.decode(data, matching: track))
                 let revised = try track.adoptingDeepAnalysis(deep)
                 try #require(revised.analysis.deepBeatAnalysis == deep)
+                try #require(deep.coveredFrames == track.analysis.frameCount)
                 if track.preparation.gridLocked || track.preparation.gridIsManual {
                     try #require(revised.grid == track.grid)
+                }
+                // A complete rhythm record can still leave the deck waiting for a bar analysis.
+                if revised.needsFullPreparationAnalysis { pendingPreparation += 1 }
+                if revised.needsAutomaticBarAnalysis { pendingBars += 1 }
+                if revised.grid == nil { missingGrid += 1 }
+                if revised.key == nil { missingKey += 1 }
+                if revised.grid != track.grid { changedGrid += 1 }
+                if !revised.needsFullPreparationAnalysis && revised.grid != nil && revised.key != nil {
+                    timingReady += 1
                 }
                 updated[track.id] = revised
                 accepted.insert(name + ".payload")
@@ -61,6 +73,9 @@ func sharedCatalogueReplay() throws {
         pages += 1
     } while start != 0
     print("Pool replay pages=\(pages) rhythm=\(rhythm) structures=\(structures) cues=\(cues) entries=\(entries) combined=\(combined)")
+    print("After rhythm adoption tracks=\(rhythm) pendingPreparation=\(pendingPreparation) pendingBars=\(pendingBars) "
+        + "missingGrid=\(missingGrid) missingKey=\(missingKey) changedGrid=\(changedGrid) "
+        + "preparedWithGridAndKey=\(timingReady)")
     let supplied = available.filter { $0.hasPrefix("deep-v1-") && $0.hasSuffix(".payload") }
     print("Distinct rhythm records applied=\(accepted.count) supplied=\(supplied.count) allDownloads=\(allDownloads)")
     if allDownloads { #expect(accepted == supplied) }
