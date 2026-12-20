@@ -1965,6 +1965,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 let sourceTrack = requested.track
                 let preparedSourceTrack = sourceTrack
                 if let nativeLoadOwner {
+                    if nativeMusic.loadOwners[deck] == nativeLoadOwner { pendingNativeWaveforms[deck] = nil }
                     performanceHealth.markLoad(nativeLoadOwner, "transportRequested")
                 }
                 try await playback.load(

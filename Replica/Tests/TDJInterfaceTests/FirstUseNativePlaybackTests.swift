@@ -150,6 +150,37 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test @MainActor func nativePreviewStaysVisibleUntilThePlaybackTaskStarts() async throws {
+    let (model, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    model.playbackLoads = Task { for await _ in gate.stream {} }
+    model.playback.loadCheckpoint = { [weak model] checkpoint in
+        if case .decoded = checkpoint {
+            #expect(model?.pendingNativeWaveforms[.a] == nil)
+        }
+    }
+    model.loadNativeMusic(provider.item, deck: .a)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while model.nativeMusic.rootLoads.isEmpty, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(!model.nativeMusic.rootLoads.isEmpty)
+    let track = try #require(model.track(.a))
+    #expect(model.pendingNativeSelection[.a] == nil)
+    #expect(!track.analysis.waveform.isEmpty)
+    #expect(model.pendingNativeWaveforms[.a]?.analysis.waveform == track.analysis.waveform)
+    #expect(model.pendingNativeWaveforms[.b] == nil)
+    model.pressPlay(deck: .a)
+    #expect(model.playWhenReady.contains(.a))
+    gate.continuation.finish()
+    await model.flushWrites()
+    #expect(model.pendingNativeWaveforms.isEmpty)
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func queuedNativePlayDoesNotWaitForLibraryPersistence() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }

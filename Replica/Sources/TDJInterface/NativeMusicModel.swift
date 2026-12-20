@@ -893,7 +893,8 @@ extension ReplicaModel {
         guard let root else { throw TransportError.stale }
         nativeMusic.rootLoads[token] = root
         pendingNativeSelection[deck] = nil
-        pendingNativeWaveforms[deck] = nil
+        // Update the header first. Keep the opening waveform until the playback task starts.
+        if opening == nil || recalling { pendingNativeWaveforms[deck] = nil }
         nativePreviewTasks.removeValue(forKey: deck)?.cancel()
         preparingNativeMusic.remove(deck)
         await withTaskCancellationHandler {

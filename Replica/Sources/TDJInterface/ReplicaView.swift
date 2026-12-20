@@ -2145,7 +2145,7 @@ enum RecordingOutputIndicator {
             if let failure = model.trackLoadFailures[deck], !model.isPreparingTrack(deck) {
                 Text(failure).lineLimit(nil).font(.callout).foregroundStyle(.orange).padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
-            } else if model.pendingNativeSelection[deck] != nil {
+            } else if model.pendingNativeWaveforms[deck] != nil || model.pendingNativeSelection[deck] != nil {
                 Group {
                     if let preview = model.pendingNativeWaveforms[deck], !preview.analysis.waveform.isEmpty {
                         WaveformView(
@@ -2299,7 +2299,7 @@ enum RecordingOutputIndicator {
     var controlInset: Double = 0
 
     var body: some View {
-        if model.pendingNativeSelection[deck] != nil, let preview = model.pendingNativeWaveforms[deck] {
+        if let preview = model.pendingNativeWaveforms[deck] {
             WaveformView(
                 track: preview, grid: nil, centerFrame: Double(preview.analysis.frameCount) / 2,
                 visibleSeconds: preview.analysis.duration, sections: model.sectionColourRanges(deck: deck, track: preview))
