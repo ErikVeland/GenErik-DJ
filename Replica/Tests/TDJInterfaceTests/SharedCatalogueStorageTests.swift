@@ -33,12 +33,14 @@
         model.musicLibraryCatalog = catalog
         let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
         let sectionsFirst = ProcessInfo.processInfo.environment["TDJ_POOL_SECTIONS_FIRST"] == "1"
-        var start = 0, pages = 0
-        for prefix in sectionsFirst ? ["structure-", "deep-"] : [""] {
+        var pages = 0
+        func scan(_ model: ReplicaModel, prefix: String?) async throws {
+            var start = 0
             model.sharedAnalysisRetryAt = .distantPast
             repeat {
                 try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
                     try #require(names.count <= SharedAnalysisCatalogue.batchSize)
+                    guard let prefix else { return [:] }
                     var replies: [String: Data] = [:]
                     for name in names where prefix.isEmpty || name.hasPrefix(prefix) { replies[name] = try reply(name) }
                     return replies
@@ -49,7 +51,36 @@
                 pages += 1
             } while start != 0
         }
+        for prefix in sectionsFirst ? ["structure-", "deep-"] : [""] {
+            try await scan(model, prefix: prefix)
+        }
         await model.finishForShutdown()
+
+        var repaired = Set<String>()
+        let repairs = fixture.appendingPathComponent("RepairedWaveforms")
+        if files.fileExists(atPath: repairs.path) {
+            let tracks = try store.load(includeWaveforms: false).tracks
+            let references = Set(tracks.compactMap { $0.analysis.waveformReference })
+            try files.createDirectory(at: store.waveformDirectory, withIntermediateDirectories: true)
+            for name in try files.contentsOfDirectory(atPath: repairs.path) where name.hasSuffix(".tdjwave") {
+                try #require(references.contains(name))
+                let destination = store.waveformDirectory.appendingPathComponent(name)
+                try files.copyItem(at: repairs.appendingPathComponent(name), to: destination)
+                repaired.insert(name)
+            }
+            try #require(!repaired.isEmpty)
+            if sectionsFirst {
+                let pending = root.appendingPathComponent(".shared-analysis-pending")
+                let waiting = try files.contentsOfDirectory(atPath: pending.path)
+                try #require(!waiting.isEmpty && tracks.allSatisfy { $0.analysis.deepBeatAnalysis != nil })
+                let retry = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+                retry.musicLibraryCatalog = catalog
+                try await scan(retry, prefix: nil)
+                await retry.finishForShutdown()
+                #expect(try files.contentsOfDirectory(atPath: pending.path).isEmpty)
+                print("Waveform repair pending=\(waiting.count) restored=\(repaired.count) newReplies=0")
+            }
+        }
 
         let output = root.appendingPathComponent("audit")
         try await DeviceAnalysisAudit.run(root: root, catalog: .init(items: [], playlists: []), output: output)
@@ -73,7 +104,9 @@
             #expect(deep.coveredFrames == after.analysis.frameCount)
             #expect(after.preparation.correctedKey == before.preparation.correctedKey)
             if before.preparation.gridLocked || before.preparation.gridIsManual { #expect(after.grid == before.grid) }
-            if includesWaves { #expect(!issues.contains("waveform")) }
+            if includesWaves || after.analysis.waveformReference.map(repaired.contains) == true {
+                #expect(!issues.contains("waveform"))
+            }
             let names = SharedTrackArrangement.lookupNames(for: after.analysis)
             if names.contains(where: { available.contains($0 + ".payload") }) {
                 let saved = try JSONDecoder().decode(

@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1189 | Pool matching | Continue the playlist lookup after a waveform file error. | [The Mac kept 151 of 152 arrangements usable and restored the last one after repair](r1189-paired-replies.md). Verify actual files and adoption after the hold. |
 | R1188 | UI response | Keep the cues visible and reduce the first layout delay. | [Long gaps ending after handoff fell from 13 to two across 72 Mac loads per version](r1188-first-layout.md). Trace the early 22.28 ms gap and check both displays after the hold. |
 | R1187 | Pool matching | Keep the complete Retro Party arrangement within the pool limit. | [The Mac recovered 650 sections and eight cue suggestions after restart](r1187-long-record-ids.md). Verify Hello Sailors and check the updated reader on the A10X after the hold. |
 | R1186 | UI response | Separate playback update time from layout during the first load. | [The Mac measured 10.86 ms of median layout CPU time on first loads and 2.72 ms on repeats](r1186-playback-timing.md). Isolate the views and verify both displays after the hold. |

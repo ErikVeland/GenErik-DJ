@@ -105,13 +105,17 @@ private struct PendingSharedArrangement: Sendable {
         return !names.contains { FileManager.default.fileExists(atPath: file($0).path) }
     }
 
+    func retain(_ result: SharedTrackArrangement.Resolution) throws {
+        let url = file(result.recordName)
+        if (try? Data(contentsOf: url, options: .mappedIfSafe)) == result.source { return }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try result.source.write(to: url, options: .atomic)
+    }
+
     func resolve(_ replies: [String: Data]) throws -> SharedTrackArrangement.Resolution? {
         let remote = SharedTrackArrangement.resolve(replies, for: track)
         if track.analysis.deepBeatAnalysis == nil {
-            if let remote {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                try remote.source.write(to: file(remote.recordName), options: .atomic)
-            }
+            if let remote { try retain(remote) }
             return remote
         }
         if remote?.version == MusicalStructureAnalyzer.version { return remote }
@@ -323,7 +327,16 @@ extension ReplicaModel {
                 arrangement: result.arrangement, automaticCues: [:],
                 rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id,
                 migratedFromVersion: result.version == MusicalStructureAnalyzer.version ? nil : result.version)
-            try await saveSharedArrangement(cache, track: track)
+            do {
+                try await saveSharedArrangement(cache, track: track)
+            } catch let error as CocoaError {
+                guard error.code == .fileReadNoSuchFile, let reference = track.analysis.waveformReference,
+                    error.filePath == store.waveformDirectory.appendingPathComponent(reference).path
+                else { throw error }
+                // Keep the previous sections until waveform repair allows a complete recovery copy.
+                try await cloudFiles.run { Result { try pending.retain(result) } }.get()
+                continue
+            }
             if track.analysis.deepBeatAnalysis != nil { await cloudFiles.run { pending.remove() } }
         }
         try Task.checkCancellation()

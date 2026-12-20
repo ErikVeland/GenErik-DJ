@@ -155,13 +155,24 @@ import Testing
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRestoresAnOpeningAfterRhythmArrivesLater(version: Int, earlierApp: Bool) async throws {
+    try await checkLateRhythm(version: version, earlierApp: earlierApp, missingWaveform: false)
+}
+
+@Test(arguments: [6, 8], [false, true]) @MainActor
+func sharedCatalogueRetriesAnOpeningAfterWaveformRepair(version: Int, earlierApp: Bool) async throws {
+    try await checkLateRhythm(version: version, earlierApp: earlierApp, missingWaveform: true)
+}
+
+@MainActor private func checkLateRhythm(version: Int, earlierApp: Bool, missingWaveform: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
     let analysis = AudioAnalysis(
         implementation: "Beat This small0 fitted grid", configurationID: "fixture",
         contentSHA256: String(repeating: "b", count: 64), sampleRate: 44100, frameCount: 441000,
-        channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 0,
+        channelCount: 2, waveformFramesPerBin: 441,
+        waveform: missingWaveform ? Array(repeating: .init(minimum: -1, maximum: 1, rms: 0.5), count: 1000) : [],
+        bpm: 120, beatAnchorFrame: 0,
         tempoConfidence: 1, key: .init(tonic: 0, mode: .major), keyConfidence: 1, chroma: [], timbre: [])
     var track = try Track(title: "Opening", mediaFilename: "opening.wav", analysis: analysis)
     let source = MusicLibrarySource(platform: .iosMusic, persistentID: "7")
@@ -203,6 +214,13 @@ func sharedCatalogueRestoresAnOpeningAfterRhythmArrivesLater(version: Int, earli
         candidate: .init(.init(bpm: 120.001, firstBar: 1.01, beatAgreement: 1, barAgreement: 0.69,
                               residualMilliseconds: 5, openingPhaseCorrected: true)))
     let rhythm = SharedAnalysisCatalogue.recordName(for: analysis)
+    let wave = store.waveformDirectory.appendingPathComponent(WaveformStorage.filename(analysis))
+    let backup = root.appendingPathComponent("saved.tdjwave")
+    let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+    if missingWaveform {
+        try FileManager.default.moveItem(at: wave, to: backup)
+        try FileManager.default.removeItem(at: cursor)
+    }
     let second = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     second.musicLibraryCatalog = catalog
     try await second.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
@@ -212,6 +230,33 @@ func sharedCatalogueRestoresAnOpeningAfterRhythmArrivesLater(version: Int, earli
         return replies
     }
     await second.finishForShutdown()
+    if missingWaveform {
+        #expect(try Data(contentsOf: cursor) == Data("0".utf8))
+        let beforeRepair = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+        #expect(beforeRepair.arrangement == initial.arrangement)
+        #expect(beforeRepair.automaticCues == initial.automaticCues)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).count == 1)
+        let stored = try #require(try store.load(includeWaveforms: false).track(id: track.id))
+        #expect(stored.analysis.deepBeatAnalysis == deep)
+        try FileManager.default.moveItem(at: backup, to: wave)
+        let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+        restarted.musicLibraryCatalog = catalog
+        try await restarted.checkSharedAnalysisCatalogue(
+            includeOtherDownloads: { false }, enabled: { true }
+        ) { names in
+            #expect(!names.contains(rhythm))
+            return [:]
+        }
+        await restarted.finishForShutdown()
+        let vault = try CloudPreparationVault(root: root.appendingPathComponent("RecoveryVersions"))
+        let revisions = try vault.list()
+        #expect(revisions.count == 1)
+        let revision = try #require(revisions.first)
+        let recovered = try vault.read(revision.id)
+        #expect(try recovered.waveformData == Data(contentsOf: wave))
+        let old = try #require(recovered.arrangement)
+        #expect(try JSONDecoder().decode(ArrangementCache.self, from: old).arrangement == initial.arrangement)
+    }
     let final = try #require(try store.load().track(id: track.id))
     try #require(final.grid?.downbeatOffset == 2)
     let direct = try #require(SharedTrackArrangement.resolve(sections, for: final))
