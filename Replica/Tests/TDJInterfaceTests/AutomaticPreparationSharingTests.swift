@@ -5,6 +5,41 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
+@Test func repeatedAnalysisKeepsTheSavedArrangementForTheSameAudio() throws {
+    var root = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { root.deleteLastPathComponent() }
+    let url = root.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-b-120-pickup.wav")
+    func analyse() throws -> Track {
+        try Track(title: "Pickup", mediaFilename: url.lastPathComponent, analysis: AudioAnalyzer.analyze(url: url))
+    }
+    let first = try analyse()
+    let grid = try #require(first.grid)
+    #expect(abs(grid.bpm - 120) < 0.25)
+    #expect(abs(grid.anchorFrame - 11025) <= 441)
+    print("Pickup grid bpm=\(grid.bpm) frame=\(grid.anchorFrame) bar=\(grid.downbeatOffset)")
+    let end = Double(first.analysis.frameCount)
+    let published = SharedTrackArrangement(analysis: first.analysis, arrangement: .init(
+        sections: [.init(start: 0, end: end, role: .intro)], landmarks: [], musicalEnd: end, rhythmicEnd: nil))
+    let replies = [published.recordName: try published.encoded()]
+    let match = try #require(SharedTrackArrangement.resolve(replies, for: first))
+    let cache = ArrangementCache(
+        version: MusicalStructureAnalyzer.version, content: first.analysis.contentSHA256,
+        configuration: first.analysis.configurationID, context: .init(track: first),
+        arrangement: match.arrangement, automaticCues: [:])
+    let saved = try JSONDecoder().decode(ArrangementCache.self, from: JSONEncoder().encode(cache))
+    #expect(saved.isCurrent(for: first.analysis, context: .init(track: first)))
+    for _ in 0..<2 {
+        let next = try analyse()
+        #expect(SharedAnalysisCatalogue.recordName(for: next.analysis)
+            == SharedAnalysisCatalogue.recordName(for: first.analysis))
+        #expect(SharedTrackArrangement.resolve(replies, for: next)?.recordName == published.recordName)
+        #expect(next.grid == grid)
+        #expect(next.analysis.gridResidualMilliseconds == first.analysis.gridResidualMilliseconds)
+        let current = saved.isCurrent(for: next.analysis, context: .init(track: next))
+        #expect(current)
+    }
+}
+
 @Test @MainActor func automaticSharingDefersLoadedTracksAndPreservesLocalCues() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

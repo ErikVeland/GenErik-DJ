@@ -668,14 +668,18 @@ enum MusicalRhythmAnalyzer {
             try checkCancellation()
             let horizon = iteration < 2 ? firstTime + 24 : (iteration < 4 ? firstTime + 96 : .infinity)
             let tolerance = min(0.045, period * 0.12)
-            var byBeat: [Int: MusicalOnset] = [:]
+            // Both onset detectors return events in time order. Keep this order when summing the fit.
+            selected.removeAll(keepingCapacity: true)
             for event in onsets where event.seconds < horizon {
-                let beat = Int(((event.seconds - phase) / period).rounded())
-                let residual = abs(event.seconds - phase - Double(beat) * period)
+                let beat = ((event.seconds - phase) / period).rounded()
+                let residual = abs(event.seconds - phase - beat * period)
                 guard residual <= tolerance else { continue }
-                if byBeat[beat].map({ $0.weight >= event.weight }) != true { byBeat[beat] = event }
+                if let last = selected.last, last.beat == beat {
+                    if event.weight > last.event.weight { selected[selected.count - 1].event = event }
+                } else {
+                    selected.append((beat, event))
+                }
             }
-            selected = byBeat.map { (Double($0.key), $0.value) }
             guard selected.count >= 6 else { return nil }
             let weight = selected.reduce(0.0) { $0 + $1.event.weight }
             let meanBeat = selected.reduce(0.0) { $0 + $1.beat * $1.event.weight } / weight

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, saved arrangement.** [The beat fitter now sums attacks in time order](r1207-repeatable-grid.md). Six Mac launches returned the same grid. The crate replay retained all 926 usable cues and the same 19 flags.
+
 **21 December, analysis cancellation.** [The worker checks both passes through an audio buffer](r1206-analysis-cancellation.md). On the Mac the worst stop at the first read fell from 320.52 to 3.81 ms for full analysis.
 
 **21 December, library selection.** [The Mac trial updated only the affected song highlights](r1205-row-highlights.md). The app keeps the original code because long queue gaps increased.
