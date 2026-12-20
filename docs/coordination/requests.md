@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1205 | UI response | Isolate highlight changes during the first layout. | [The trial reduced late cues from 20 to 12 but increased long gaps from 77 to 92](r1205-row-highlights.md). Keep the original browser and investigate analysis cancellation. |
 | R1204 | UI response | Check playing cue destinations against the R1048 loop rule. | [Both updated interface tests and ten related tests passed](r1204-loop-cue-tests.md). Five of 144 additional Mac cue responses were late. Verify physical pad destinations and both displays after the hold. |
 | R1203 | UI response | Keep the hotcue row height during Music loads. | [The Mac removed a 56-point jump and reduced slow cues from 55 to 23 per 192 loads](r1203-hotcue-height.md). Check the remaining 20.90 ms cue and both displays after the hold. |
 | R1202 | UI response | Remove the linear library search from grid cue updates. | [The median Mac check fell from 3,657 to 1.46 µs](r1202-grid-lookup.md). Test a late library entry without Traktor preparation on the A10X after the hold. |
