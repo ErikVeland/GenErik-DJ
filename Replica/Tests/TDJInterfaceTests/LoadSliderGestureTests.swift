@@ -164,3 +164,27 @@ func springLoaderResistsThenSeatsAndCanBackOut(travel: Double, direction: Double
     let clickedOnRelease = detent.shouldClick(at: destination, offset: slider.offset, maximumTravel: 18)
     #expect(clickedOnRelease == (start != 0.5))
 }
+
+@Test(arguments: [false, true]) func loadSliderCancelsWhenTheSongChanges(requiresKnob: Bool) {
+    var slider = LoadSliderGestureSession()
+    func touch(_ phase: SurfaceEvent.Phase, _ id: String?, _ y: Double) -> DeckID? {
+        slider.handle(
+            .init(phase: phase, points: [.init(id: 1, x: 0.5, y: y)], ending: phase == .ended ? [1] : []),
+            height: 100, requiresKnobContact: requiresKnob, selectionID: id)
+    }
+    #expect(touch(.began, "first", 0.5) == nil)
+    #expect(touch(.moved, "first", 0.1) == nil)
+    #expect(slider.armedDeck == .a)
+    #expect(touch(.ended, "other", 0.1) == nil)
+    #expect(slider.armedDeck == nil)
+    #expect(touch(.began, "first", 0.5) == nil)
+    #expect(touch(.moved, "first", 0.9) == nil)
+    #expect(slider.armedDeck == .b)
+    #expect(touch(.moved, nil, 0.9) == nil)
+    #expect(slider.armedDeck == nil)
+    #expect(slider.offset == 0)
+    #expect(touch(.moved, "first", 0.9) == nil)
+    #expect(touch(.ended, "first", 0.9) == nil)
+    #expect(touch(.began, "other", 0.5) == nil)
+    #expect(touch(.ended, "other", 0.9) == .b)
+}

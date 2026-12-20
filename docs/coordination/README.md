@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, library detail.** [The load slider checks the selected song at release](r1162-library-detail.md). The first layout improved on the Mac. The slowest scheduled cue still took 33.29 ms to reach SwiftUI. Physical response remains open.
+
 **21 December, Mac history and replay.** [The history write now reuses track positions](r1161-pool-write.md). All 20 loads during or after a pool write retained both the results and the load history. The separate Mac replay still took up to 32 ms to report a cue. Check the first layout and live performance after the hold.
 
 **21 December, interrupted pool saves.** [The library can now register a mix during a shared analysis save](r1160-pool-save.md). The separate Mac replay still took up to 34 ms to report a scheduled cue. Check the first layout, the final write and live performance after the hold.

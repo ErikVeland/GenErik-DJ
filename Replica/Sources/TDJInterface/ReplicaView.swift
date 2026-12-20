@@ -1314,6 +1314,7 @@ extension EnvironmentValues {
 @MainActor struct LoadSlider: View {
     var tall = false
     var trackLoaderFeedback = false
+    var selectionID: String? = nil
     var phase: (DeckID) -> PlaybackPhase = { _ in .empty }
     let load: (DeckID) -> Void
     @State private var gesture = LoadSliderGestureSession()
@@ -1366,7 +1367,7 @@ extension EnvironmentValues {
                         DragGesture(minimumDistance: 0, coordinateSpace: .global).updating($dragging) { _, active, _ in
                             active = true
                         }.onChanged { value in
-                            guard !ignoreUntilRelease else { return }
+                            guard isEnabled, !ignoreUntilRelease else { return }
                             if contactTargets == nil {
                                 guard panelPresented, acceptsNewContacts,
                                     contactGeometry.begin(frame: geometry.frame(in: .global))
@@ -1379,7 +1380,7 @@ extension EnvironmentValues {
                             }
                             handle(.moved, at: value.location)
                         }.onEnded { value in
-                            let deck = !ignoreUntilRelease && panelPresented ? handle(.ended, at: value.location) : nil
+                            let deck = isEnabled && !ignoreUntilRelease && panelPresented ? handle(.ended, at: value.location) : nil
                             cancelContact(untilRelease: false, animated: usesSpringTravel && gesture.offset != 0)
                             if let deck { load(deck) }
                         })
@@ -1387,6 +1388,8 @@ extension EnvironmentValues {
             }.onChange(of: dragging) { _, active in if !active { cancelContact(untilRelease: false) } }.onChange(
                 of: panelPresented
             ) { _, presented in if !presented { cancelContact() } }.onChange(of: touchInterruption) { _, _ in
+                cancelContact()
+            }.onChange(of: selectionID) { _, _ in
                 cancelContact()
             }.accessibilityLabel(
                 "Load track. Drag up for deck \(targets.upper.rawValue.uppercased()) or down for deck \(targets.lower.rawValue.uppercased())."
@@ -1435,7 +1438,7 @@ extension EnvironmentValues {
         var nextGesture = gesture
         let deck = nextGesture.handle(
             event, height: contactGeometry.height, maximumTravel: maximumTravel, edgeTapThreshold: tall ? 0.22 : 0.25,
-            edgeTapMovementTolerance: 10, requiresKnobContact: requiresKnobContact)
+            edgeTapMovementTolerance: 10, requiresKnobContact: requiresKnobContact, selectionID: selectionID)
         if phase != .ended { gesture = nextGesture }
         if trackLoaderFeedback && isEnabled && TactileFeedback.hasHardwareHaptics {
             if phase == .began { TactileFeedback.prepareLoaderClick() }

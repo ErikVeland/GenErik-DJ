@@ -25,6 +25,7 @@ struct LoadSliderDetent {
 /// Keeps a cancelled load gesture from leaving an offset or loading a deck.
 struct LoadSliderGestureSession {
     private var owner: Int?
+    private var originalSelectionID: String?
     private var originY = 0.0
     private var canDrag = false
     private var waitingForRelease = false
@@ -44,7 +45,7 @@ struct LoadSliderGestureSession {
 
     mutating func handle(
         _ event: SurfaceEvent, height: Double, maximumTravel: Double = 18, edgeTapThreshold: Double? = nil,
-        edgeTapMovementTolerance: Double = 10, requiresKnobContact: Bool = false
+        edgeTapMovementTolerance: Double = 10, requiresKnobContact: Bool = false, selectionID: String? = nil
     ) -> DeckID? {
         if event.phase == .cancelled {
             self = Self()
@@ -54,8 +55,15 @@ struct LoadSliderGestureSession {
             if event.remaining.isEmpty { self = Self() }
             return nil
         }
+        // A held contact belongs to the song selected at touch down.
+        if owner != nil, selectionID != originalSelectionID {
+            self = Self()
+            waitingForRelease = !event.remaining.isEmpty
+            return nil
+        }
         if owner == nil, event.phase == .began, let point = event.remaining.first {
             owner = point.id
+            originalSelectionID = selectionID
             originY = point.y
             canDrag = !requiresKnobContact || abs((point.y - 0.5) * height) < 20
         }

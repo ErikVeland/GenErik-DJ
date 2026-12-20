@@ -889,7 +889,7 @@ extension BrowserView {
         let entry = currentSelection
         return VStack(alignment: .leading, spacing: 0) {
             detailHeader(entry: entry, layout: header)
-            detailRecommendations
+            LibraryPaneContent { detailRecommendations }
         }.background(PerformancePalette.panel).task(id: recommendationKey) { await refreshRecommendations() }
     }
 
@@ -931,10 +931,12 @@ extension BrowserView {
             }.frame(maxWidth: .infinity, alignment: .leading)
             if !layout.tallLoader { detailPrepButton(entry) }
             LoadSlider(
-                tall: layout.tallLoader, trackLoaderFeedback: true, phase: { model.controlDisplay[$0].phase }
+                tall: layout.tallLoader, trackLoaderFeedback: true, selectionID: entry?.id,
+                phase: { model.controlDisplay[$0].phase }
             ) { deck in
-                if let entry { model.loadLibraryEntry(entry, deck: deck) }
-            }.id(entry?.id).disabled(entry?.canLoad != true).layoutPriority(1)
+                guard let entry, model.selectedTrackID == entry.id else { return }
+                model.loadLibraryEntry(entry, deck: deck)
+            }.disabled(entry?.canLoad != true).layoutPriority(1)
         }.padding(.leading, BrowserDetailHeaderLayout.leadingInset)
             .padding(.trailing, BrowserDetailHeaderLayout.trailingInset)
             .padding(.vertical, layout.tallLoader ? 14 : 0)

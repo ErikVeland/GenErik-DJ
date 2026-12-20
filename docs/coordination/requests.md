@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1162 | UI response | Keep the library slider mounted when selection clears. | [The worst first layout took 20.18 ms. A held gesture cancelled on a change of song](r1162-library-detail.md). The slowest cue took 33.29 ms. Verify physical gestures and both displays after the hold. |
 | R1161 | Load history | Keep load history fast when selection coincides with the last pool write. | [Reusing track positions cut median history time from 40.90 to 11.60 ms during a write](r1161-pool-write.md). Check the first layout and new registration separately on the A10X after the hold. |
 | R1160 | Analysis and loading | Let a new load interrupt a shared analysis save. | [The slowest Mac registration fell from 3,291 to 81 ms during encoding](r1160-pool-save.md). Check the final write and the separate first layout delay. Verify playback and adoption on the A10X after the hold. |
 | R1159 | UI response | Clear the song highlight without rebuilding the list or toolbar during a load. | [All 120 dismissals kept the controller callback and skipped ten row updates each](r1159-selection-layout.md). The regular Mac replay still took up to 33.76 ms to report a cue. Check physical response on the A10X after the hold. |
