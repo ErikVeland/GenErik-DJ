@@ -330,12 +330,20 @@
                 ArrangementSection(start: 0, end: frames / 2, role: .verse),
                 ArrangementSection(start: frames / 2, end: frames, role: .chorus),
             ], landmarks: [], musicalEnd: frames, rhythmicEnd: frames)
+        #expect(model.sectionColourRanges(deck: .a, track: track).isEmpty)
+        model.gridDraft[.a] = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: track.analysis.sampleRate)
+        try #require(model.sectionColourRanges(deck: .a, track: track).count == 2)
         model.viewport[.a] = frames / 2
+        model.refreshPlayback()
         let analysis = try #require(model.track(.a)?.analysis)
         let indexes = [WaveformIndexKey(analysis): WaveformRangeIndex(analysis.waveform)]
         let panels = DeckPanelPresentation()
         panels.configure(width: 1004, portrait: false, handleExtent: 12)
         panels.setTrackAvailable(true)
+        func isChorus(_ pixel: NSColor) -> Bool {
+            pixel.redComponent > 0.3 && pixel.redComponent > pixel.greenComponent * 1.35
+                && pixel.blueComponent > pixel.greenComponent * 1.20
+        }
         var counts: [Int] = []
         for mode in ["default", "frequency", "sections"] {
             if mode == "default" {
@@ -348,20 +356,17 @@
                     \.colorScheme, .dark
                 ).environment(\.snapshotWaveformIndexes, indexes))
             let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-            var orange = 0
+            var chorusPixels = 0
             for y in stride(from: 70, to: 240, by: 3) {
                 for x in stride(from: 520, to: 930, by: 3) {
-                    if let colour = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), colour.redComponent > 0.3,
-                        colour.greenComponent > 0.2, colour.redComponent > colour.greenComponent * 1.1,
-                        colour.greenComponent > colour.blueComponent * 1.1
-                    {
-                        orange += 1
+                    if let colour = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), isChorus(colour) {
+                        chorusPixels += 1
                     }
                 }
             }
-            counts.append(orange)
+            counts.append(chorusPixels)
             let header = try #require(bitmap.colorAt(x: 750, y: 5)?.usingColorSpace(.deviceRGB))
-            #expect(header.redComponent > header.greenComponent && header.greenComponent > header.blueComponent)
+            #expect(isChorus(header))
             let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["DECK_RENDER_OUTPUT"] ?? root.path)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try bitmap.representation(using: .png, properties: [:])!.write(

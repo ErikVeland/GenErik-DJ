@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1185 | UI response | Check the first waveform read and delays during a load. | [The trial increased long queue gaps from five to ten in 128 Mac loads](r1185-waveform-updates.md). The app keeps the original code. Profile the first read and commit separately. |
 | R1184 | Pool matching | Verify split replies across the saved crates and historical tracks. | [The Mac restored 138 crate arrangements and 46 of 48 historical arrangements](r1184-identity-readback.md). Check the last two exports and verify adoption after the hold. |
 | R1183 | Pool matching | Keep usable sections when rhythm arrives later. | [All 138 saved arrangements and cue sets matched the direct results](r1183-sections-first.md). Verify the actual replies and installed cues on the A10X after the hold. |
 | R1182 | UI response | Keep the displayed track stable when playback accepts it. | [Long queue gaps fell from 48 to 20 in 96 matched Mac loads](r1182-commit-gap.md). Check the 12 ms cue and both displays on the A10X after the hold. |

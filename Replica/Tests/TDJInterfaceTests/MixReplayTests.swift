@@ -429,6 +429,7 @@ private final class ReplayRead: @unchecked Sendable {
     let files = try JSONDecoder().decode([ReplaySource].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
     #if os(macOS)
         let windowed = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WINDOW"] == "1"
+        let refreshDuringLoad = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_REFRESH"] == "1"
     #else
         let windowed = false
     #endif
@@ -500,7 +501,7 @@ private final class ReplayRead: @unchecked Sendable {
         }
         if useSavedIDs || useDetail {
             let saved = provider.savedCatalogue
-            try #require(!saved.items.isEmpty && repetitions > 1)
+            try #require(!saved.items.isEmpty && (registered != nil || repetitions > 1))
             if registered == nil {
                 provider.savedCatalogue = .init(items: saved.items + items, playlists: saved.playlists)
             }
@@ -555,7 +556,9 @@ private final class ReplayRead: @unchecked Sendable {
             let pass = ordinal / mixes.count
             let source = mixes[index]
             let item = items[index]
-            let savedID = useSavedIDs && pass > 0 ? try #require(model.preparedTrack(for: item)?.id) : nil
+            let savedID = useSavedIDs && (pass > 0 || originalTrack != nil)
+                ? try #require(model.preparedTrack(for: item)?.id) : nil
+            if pass == 0, savedID != nil { print("Replay first selection by saved ID") }
             let peerRead = ReplayRead()
             withObservationTracking {
                 _ = model.track(.b)
@@ -578,6 +581,17 @@ private final class ReplayRead: @unchecked Sendable {
                     window.contentView?.layoutSubtreeIfNeeded()
                 }
                 let monitor = windowed ? ReplayMainQueue() : nil
+                // Follow the playback monitor cadence while the other deck advances offline.
+                var refreshes = 0
+                let refresh = refreshDuringLoad ? Task { @MainActor in
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
+                        guard !Task.isCancelled else { return }
+                        model.refreshPlayback()
+                        refreshes += 1
+                    }
+                } : nil
+                defer { refresh?.cancel() }
                 cue?.schedule(model: model, pass: pass)
                 let selection = windowed ? ReplayLayoutSample() : nil
             #endif
@@ -611,6 +625,13 @@ private final class ReplayRead: @unchecked Sendable {
             let flushStarted = ProcessInfo.processInfo.systemUptime
             await model.flushWrites()
             let writesFinished = ProcessInfo.processInfo.systemUptime
+            #if os(macOS)
+                if let refresh {
+                    refresh.cancel()
+                    print("Mac playback refreshes load=\(ordinal) count=\(refreshes)")
+                    #expect(refreshes >= 2)
+                }
+            #endif
             if windowed {
                 print("Replay writes load=\(ordinal) ms=\((writesFinished - flushStarted) * 1000)")
             }
@@ -663,12 +684,20 @@ private final class ReplayRead: @unchecked Sendable {
             }
         }
         if registered != nil {
+            let parked = ReplayRead()
+            let preview = withObservationTracking {
+                model.waveformTrack(.a)?.analysis.waveform.count
+            } onChange: { parked.record() }
             await model.flushWaveforms()
             let analysis = try #require(model.track(.a)?.analysis)
             let step = Int64(analysis.waveformFramesPerBin)
             try #require(step > 0)
             #expect(analysis.waveform.count == Int((analysis.frameCount + step - 1) / step))
             #expect(analysis.waveformDecodedFrames == nil)
+            let display = try #require(model.waveformTrack(.a)?.analysis)
+            #expect(display.waveform.count == analysis.waveform.count && display.waveformDecodedFrames == nil)
+            if preview != display.waveform.count { #expect(parked.invalidated) }
+            print("Parked waveform initial=\(preview ?? 0) full=\(display.waveform.count) changed=\(parked.invalidated)")
         }
         let summary = playback.core.streamingSummary()
         if !provider.savedCatalogue.items.isEmpty {
