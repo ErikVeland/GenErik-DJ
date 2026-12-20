@@ -339,6 +339,8 @@ private final class ReplayRead: @unchecked Sendable {
         private var due = 0.0
         private var expected = false
         private var handled: Double?
+        private var returned: Double?
+        private var firstRead: Double?
         private var observed: Double?
 
         init(timing: ReplayCueTiming) { self.timing = timing }
@@ -347,13 +349,20 @@ private final class ReplayRead: @unchecked Sendable {
             let delay = timing.milliseconds(pass: pass)
             expected = !model.controlDisplay[.b].mixer.cue
             handled = nil
+            returned = nil
+            firstRead = nil
             observed = nil
             due = ProcessInfo.processInfo.systemUptime + Double(delay) / 1000
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self, weak model] in
                 guard let self, let model else { return }
                 handled = ProcessInfo.processInfo.systemUptime
                 model.toggleHeadphoneCue(deck: .b)
+                returned = ProcessInfo.processInfo.systemUptime
             }
+        }
+
+        func read(_ value: Bool) {
+            if handled != nil, firstRead == nil, value == expected { firstRead = ProcessInfo.processInfo.systemUptime }
         }
 
         func changed(_ value: Bool) {
@@ -361,12 +370,23 @@ private final class ReplayRead: @unchecked Sendable {
         }
 
         func check(
-            load: Int, start: Double, commit: Double, end: Double, refreshes: [ReplayRefresh], actual: Bool
+            load: Int, start: Double, commit: Double, end: Double, refreshes: [ReplayRefresh], actual: Bool,
+            stages: [NativeLoadStage]
         ) throws {
             let handled = try #require(handled)
+            let returned = try #require(returned)
+            let firstRead = try #require(firstRead)
             let observed = try #require(observed)
             #expect(actual == expected)
-            #expect(start <= due && handled <= observed)
+            #expect(start <= due && due <= handled && handled <= returned)
+            #expect(handled <= firstRead && firstRead <= observed)
+            let request = try #require(stages.first { $0.name == "loadRequested" })
+            let transport = try #require(stages.first { $0.name == "transportRequested" })
+            #expect(request.mainThread && transport.mainThread)
+            print("Mac cue phases load=\(load) callMS=\((returned - handled) * 1000) "
+                + "readMS=\((firstRead - due) * 1000) changeMS=\((observed - firstRead) * 1000) "
+                + "requestMS=\((request.uptimeSeconds - start) * 1000) "
+                + "transportMS=\((transport.uptimeSeconds - start) * 1000)")
             if let number = timing.refreshNumber {
                 try #require(refreshes.count >= number)
                 let target = refreshes[number - 1]
@@ -387,7 +407,9 @@ private final class ReplayRead: @unchecked Sendable {
         let probe: ReplayCueProbe
 
         var body: some View {
-            Color.clear.allowsHitTesting(false).onChange(of: mixer.cue) { _, value in probe.changed(value) }
+            let cue = mixer.cue
+            let _ = probe.read(cue)
+            Color.clear.allowsHitTesting(false).onChange(of: cue) { _, value in probe.changed(value) }
         }
     }
 
@@ -824,7 +846,7 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
                 }
                 try cue?.check(
                     load: ordinal, start: start, commit: finish, end: writesFinished,
-                    refreshes: refreshes, actual: state.b.mixer.cue)
+                    refreshes: refreshes, actual: state.b.mixer.cue, stages: report.stages)
                 if withHints { #expect(model.library.track(for: item.source)?.grid?.bpm == 124) }
             #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")

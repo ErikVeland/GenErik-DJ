@@ -902,6 +902,8 @@ extension ReplicaModel {
         asset: PCMAsset? = nil, opening: NativePlaybackOpening? = nil,
         libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false
     ) async throws {
+        // Let queued controls update before the deck header changes. Recheck the load on return.
+        if opening != nil, !recalling { await Task.yield() }
         try Task.checkCancellation()
         guard nativeMusic.loadOwners[deck] == token else { throw CancellationError() }
         performanceHealth.markLoad(token, "loadRequested")

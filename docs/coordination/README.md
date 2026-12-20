@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, early cue.** [The Music loader now gives queued controls a turn before changing the header](r1200-cue-handoff.md). Of 432 Mac loads, 13 cue responses and 144 main queue gaps exceeded 16.67 ms.
+
 **21 December, saved downloads.** [The Mac opens downloaded Music tracks directly from a saved ID](r1199-command-order.md). The median saved ID cue fell from 18.26 ms to 15.28 ms across the revised runs. The worst detail cue still took 24.76 ms.
 
 **21 December, pool replies.** [The reader now keeps verified records when another lookup needs a retry](r1198-partial-lookup.md). All 99 simulated failures recovered. The crate replay still has 19 recordings with audit flags.

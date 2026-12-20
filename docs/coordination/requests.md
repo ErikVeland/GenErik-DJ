@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1200 | UI response | Let queued controls update before the Music load changes the deck header. | [Slow cue responses fell from 82 to 13 per 432 Mac loads](r1200-cue-handoff.md). Isolate the first layout and verify both A10X displays after the hold. |
 | R1199 | UI response | Skip the extra deck refresh when opening saved Music downloads. | [Saved ID cues above 16.67 ms fell from 56 to 34 and 36 per 96 loads](r1199-command-order.md). Trace the remaining 24.76 ms cue and check both displays after the hold. |
 | R1198 | Pool matching | Keep valid matches if another record needs a retry. | [The Mac retained the page and matched all six controls through 99 temporary failures](r1198-partial-lookup.md). Check live replies and iPad adoption after the hold. |
 | R1197 | UI response | Check whether clearing the selected song delays the other deck. | [The Mac recorded 51 slow cues with selection and 50 without](r1197-library-request.md). Alternate both commands in one process and verify physical input after the hold. |
