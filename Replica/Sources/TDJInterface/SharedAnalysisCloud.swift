@@ -139,16 +139,15 @@ private struct PendingSharedArrangement: Sendable {
 
     func resolve(_ replies: [String: Data]) throws -> SharedTrackArrangement.Resolution? {
         let remote = SharedTrackArrangement.resolve(replies, for: track)
-        if track.analysis.deepBeatAnalysis == nil {
-            if let remote { try retain(remote) }
-            return remote
+        // A load can interrupt the cache write after the original reply reaches disk.
+        if remote?.version != MusicalStructureAnalyzer.version {
+            for name in SharedTrackArrangement.lookupNames(for: track.analysis) where name != remote?.recordName {
+                guard let data = try? Data(contentsOf: file(name), options: .mappedIfSafe),
+                    let saved = SharedTrackArrangement.resolve([name: data], for: track) else { continue }
+                if saved.version > (remote?.version ?? 0) { return saved }
+            }
         }
-        if remote?.version == MusicalStructureAnalyzer.version { return remote }
-        for name in SharedTrackArrangement.lookupNames(for: track.analysis) {
-            guard let data = try? Data(contentsOf: file(name), options: .mappedIfSafe),
-                let saved = SharedTrackArrangement.resolve([name: data], for: track) else { continue }
-            if saved.version > (remote?.version ?? 0) { return saved }
-        }
+        if let remote, track.analysis.deepBeatAnalysis == nil { try retain(remote) }
         return remote
     }
 
@@ -314,10 +313,7 @@ extension ReplicaModel {
             guard !(error is CancellationError), (error as? CKError)?.code != .operationCancelled else { return }
             // Keep the cursor on this page. Check each successful reply against the local recording.
             payloads = incomplete?.payloads ?? [:]
-            if payloads.isEmpty {
-                candidates.removeAll { $0.analysis.deepBeatAnalysis == nil }
-                guard !candidates.isEmpty else { return }
-            }
+            guard !payloads.isEmpty || !candidates.isEmpty else { return }
             lookupSucceeded = false
         }
         try Task.checkCancellation()

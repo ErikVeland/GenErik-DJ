@@ -204,8 +204,14 @@ func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Boo
     try await checkLateRhythm(version: version, earlierApp: earlierApp, missingWaveform: true, offline: true)
 }
 
+@Test(arguments: [6, 8], [false, true]) @MainActor
+func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offline: Bool) async throws {
+    try await checkLateRhythm(
+        version: version, earlierApp: false, missingWaveform: false, offline: offline, interrupted: true)
+}
+
 @MainActor private func checkLateRhythm(
-    version: Int, earlierApp: Bool, missingWaveform: Bool, offline: Bool = false
+    version: Int, earlierApp: Bool, missingWaveform: Bool, offline: Bool = false, interrupted: Bool = false
 ) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -260,6 +266,60 @@ func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Boo
     let wave = store.waveformDirectory.appendingPathComponent(WaveformStorage.filename(analysis))
     let backup = root.appendingPathComponent("saved.tdjwave")
     let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+    if interrupted {
+        // Recreate a stop after the original reply reached disk and before the deck cache and page position did.
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.removeItem(at: cursor)
+        let source = try #require(FileManager.default.contentsOfDirectory(
+            at: pending, includingPropertiesForKeys: nil).first)
+        let originalBytes = try Data(contentsOf: source)
+        let recovery = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+        recovery.musicLibraryCatalog = catalog
+        var enabled = true
+        func retry() async throws {
+            recovery.sharedAnalysisRetryAt = .distantPast
+            try await recovery.checkSharedAnalysisCatalogue(
+                includeOtherDownloads: { false }, enabled: { enabled }
+            ) { names in
+                #expect(names.contains(rhythm) && names.contains(name))
+                if offline { throw URLError(.notConnectedToInternet) }
+                return [:]
+            }
+        }
+        var other = try #require(fields["audio"] as? [String: Any])
+        other["sha256"] = String(repeating: "c", count: 64)
+        fields["audio"] = other
+        try JSONSerialization.data(withJSONObject: fields).write(to: source)
+        try await retry()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        try originalBytes.write(to: source)
+        try? FileManager.default.removeItem(at: cursor)
+        for playing in [true, false] {
+            recovery.sharedAnalysisRetryAt = .distantPast
+            try await recovery.checkSharedAnalysisCatalogue(
+                includeOtherDownloads: { false }, enabled: { enabled }
+            ) { _ in
+                if playing { recovery.preparingPlayback.insert(.b) } else { enabled = false }
+                throw URLError(.notConnectedToInternet)
+            }
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+            #expect(!FileManager.default.fileExists(atPath: cursor.path))
+            recovery.preparingPlayback.remove(.b)
+            enabled = true
+        }
+        let start = Date()
+        try await retry()
+        #expect(FileManager.default.fileExists(atPath: cursor.path) == !offline)
+        if offline { #expect(recovery.sharedAnalysisRetryAt >= start.addingTimeInterval(300)) }
+        #expect(try Data(contentsOf: source) == originalBytes)
+        #expect(recovery.library.track(id: track.id)?.analysis.deepBeatAnalysis == nil)
+        await recovery.finishForShutdown()
+        try #require(FileManager.default.fileExists(atPath: file.path))
+        let restored = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+        #expect(restored.arrangement == initial.arrangement)
+        #expect(restored.automaticCues == initial.automaticCues)
+        #expect(restored.migratedFromVersion == initial.migratedFromVersion)
+    }
     if missingWaveform {
         try FileManager.default.moveItem(at: wave, to: backup)
         try FileManager.default.removeItem(at: cursor)
