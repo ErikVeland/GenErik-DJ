@@ -299,6 +299,88 @@ private func openingFixture() -> URL {
     )
 }
 
+@Test func nativeRegistrationJournalKeepsTracksAndEventsAcrossRestart() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    _ = try store.save(.init())
+    let original = try Data(contentsOf: store.libraryURL)
+    let service = try LibraryService(store: store)
+    let session = UUID()
+    func event(_ id: String) -> PerformanceEvent {
+        .init(sessionID: session, kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: id)
+    }
+    let first = event("earlier")
+    _ = try await service.record(first)
+    let url = openingFixture()
+    var items: [MusicLibraryItem] = []
+    for name in ["First", "Second"] {
+        let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: name),
+            title: name, artist: "Fixture", assetURL: url, availability: .available)
+        let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
+        _ = try await service.registerNativeSelection(
+            analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+        items.append(item)
+    }
+    let staged = await service.snapshot()
+    let load = event(try #require(staged.tracks.last?.id))
+    let recorded = try await service.record(load)
+    #expect(try Data(contentsOf: store.libraryURL) == original)
+    #expect(recorded.revision == 4)
+    #expect(try store.load(includeWaveforms: false) == recorded)
+    let hydrated = try store.load()
+    for item in items {
+        let saved = try #require(hydrated.track(for: item.source))
+        #expect(!saved.analysis.waveform.isEmpty)
+        #expect(saved.analysis.waveform == staged.track(for: item.source)?.analysis.waveform)
+    }
+    let reopened = try LibraryService(store: store)
+    _ = try await reopened.record(load)
+    let changedURL = url.deletingLastPathComponent().appendingPathComponent("clock-b-120.wav")
+    let change = try await NativePlaybackOpening.open(url: changedURL, sourceIdentity: items[0].id)
+    _ = try await reopened.registerNativeSelection(
+        analysis: change.analysis, metadata: .init(item: items[0]), audioFingerprint: change.audioFingerprint)
+    let next = event(staged.tracks[0].id)
+    let saved = try await reopened.record(next)
+    #expect(saved.events.map(\.id) == [first.id, load.id, next.id])
+    #expect(saved.revision == 6)
+    #expect(saved.track(for: items[0].source)?.nativeSourceNeedsAnalysis == true)
+    #expect(saved.track(for: items[1].source) == recorded.track(for: items[1].source))
+    #expect(try store.load(includeWaveforms: false) == saved)
+    #expect(try Data(contentsOf: store.libraryURL) == original)
+
+    let file = root.appendingPathComponent(".pending-history-v1.json")
+    let journal = try Data(contentsOf: file)
+    _ = try store.save(saved)
+    try journal.write(to: file)
+    #expect(try store.load(includeWaveforms: false) == saved)
+}
+
+@Test func nativeRegistrationJournalRetriesAfterAnInterruptedWrite() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    _ = try store.save(.init())
+    let service = try LibraryService(store: store)
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "retry"), title: "Test",
+        artist: "Fixture", assetURL: openingFixture(), availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: openingFixture(), sourceIdentity: item.id)
+    let registered = try await service.registerNativeSelection(
+        analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+    let track = try #require(registered.snapshot.track(for: item.source))
+    let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: track.id)
+    let journal = root.appendingPathComponent(".pending-history-v1.json")
+    try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
+    await #expect(throws: (any Error).self) { try await service.record(event) }
+    #expect(await service.snapshot() == registered.snapshot)
+    try FileManager.default.removeItem(at: journal)
+    #expect(try store.load().tracks.isEmpty)
+    let saved = try await service.record(event)
+    #expect(saved.events.map(\.id) == [event.id])
+    #expect(try store.load(includeWaveforms: false) == saved)
+    #expect(try store.load().track(for: item.source)?.analysis.waveform == opening.analysis.waveform)
+}
+
 @Test func nativeMetadataChangesDoNotInvalidateMusicAnalysis() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

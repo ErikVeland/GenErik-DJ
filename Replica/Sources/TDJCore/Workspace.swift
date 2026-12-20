@@ -12,6 +12,43 @@ public struct WorkspaceStore: Sendable {
     private struct PendingHistory: Codable {
         let baseRevision: Int
         var events: [PerformanceEvent]
+        // Keep each compact track encoded so appending an event does not decode all previous registrations.
+        var registrations: [Int: Data]?
+        var count: Int { events.count + (registrations?.count ?? 0) }
+
+        func restore(into snapshot: inout LibrarySnapshot) throws {
+            guard baseRevision >= 0, baseRevision <= snapshot.revision else { return }
+            let saved = snapshot.revision - baseRevision
+            guard saved < count else { return }
+            let updates = registrations ?? [:]
+            let savedTracks = updates.keys.filter { $0 <= snapshot.revision }.count
+            guard savedTracks <= saved, saved - savedTracks <= events.count,
+                count <= Int.max - baseRevision,
+                updates.keys.allSatisfy({ $0 > baseRevision && $0 <= baseRevision + count })
+            else { throw CoreError.invalidWorkspace("The pending load revisions are invalid.") }
+            var remaining = events.dropFirst(saved - savedTracks)
+            var positions = [String: Int]()
+            if updates.count > savedTracks {
+                for (index, track) in snapshot.tracks.enumerated() { positions[track.id] = index }
+            }
+            for _ in saved..<count {
+                snapshot.revision += 1
+                if let data = updates[snapshot.revision] {
+                    let track = try JSONDecoder().decode(Track.self, from: data)
+                    if let index = positions[track.id] {
+                        snapshot.tracks[index] = track
+                    } else {
+                        positions[track.id] = snapshot.tracks.count
+                        snapshot.tracks.append(track)
+                    }
+                } else if let event = remaining.popFirst() {
+                    snapshot.events.append(event)
+                    if let calibration = snapshot.calibration {
+                        try snapshot.adaptiveMemory.consume(event, calibration: calibration)
+                    }
+                }
+            }
+        }
     }
 
     private var historyURL: URL { root.appendingPathComponent(".pending-history-v1.json") }
@@ -21,10 +58,17 @@ public struct WorkspaceStore: Sendable {
         return try JSONDecoder().decode(PendingHistory.self, from: Data(contentsOf: historyURL))
     }
 
-    fileprivate func persistEvent(_ event: PerformanceEvent, after snapshot: LibrarySnapshot) throws {
-        var pending = try pendingHistory() ?? PendingHistory(baseRevision: snapshot.revision, events: [])
-        if pending.baseRevision != snapshot.revision - pending.events.count {
-            pending = PendingHistory(baseRevision: snapshot.revision, events: [])
+    fileprivate func persistEvent(_ event: PerformanceEvent, after snapshot: LibrarySnapshot, registrations: [Track]) throws {
+        let base = snapshot.revision - registrations.count
+        var pending = try pendingHistory() ?? PendingHistory(baseRevision: base, events: [])
+        if pending.baseRevision != base - pending.count {
+            pending = PendingHistory(baseRevision: base, events: [])
+        }
+        if !registrations.isEmpty {
+            if pending.registrations == nil { pending.registrations = [:] }
+            for (offset, track) in registrations.enumerated() {
+                pending.registrations?[base + offset + 1] = try JSONEncoder().encode(track)
+            }
         }
         pending.events.append(event)
         try JSONEncoder().encode(pending).write(to: historyURL, options: .atomic)
@@ -36,16 +80,7 @@ public struct WorkspaceStore: Sendable {
         do { snapshot = try JSONDecoder().decode(LibrarySnapshot.self, from: Data(contentsOf: libraryURL)) } catch {
             throw CoreError.invalidWorkspace(error.localizedDescription)
         }
-        if let pending = try pendingHistory(), pending.baseRevision >= 0, pending.baseRevision <= snapshot.revision {
-            let savedCount = snapshot.revision - pending.baseRevision
-            for event in pending.events.dropFirst(savedCount) {
-                snapshot.events.append(event)
-                snapshot.revision += 1
-                if let calibration = snapshot.calibration {
-                    try snapshot.adaptiveMemory.consume(event, calibration: calibration)
-                }
-            }
-        }
+        try pendingHistory()?.restore(into: &snapshot)
         for index in snapshot.tracks.indices {
             let track = snapshot.tracks[index]
             if let map = track.preparation.adaptiveMap,
@@ -194,8 +229,10 @@ public actor LibraryService {
     private static let importWorker = AnalysisWorker()
     private static let nativeQuickWorker = AnalysisWorker(label: "org.generikdj.native-quick-preparation")
     private let store: WorkspaceStore
-    private var library: LibrarySnapshot
-    private var unsavedRegistration = false
+    private var library: LibrarySnapshot {
+        didSet { stagedRegistrations.removeAll() }
+    }
+    private var stagedRegistrations: [(index: Int, track: Track)] = []
     private var traktorCatalog: TraktorPreparationCatalog?
     private var traktorDiscoveryAttempted = false
     private let discoverSyncedTraktor: Bool
@@ -389,9 +426,7 @@ public actor LibraryService {
             var changed = library
             changed.tracks[index] = current
             changed.revision += 1
-            library = try saveWithLoadHistory ? changed.preparingTrackLookup() : store.save(changed)
-            unsavedRegistration = saveWithLoadHistory
-            return library
+            return try acceptRegistration(changed, index: index, saveWithLoadHistory: saveWithLoadHistory)
         }
         var track = try Track(
             title: metadata.title, artist: metadata.artist, genre: metadata.genre,
@@ -406,16 +441,28 @@ public actor LibraryService {
         for index in changed.tracks.indices {
             changed.tracks[index].musicLibrarySources?.removeAll { $0 == metadata.source }
         }
+        let position: Int
         if let index = changed.tracks.firstIndex(where: { $0.id == track.id }) {
+            position = index
             track.dateAdded = changed.tracks[index].dateAdded ?? metadata.dateAdded
             track.preparation = changed.tracks[index].preparation
             changed.tracks[index] = track
         } else {
+            position = changed.tracks.count
             changed.tracks.append(track)
         }
         changed.revision += 1
-        library = try saveWithLoadHistory ? changed.preparingTrackLookup() : store.save(changed)
-        unsavedRegistration = saveWithLoadHistory
+        return try acceptRegistration(changed, index: position, saveWithLoadHistory: saveWithLoadHistory)
+    }
+
+    private func acceptRegistration(_ changed: LibrarySnapshot, index: Int, saveWithLoadHistory: Bool) throws -> LibrarySnapshot {
+        if saveWithLoadHistory {
+            let staged = stagedRegistrations + [(index, changed.tracks[index])]
+            library = changed.preparingTrackLookup()
+            stagedRegistrations = staged
+        } else {
+            library = try store.save(changed)
+        }
         return library
     }
 
@@ -814,12 +861,19 @@ public actor LibraryService {
         changed.events.append(event)
         changed.revision += 1
         if let calibration = changed.calibration { try changed.adaptiveMemory.consume(event, calibration: calibration) }
-        if unsavedRegistration || !FileManager.default.fileExists(atPath: store.libraryURL.path) {
+        if !FileManager.default.fileExists(atPath: store.libraryURL.path) {
             library = try store.save(changed)
-            unsavedRegistration = false
         } else {
-            try store.persistEvent(event, after: library)
-            library = changed
+            var compact: [Track] = []
+            for registration in stagedRegistrations {
+                var update = LibrarySnapshot()
+                update.tracks = [registration.track]
+                let track = try store.metadataSnapshot(update).tracks[0]
+                compact.append(track)
+                changed.tracks[registration.index] = track
+            }
+            try store.persistEvent(event, after: library, registrations: compact)
+            library = changed.preparingTrackLookup()
         }
         return library
     }
