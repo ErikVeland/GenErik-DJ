@@ -14,10 +14,19 @@ struct PerformanceHealthReport: Encodable, Sendable {
         var sampleRate: Double?
         var stages: [NativeLoadStage]
         var firstDisplayAfterPending: Double?
+        var firstDisplayAfterWaveform: Double?
         var worstDisplayIntervalSeconds: Double?
+        var worstDisplayIntervalEndUptimeSeconds: Double?
         var touchEvents = 0
         var worstTouchToHandlerSeconds: Double?
         var worstTouchToNextDisplaySeconds: Double?
+        var slowestTouchToNextDisplay: TouchTiming?
+    }
+
+    struct TouchTiming: Encodable, Sendable {
+        let inputUptimeSeconds: Double
+        let handlerUptimeSeconds: Double
+        let displayCallbackUptimeSeconds: Double
     }
 
     struct DisplayGap: Encodable, Sendable {
@@ -163,8 +172,9 @@ struct PerformanceHealthReport: Encodable, Sendable {
     private struct Window {
         let owner: UUID
         var pendingMounted = false
+        var waveformMounted = false
         var ending = false
-        var earliestTouch: Double?
+        var earliestTouch: (input: Double, handler: Double)?
     }
 
     private var windows: [DeckID: Window] = [:]
@@ -182,7 +192,9 @@ struct PerformanceHealthReport: Encodable, Sendable {
             report.nativeLoads[i].touchEvents += 1
             let prior = report.nativeLoads[i].worstTouchToHandlerSeconds ?? 0
             report.nativeLoads[i].worstTouchToHandlerSeconds = max(prior, handledAt - timestamp)
-            windows[deck]?.earliestTouch = min(window.earliestTouch ?? timestamp, timestamp)
+            if timestamp < (window.earliestTouch?.input ?? .infinity) {
+                windows[deck]?.earliestTouch = (timestamp, handledAt)
+            }
         }
     }
 
@@ -192,16 +204,24 @@ struct PerformanceHealthReport: Encodable, Sendable {
                 windows[deck] = nil
                 continue
             }
-            if let previous, time > previous {
-                let prior = report.nativeLoads[i].worstDisplayIntervalSeconds ?? 0
-                report.nativeLoads[i].worstDisplayIntervalSeconds = max(prior, time - previous)
+            if let previous, time - previous > (report.nativeLoads[i].worstDisplayIntervalSeconds ?? 0) {
+                report.nativeLoads[i].worstDisplayIntervalSeconds = time - previous
+                report.nativeLoads[i].worstDisplayIntervalEndUptimeSeconds = time
             }
             if window.pendingMounted, report.nativeLoads[i].firstDisplayAfterPending == nil {
                 report.nativeLoads[i].firstDisplayAfterPending = time
             }
-            if let touch = window.earliestTouch, time >= touch {
-                let prior = report.nativeLoads[i].worstTouchToNextDisplaySeconds ?? 0
-                report.nativeLoads[i].worstTouchToNextDisplaySeconds = max(prior, time - touch)
+            if window.waveformMounted, report.nativeLoads[i].firstDisplayAfterWaveform == nil {
+                report.nativeLoads[i].firstDisplayAfterWaveform = time
+            }
+            if let touch = window.earliestTouch, time >= touch.handler {
+                let elapsed = time - touch.input
+                if elapsed > (report.nativeLoads[i].worstTouchToNextDisplaySeconds ?? -1) {
+                    report.nativeLoads[i].worstTouchToNextDisplaySeconds = elapsed
+                    report.nativeLoads[i].slowestTouchToNextDisplay = .init(
+                        inputUptimeSeconds: touch.input, handlerUptimeSeconds: touch.handler,
+                        displayCallbackUptimeSeconds: time)
+                }
                 windows[deck]?.earliestTouch = nil
             }
             if window.ending { windows[deck] = nil }
@@ -251,6 +271,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
         guard let pending = waveformOwners[deck], pending.load == load else { return }
         waveformOwners[deck] = nil
         markLoad(pending.owner, "waveformMounted")
+        if windows[deck]?.owner == pending.owner { windows[deck]?.waveformMounted = true }
     }
 
     func recordMusicSelection(owner: UUID, at time: UInt64) {
