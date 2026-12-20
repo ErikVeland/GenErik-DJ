@@ -186,15 +186,61 @@ private final class ReplayRead: @unchecked Sendable {
         let thread = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let process = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
 
+        func interval(since other: Self, name: String) -> String {
+            let elapsed = (Double(uptime) - Double(other.uptime)) / 1e6
+            let cpu = (Double(thread) - Double(other.thread)) / 1e6
+            return "\(name)MS=\(elapsed) \(name)CPU=\(cpu)"
+        }
+
         func report(selection: Self, returned: Self, load: Int) {
-            func delta(_ end: UInt64, _ start: UInt64) -> Double {
-                (Double(end) - Double(start)) / 1e6
-            }
             print("Mac layout load=\(load) startNS=\(selection.uptime) "
-                + "selectionMS=\(delta(returned.uptime, selection.uptime)) "
-                + "selectionCPU=\(delta(returned.thread, selection.thread)) "
-                + "layoutMS=\(delta(uptime, returned.uptime)) layoutCPU=\(delta(thread, returned.thread)) "
-                + "processCPU=\(delta(process, selection.process))")
+                + returned.interval(since: selection, name: "selection") + " "
+                + interval(since: returned, name: "layout") + " "
+                + "processCPU=\(Double(process - selection.process) / 1e6)")
+        }
+    }
+
+    // Schedule an input during layout. The observer reads the same value as the headphone button.
+    @MainActor private final class ReplayCueProbe {
+        private var due = 0.0
+        private var expected = false
+        private var handled: Double?
+        private var observed: Double?
+
+        func schedule(model: ReplicaModel) {
+            expected = !model.controlDisplay[.b].mixer.cue
+            handled = nil
+            observed = nil
+            due = ProcessInfo.processInfo.systemUptime + 0.004
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(4)) { [weak self, weak model] in
+                guard let self, let model else { return }
+                handled = ProcessInfo.processInfo.systemUptime
+                model.toggleHeadphoneCue(deck: .b)
+            }
+        }
+
+        func changed(_ value: Bool) {
+            if handled != nil, observed == nil, value == expected { observed = ProcessInfo.processInfo.systemUptime }
+        }
+
+        func check(load: Int, start: Double, commit: Double, actual: Bool) throws {
+            let handled = try #require(handled)
+            let observed = try #require(observed)
+            #expect(actual == expected)
+            #expect(start <= due && due < commit)
+            #expect(handled < commit && handled <= observed)
+            print("Mac cue load=\(load) dueMS=\((due - start) * 1000) "
+                + "handlingMS=\((handled - due) * 1000) responseMS=\((observed - due) * 1000) "
+                + "beforeCommit=\(observed <= commit)")
+        }
+    }
+
+    @MainActor private struct ReplayCueReadback: View {
+        let mixer: MixerControlDisplay
+        let probe: ReplayCueProbe
+
+        var body: some View {
+            Color.clear.allowsHitTesting(false).onChange(of: mixer.cue) { _, value in probe.changed(value) }
         }
     }
 
@@ -202,11 +248,19 @@ private final class ReplayRead: @unchecked Sendable {
     @MainActor private final class ReplayMainQueue {
         private var ticks: [Double] = []
         private let timer = DispatchSource.makeTimerSource(queue: .main)
+        var mounted: ReplayLayoutSample?
+        var renderStart: ReplayLayoutSample?
+        var renderEnd: ReplayLayoutSample?
+        private var firstTick: ReplayLayoutSample?
 
         init() {
             timer.schedule(deadline: .now() + .milliseconds(8), repeating: .milliseconds(8), leeway: .milliseconds(1))
             timer.setEventHandler { [weak self] in
-                MainActor.assumeIsolated { self?.ticks.append(ProcessInfo.processInfo.systemUptime) }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.ticks.append(ProcessInfo.processInfo.systemUptime)
+                    if self.firstTick == nil { self.firstTick = ReplayLayoutSample() }
+                }
             }
             timer.resume()
         }
@@ -224,6 +278,12 @@ private final class ReplayRead: @unchecked Sendable {
 
         func finish(from start: Double, commit: Double, writesFinished: Double, load: Int) {
             timer.cancel()
+            if let mounted, let renderStart, let renderEnd, let firstTick {
+                print("Mac first callback load=\(load) "
+                    + renderStart.interval(since: mounted, name: "checks") + " "
+                    + renderEnd.interval(since: renderStart, name: "render") + " "
+                    + firstTick.interval(since: renderEnd, name: "dispatch"))
+            }
             let worst = Self.longestInterval(ticks: ticks, start: start, end: commit, endingAfter: start)
             print("Mac main queue load=\(load) callbacks=\(worst.count) "
                 + "gapMS=\(worst.gap * 1000) atMS=\((worst.from - start) * 1000)")
@@ -244,7 +304,7 @@ private final class ReplayRead: @unchecked Sendable {
         #expect(final.from == 4 && final.gap == 28 && final.count == 0)
     }
 
-    @MainActor private func makeReplayWindow(model: ReplicaModel) throws -> NSWindow {
+    @MainActor private func makeReplayWindow(model: ReplicaModel, cue: ReplayCueProbe?) throws -> NSWindow {
         let size = CGSize(width: 1112, height: 774)
         let window = NSWindow(
             contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
@@ -252,7 +312,15 @@ private final class ReplayRead: @unchecked Sendable {
         view.usesTabletPanelPolicy = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_TABLET"] == "1"
         try #require(model.controlDisplay[.b].phase.active)
         print("Replay tablet panel policy=\(view.usesTabletPanelPolicy)")
-        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        let root = view.frame(width: size.width, height: size.height)
+        let host: NSView
+        if let cue {
+            host = NSHostingView(rootView: root.overlay {
+                ReplayCueReadback(mixer: model.controlDisplay[.b].mixer, probe: cue)
+            })
+        } else {
+            host = NSHostingView(rootView: root)
+        }
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
@@ -334,7 +402,9 @@ private final class ReplayRead: @unchecked Sendable {
                 await model.flushWrites()
                 print("Peer writes ms=\((ProcessInfo.processInfo.systemUptime - started) * 1000)")
             }
-            let window = windowed ? try makeReplayWindow(model: model) : nil
+            let cue = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_CUE"] == "1" ? ReplayCueProbe() : nil
+            try #require(cue == nil || windowed)
+            let window = windowed ? try makeReplayWindow(model: model, cue: cue) : nil
             if let window {
                 try await Task.sleep(for: .milliseconds(700))
                 window.contentView?.layoutSubtreeIfNeeded()
@@ -367,6 +437,7 @@ private final class ReplayRead: @unchecked Sendable {
                     window.contentView?.layoutSubtreeIfNeeded()
                 }
                 let monitor = windowed ? ReplayMainQueue() : nil
+                cue?.schedule(model: model)
                 let selection = windowed ? ReplayLayoutSample() : nil
             #endif
             model.loadNativeMusic(item, deck: .a)
@@ -376,14 +447,21 @@ private final class ReplayRead: @unchecked Sendable {
                     let host = try #require(window.contentView)
                     host.layoutSubtreeIfNeeded()
                     let mounted = ReplayLayoutSample()
+                    monitor?.mounted = mounted
                     let elapsed = Double(mounted.uptime - selection.uptime) / 1e6
                     mounted.report(selection: selection, returned: returned, load: ordinal)
                     print("Selection to first Mac layout source=\(index) pass=\(pass) ms=\(elapsed)")
                 }
             #endif
             #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
-            for _ in 0..<36 {
+            for block in 0..<36 {
+                #if os(macOS)
+                    if block == 0 { monitor?.renderStart = ReplayLayoutSample() }
+                #endif
                 _ = playback.core.renderOffline(frames: 512)
+                #if os(macOS)
+                    if block == 0 { monitor?.renderEnd = ReplayLayoutSample() }
+                #endif
                 try await Task.sleep(for: .milliseconds(3))
             }
             let flushStarted = ProcessInfo.processInfo.systemUptime
@@ -411,6 +489,7 @@ private final class ReplayRead: @unchecked Sendable {
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             #if os(macOS)
                 monitor?.finish(from: start, commit: finish, writesFinished: writesFinished, load: ordinal)
+                try cue?.check(load: ordinal, start: start, commit: finish, actual: state.b.mixer.cue)
             #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
         }
