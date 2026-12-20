@@ -452,15 +452,33 @@ private final class ReplayRead: @unchecked Sendable {
         defer { try? FileManager.default.removeItem(at: root) }
         let playback = try PlaybackController(offline: true)
         let provider = ReplayProvider()
+        var registered: MusicLibraryItem?
+        var hasArrangement = false
         #if os(macOS)
             // Copy metadata to a disposable workspace. The provider opens only the local replay files.
-            if let directory = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_LIBRARY"] {
+            let directory = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_LIBRARY"]
+            let registeredID = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_REGISTERED"]
+            try #require(registeredID == nil || directory != nil)
+            if let directory {
                 let saved = URL(fileURLWithPath: directory, isDirectory: true)
                 let workspace = try WorkspaceStore(root: root)
                 try FileManager.default.copyItem(at: saved.appendingPathComponent("library.json"), to: workspace.libraryURL)
                 provider.savedCatalogue = try JSONDecoder().decode(MusicLibraryCatalog.self,
                     from: Data(contentsOf: saved.appendingPathComponent("catalog.json")))
                 try #require(!provider.savedCatalogue.items.isEmpty)
+                if let id = registeredID {
+                    try #require(windowed && mixes.count == 1)
+                    let item = try #require(provider.savedCatalogue.items.first { $0.id == id })
+                    try #require(item.assetURL == mixes[0].url && item.isOnDevice)
+                    registered = item
+                    try FileManager.default.copyItem(at: saved.appendingPathComponent("Waveforms"),
+                                                     to: workspace.waveformDirectory)
+                    let arrangements = saved.appendingPathComponent("Arrangements")
+                    if FileManager.default.fileExists(atPath: arrangements.path) {
+                        try FileManager.default.copyItem(at: arrangements, to: root.appendingPathComponent("Arrangements"))
+                        hasArrangement = true
+                    }
+                }
             }
         #endif
         let model = try ReplicaModel(root: root, playback: playback, musicLibraryProvider: provider)
@@ -476,16 +494,19 @@ private final class ReplayRead: @unchecked Sendable {
         let useSavedIDs = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_SAVED_IDS"] == "1"
         let useDetail = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_DETAIL"] == "1"
         try #require(!useDetail || (windowed && !useSavedIDs))
-        let items = mixes.enumerated().map { index, source in
+        let items = registered.map { [$0] } ?? mixes.enumerated().map { index, source in
             MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "mix-\(index)"),
                 title: "Mix", artist: "", duration: Double(source.frames) / 44100, assetURL: source.url, availability: .available)
         }
         if useSavedIDs || useDetail {
             let saved = provider.savedCatalogue
             try #require(!saved.items.isEmpty && repetitions > 1)
-            provider.savedCatalogue = .init(items: saved.items + items, playlists: saved.playlists)
+            if registered == nil {
+                provider.savedCatalogue = .init(items: saved.items + items, playlists: saved.playlists)
+            }
             print(useDetail ? "Replay highlighted Music row" : "Replay repeat selection by saved track ID")
         }
+        let originalTrack = registered.flatMap { model.library.track(for: $0.source) }
         let savedCount = model.library.tracks.count
         if !provider.savedCatalogue.items.isEmpty {
             try #require(savedCount > 0)
@@ -601,7 +622,8 @@ private final class ReplayRead: @unchecked Sendable {
             #expect(!peerRead.invalidated)
             if pass == 0 { identities[index] = report.sourceIdentity }
             #expect(identities[index] != nil && identities[index] == report.sourceIdentity)
-            #expect(report.stages.contains { $0.name == (pass == 0 ? "registrationRequested" : "registrationReused") })
+            let newRegistration = pass == 0 && registered == nil
+            #expect(report.stages.contains { $0.name == (newRegistration ? "registrationRequested" : "registrationReused") })
             peakBytes = max(peakBytes, tdj_stream_reserved_pcm_bytes())
             let start = try #require(report.stages.first?.uptimeSeconds)
             if windowed {
@@ -616,11 +638,42 @@ private final class ReplayRead: @unchecked Sendable {
                 if withHints { #expect(model.library.track(for: item.source)?.grid?.bpm == 124) }
             #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
+            if registered != nil {
+                let saved = try #require(originalTrack)
+                let current = try #require(model.track(.a))
+                // Check coverage separately. A complete analysis can retain the existing grid.
+                let deep = try #require(current.analysis.deepBeatAnalysis)
+                #expect(deep.profile == .current && deep.coveredFrames == saved.analysis.frameCount)
+                #expect(deep.audio == AnalysisAudioIdentity(saved.analysis) && deep == saved.analysis.deepBeatAnalysis)
+                #expect(current.grid == saved.grid && current.preparation.correctedKey == saved.preparation.correctedKey)
+                #expect(current.id == saved.id && report.sourceIdentity == saved.nativePlaybackIdentity)
+                let display = try #require(model.waveformTrack(.a))
+                let visible = display.analysis.waveform.count
+                #expect(display.id == saved.id && visible > 0)
+                let sections = model.arrangements[current.id]?.sections.count ?? 0
+                let cues = model.performance.cues[current.id]?.values.filter {
+                    $0.category != .grid && $0.fits(before: Double(saved.analysis.frameCount))
+                }.count ?? 0
+                print("Registered mix load=\(ordinal) bins=\(current.analysis.waveform.count) visible=\(visible) "
+                    + "sections=\(sections) cues=\(cues)")
+                if hasArrangement {
+                    #expect(sections > 0 && cues > 0)
+                    #expect(model.arrangementVersions[current.id] == MusicalStructureAnalyzer.version)
+                }
+            }
+        }
+        if registered != nil {
+            await model.flushWaveforms()
+            let analysis = try #require(model.track(.a)?.analysis)
+            let step = Int64(analysis.waveformFramesPerBin)
+            try #require(step > 0)
+            #expect(analysis.waveform.count == Int((analysis.frameCount + step - 1) / step))
+            #expect(analysis.waveformDecodedFrames == nil)
         }
         let summary = playback.core.streamingSummary()
         if !provider.savedCatalogue.items.isEmpty {
             #expect(model.musicLibraryCatalog?.items.count == provider.savedCatalogue.items.count)
-            #expect(model.library.tracks.count == savedCount + identities.count + 1)
+            #expect(model.library.tracks.count == savedCount + (registered == nil ? identities.count : 0) + 1)
         }
         #expect(summary.sourceReadMisses == 0)
         #expect(summary.missingOutputFrames == 0)

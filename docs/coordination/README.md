@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, prepared mix.** [The Mac restored all 388,443 waveform bins and eight usable cues for the 64-minute mix](r1177-prepared-mix.md). The slowest scheduled cue took 24.83 ms to reach SwiftUI.
+
 **21 December, waveform drawing.** [The Mac restored the first full vocal result and drew all 177 sections in 5.24 ms at the median](r1176-section-drawing.md). The largest gap in the separate 64-minute test started at selection.
 
 **21 December, pool size.** [The Mac reopened a large arrangement within the 64 KiB limit](r1175-large-arrangements.md). The diagnostic sample omitted vocal phrases. Keep the 42 confirmed results separate until the new analyses finish.
