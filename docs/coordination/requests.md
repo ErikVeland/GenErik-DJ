@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1137 | Load response | Separate the wait for registration from a stalled display. | [The ordinary Mac replay peaked at 44.33 ms between main queue callbacks](r1137-response.md). The earlier 2.24 s wait did not recur. Verify registration, display gaps, touch and audio on the A10X. |
 | R1136 | Shared analysis | Let the pool check downloaded Music tracks outside playlists with separate consent. | [12 Mac checks passed. The optional scope added one rhythm record and 46 arrangements with cues](r1136-download-scope.md). Verify consent and adoption on the A10X after the hold. |
 | R1135 | Music matching | Recover the saved audio interval when the MP3 duration tag and packet count disagree. | [All 30 complete files matched](r1135-saved-audio.md). The playlist check skipped one download outside every playlist. Verify adoption after the hold. |
 | R1134 | Load response | Start opening local Music while the deck mounts. | [The decoder was ready in under 1 ms on 44 Mac loads](r1134-source-handoff.md). Trace a separate 2.24 s registration delay. Verify both displays, touches and audio on the A10X after the hold. |

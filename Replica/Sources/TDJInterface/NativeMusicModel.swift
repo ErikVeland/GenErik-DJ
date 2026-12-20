@@ -793,9 +793,13 @@ extension ReplicaModel {
                     } else {
                         performanceHealth.markLoad(token, "registrationRequested")
                         if recalling { throw TransportError.nativeSourceChanged }
-                        adoptLibrary(try await service.registerNativePlayback(
+                        let registration = try await service.registerNativeSelection(
                             analysis: opening.analysis, metadata: source.metadata,
-                            audioFingerprint: opening.audioFingerprint, saveWithLoadHistory: true))
+                            audioFingerprint: opening.audioFingerprint)
+                        performanceHealth.recordSourceStages(registration.stages, owner: token)
+                        performanceHealth.markLoad(token, "registrationReturned")
+                        adoptLibrary(registration.snapshot)
+                        performanceHealth.markLoad(token, "registrationAdopted")
                         try Task.checkCancellation()
                         guard state.loadOwners[deck] == token else { throw CancellationError() }
                         guard let registered = preparedTrack(for: item) else { throw TransportError.stale }

@@ -338,6 +338,17 @@ public actor LibraryService {
 
     public func snapshot() -> LibrarySnapshot { library }
 
+    package func registerNativeSelection(
+        analysis: AudioAnalysis, metadata: MusicLibraryImportMetadata, audioFingerprint: String
+    ) throws -> (snapshot: LibrarySnapshot, stages: [NativeLoadStage]) {
+        // A newer selection can cancel this request while it waits for the library.
+        try Task.checkCancellation()
+        let start = NativeLoadStage("registrationStarted")
+        let snapshot = try registerNativePlayback(
+            analysis: analysis, metadata: metadata, audioFingerprint: audioFingerprint, saveWithLoadHistory: true)
+        return (snapshot, [start, NativeLoadStage("registrationFinished")])
+    }
+
     public func registerNativePlayback(
         analysis: AudioAnalysis, metadata: MusicLibraryImportMetadata, audioFingerprint: String? = nil,
         saveWithLoadHistory: Bool = false

@@ -52,6 +52,55 @@ private func replayClockURL() -> URL {
     return base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
 }
 
+private extension LibraryService {
+    func holdRegistration(entered: AsyncStream<Void>.Continuation, release: DispatchSemaphore) -> Bool {
+        entered.finish()
+        return release.wait(timeout: .now() + 3) == .success
+    }
+}
+
+@Test @MainActor func nativeSelectionAcceptsPlayWhileWaitingForRegistration() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true),
+                                 musicLibraryProvider: ReplayProvider())
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "registration"),
+                                title: "Mix", artist: "", assetURL: replayClockURL(), availability: .available)
+    let service = try await model.service
+    let entered = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    let held = Task.detached {
+        await service.holdRegistration(entered: entered.continuation, release: release)
+    }
+    for await _ in entered.stream {}
+    model.loadNativeMusic(item, deck: .b)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while model.performanceHealth.report.nativeLoads.last?.stages.contains(where: {
+        $0.name == "registrationRequested"
+    }) != true, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    model.pressPlay(deck: .b)
+    let accepted = ProcessInfo.processInfo.systemUptime
+    #expect(model.pendingNativeSelection[.b]?.id == item.id)
+    #expect(model.playWhenReady.contains(.b) && model.loaded[.b] == nil)
+    release.signal()
+    #expect(await held.value)
+    await model.flushWrites()
+    let trace = try #require(model.performanceHealth.report.nativeLoads.last)
+    let stages = Dictionary(uniqueKeysWithValues: trace.stages.map { ($0.name, $0.uptimeSeconds) })
+    let requested = try #require(stages["registrationRequested"])
+    let started = try #require(stages["registrationStarted"])
+    let finished = try #require(stages["registrationFinished"])
+    let returned = try #require(stages["registrationReturned"])
+    let adopted = try #require(stages["registrationAdopted"])
+    #expect(requested <= accepted && accepted <= started)
+    #expect(started <= finished && finished <= returned && returned <= adopted)
+    #expect(trace.stages.map(\.uptimeSeconds) == trace.stages.map(\.uptimeSeconds).sorted())
+    #expect(model.playback.core.snapshot()?.b.phase == .playing)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func nativeSourceStartsDuringPendingLayout() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -129,6 +178,29 @@ private final class ReplayRead: @unchecked Sendable {
 }
 
 #if os(macOS)
+    // The offscreen window has no display link. Measure main queue service separately from presentation.
+    @MainActor private final class ReplayMainQueue {
+        private var ticks: [Double] = []
+        private let timer = DispatchSource.makeTimerSource(queue: .main)
+
+        init() {
+            timer.schedule(deadline: .now() + .milliseconds(8), repeating: .milliseconds(8), leeway: .milliseconds(1))
+            timer.setEventHandler { [weak self] in
+                MainActor.assumeIsolated { self?.ticks.append(ProcessInfo.processInfo.systemUptime) }
+            }
+            timer.resume()
+        }
+
+        func finish(from start: Double, to end: Double, load: Int) {
+            timer.cancel()
+            let times = [start] + ticks.filter { $0 > start && $0 < end } + [end]
+            let intervals = zip(times, times.dropFirst()).map { (from: $0, gap: $1 - $0) }
+            guard let worst = intervals.max(by: { $0.gap < $1.gap }) else { return }
+            print("Mac main queue load=\(load) callbacks=\(times.count - 2) "
+                + "gapMS=\(worst.gap * 1000) atMS=\((worst.from - start) * 1000)")
+        }
+    }
+
     @MainActor private func makeReplayWindow(model: ReplicaModel) -> NSWindow {
         let size = CGSize(width: 1112, height: 774)
         let window = NSWindow(
@@ -219,6 +291,7 @@ private final class ReplayRead: @unchecked Sendable {
                     try await Task.sleep(for: .milliseconds(350))
                     window.contentView?.layoutSubtreeIfNeeded()
                 }
+                let monitor = windowed ? ReplayMainQueue() : nil
                 let selectionTime = DispatchTime.now().uptimeNanoseconds
             #endif
             model.loadNativeMusic(item, deck: .a)
@@ -253,6 +326,9 @@ private final class ReplayRead: @unchecked Sendable {
                 print("Mac load stages in ms", ordinal, stages.joined(separator: " "))
             }
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
+            #if os(macOS)
+                monitor?.finish(from: start, to: finish, load: ordinal)
+            #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
         }
         let summary = playback.core.streamingSummary()
