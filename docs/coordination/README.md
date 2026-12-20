@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, grid cues.** [The deck uses the library index when checking a grid marker](r1202-grid-lookup.md). This saves main thread work on tracks without Traktor preparation. The 64-minute mix skips this check.
+
 **21 December, cue coverage.** [The Mac installed 926 usable cues across the 138 crate recordings](r1201-effective-cues.md). Of those recordings, 119 passed all audit checks. The replay used 39 simulated registrations.
 
 **21 December, early cue.** [The Music loader now gives queued controls a turn before changing the header](r1200-cue-handoff.md). Of 432 Mac loads, 13 cue responses and 144 main queue gaps exceeded 16.67 ms.

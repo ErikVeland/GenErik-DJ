@@ -253,6 +253,48 @@ private final class ReplayRead: @unchecked Sendable {
 }
 
 #if os(macOS)
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_GRID_LOOKUP_FIXTURE"] != nil))
+    @MainActor func savedLibraryGridCueLookup() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["TDJ_GRID_LOOKUP_FIXTURE"])
+        let source = URL(fileURLWithPath: path).appendingPathComponent("library.json")
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let store = try WorkspaceStore(root: root)
+        try files.copyItem(at: source, to: store.libraryURL)
+        let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+        try #require(model.library.sharesIndexedTracks(with: model.library))
+        var saved = PerformancePreparation()
+        var entries: [(Int, String, BeatGrid)] = []
+        for (index, track) in model.library.tracks.enumerated() {
+            guard track.traktorPreparation == nil, track.musicLibrarySources?.isEmpty == false,
+                let grid = track.grid, (0..<Double(track.analysis.frameCount)).contains(grid.anchorFrame)
+            else { continue }
+            saved.synchronizeGridCue(trackID: track.id, frame: grid.anchorFrame)
+            entries.append((index, track.id, grid))
+        }
+        let last = try #require(entries.last)
+        model.performance = saved
+        // Repeat the commit check with the marker already in place to isolate lookup from disk writes.
+        for pass in 0..<2 {
+            var samples: [(Int, UInt64)] = []
+            samples.reserveCapacity(entries.count)
+            for (index, id, grid) in pass == 0 ? entries : entries.reversed() {
+                let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                model.synchronizeGridCue(trackID: id, grid: grid)
+                samples.append((index, clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start))
+            }
+            #expect(model.performance.cues == saved.cues)
+            for (index, cpu) in samples { print("Grid check pass=\(pass) index=\(index) cpuNS=\(cpu)") }
+        }
+        model.synchronizeGridCue(trackID: "absent", grid: last.2)
+        let end = Double(model.library.tracks[last.0].analysis.frameCount)
+        model.synchronizeGridCue(trackID: last.1, grid: try BeatGrid(
+            bpm: last.2.bpm, anchorFrame: end, sampleRate: last.2.sampleRate))
+        #expect(model.performance.cues == saved.cues)
+        await model.finishForShutdown()
+    }
+
     // Compare elapsed time with CPU time on the main thread and across the test process.
     @MainActor private struct ReplayLayoutSample {
         let uptime = DispatchTime.now().uptimeNanoseconds

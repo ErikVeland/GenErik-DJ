@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1202 | UI response | Remove the linear library search from grid cue updates. | [The median Mac check fell from 3,657 to 1.46 µs](r1202-grid-lookup.md). Test a late library entry without Traktor preparation on the A10X after the hold. |
 | R1201 | Pool matching | Check whether the deck can install the suggested cues. | [The Mac found usable cues on all 138 crate recordings and 45 of 48 older recordings](r1201-effective-cues.md). Check current registrations, saved edits and audio after the hold. |
 | R1200 | UI response | Let queued controls update before the Music load changes the deck header. | [Slow cue responses fell from 82 to 13 per 432 Mac loads](r1200-cue-handoff.md). Isolate the first layout and verify both A10X displays after the hold. |
 | R1199 | UI response | Skip the extra deck refresh when opening saved Music downloads. | [Saved ID cues above 16.67 ms fell from 56 to 34 and 36 per 96 loads](r1199-command-order.md). Trace the remaining 24.76 ms cue and check both displays after the hold. |

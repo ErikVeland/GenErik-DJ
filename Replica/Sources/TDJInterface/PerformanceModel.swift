@@ -193,7 +193,7 @@ extension ReplicaModel {
     }
 
     public func synchronizeGridCue(trackID: String, grid: BeatGrid) {
-        guard let track = library.tracks.first(where: { $0.id == trackID }), grid.anchorFrame >= 0,
+        guard let track = library.track(id: trackID), grid.anchorFrame >= 0,
             grid.anchorFrame < Double(track.analysis.frameCount)
         else { return }
         if performance.synchronizeGridCue(trackID: trackID, frame: grid.anchorFrame) { savePerformance() }
