@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1168 | UI response | Check the playing deck at several points during a 64-minute mix load. | [All 360 Mac cues reached SwiftUI before commit](r1168-cue-phases.md). The longest wait followed selection. Check the waveform handoff and verify physical inputs on the A10X after the hold. |
 | R1167 | UI response | Separate the first registration from browser redraws while the other deck plays. | [The song list refreshed without two browser updates before the playback task](r1167-registration-layout.md). Repeat cue delays remain. Check both A10X displays and physical controls after the hold. |
 | R1166 | Pool matching | Check historical Music identities against the Mac archive and the original pool plan. | [All 48 exact recordings passed deep rhythm, grid and waveform checks on the Mac](r1166-historical-audio.md). Check current identities after the hold. Verify the other 36 arrangements and all installed cues. |
 | R1165 | UI response | Reduce the delay when the library reveals the playing deck. | [The worst scheduled cue reached SwiftUI in 26.94 ms on the Mac](r1165-panel-layout.md). Check the first registration and repeat loads separately. Verify the A10X after the hold. |

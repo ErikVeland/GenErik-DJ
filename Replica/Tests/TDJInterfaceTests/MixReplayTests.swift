@@ -273,19 +273,40 @@ private final class ReplayRead: @unchecked Sendable {
         }
     }
 
-    // Schedule an input during layout. The observer reads the same value as the headphone button.
+    private enum ReplayCueTiming: String {
+        case fixed = "1"
+        case phases
+
+        func milliseconds(pass: Int) -> Int {
+            switch self {
+            case .fixed: 4
+            case .phases: 4 + 8 * (pass % 4)
+            }
+        }
+    }
+
+    @Test func replayCueTimingKeepsTheSameDelayAcrossSourcesOnEachPass() {
+        #expect((0..<8).map { ReplayCueTiming.phases.milliseconds(pass: $0) } == [4, 12, 20, 28, 4, 12, 20, 28])
+        #expect((0..<4).map { ReplayCueTiming.fixed.milliseconds(pass: $0) } == [4, 4, 4, 4])
+    }
+
+    // Schedule one input per load. The observer reads the same value as the headphone button.
     @MainActor private final class ReplayCueProbe {
+        private let timing: ReplayCueTiming
         private var due = 0.0
         private var expected = false
         private var handled: Double?
         private var observed: Double?
 
-        func schedule(model: ReplicaModel) {
+        init(timing: ReplayCueTiming) { self.timing = timing }
+
+        func schedule(model: ReplicaModel, pass: Int) {
+            let delay = timing.milliseconds(pass: pass)
             expected = !model.controlDisplay[.b].mixer.cue
             handled = nil
             observed = nil
-            due = ProcessInfo.processInfo.systemUptime + 0.004
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(4)) { [weak self, weak model] in
+            due = ProcessInfo.processInfo.systemUptime + Double(delay) / 1000
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self, weak model] in
                 guard let self, let model else { return }
                 handled = ProcessInfo.processInfo.systemUptime
                 model.toggleHeadphoneCue(deck: .b)
@@ -497,7 +518,8 @@ private final class ReplayRead: @unchecked Sendable {
                 await model.flushWrites()
                 print("Peer writes ms=\((ProcessInfo.processInfo.systemUptime - started) * 1000)")
             }
-            let cue = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_CUE"] == "1" ? ReplayCueProbe() : nil
+            let timing = ReplayCueTiming(rawValue: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_CUE"] ?? "")
+            let cue = timing.map { ReplayCueProbe(timing: $0) }
             try #require(cue == nil || windowed)
             let window = windowed ? try makeReplayWindow(model: model, cue: cue) : nil
             if let window {
@@ -535,7 +557,7 @@ private final class ReplayRead: @unchecked Sendable {
                     window.contentView?.layoutSubtreeIfNeeded()
                 }
                 let monitor = windowed ? ReplayMainQueue() : nil
-                cue?.schedule(model: model)
+                cue?.schedule(model: model, pass: pass)
                 let selection = windowed ? ReplayLayoutSample() : nil
             #endif
             if let detail { model.loadLibraryEntry(detail, deck: .a) }

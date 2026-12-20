@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, input timing.** [The worst Mac cue response took 28.24 ms](r1168-cue-phases.md). Later cues exposed a second wait before the transport request. Both displays, physical input, audio and the sustained set still need A10X verification.
+
 **21 December, first registration.** [The Mac trace isolated two browser updates before the playback task started](r1167-registration-layout.md). The revised browser reduced that wait. The slowest cue still took 27.54 ms to reach SwiftUI. Repeat selections and physical response remain open.
 
 **21 December, historical Music identities.** [The original pool plan included 32 of 48 earlier iPad recordings](r1166-historical-audio.md). All 48 now have private Mac results. The iPad must confirm each current identity after the hold.
