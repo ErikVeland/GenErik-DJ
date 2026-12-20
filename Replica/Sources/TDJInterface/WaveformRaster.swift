@@ -18,13 +18,40 @@ enum WaveformDrawingResolution {
     }
 }
 
-enum WaveformSilhouette {
-    static func path(_ heights: [Double], scale: Double, middle: Double) -> CGPath {
+struct WaveformSilhouette {
+    private let heights: [[Double]]
+    private let scale: Double
+    private let middle: Double
+    let paths: [CGPath]
+
+    init(_ heights: [[Double]], scale: Double, middle: Double) {
+        self.heights = heights
+        self.scale = scale
+        self.middle = middle
+        paths = heights.map { Self.path($0, scale: scale, middle: middle) }
+    }
+
+    func sectionPaths(in rect: CGRect, count: Int) -> [CGPath] {
+        // At 1x and 2x each column has an exact position in points. Keep the full paths at other scales.
+        guard count > 3, scale == 1 || scale == 2 else { return paths }
+        return heights.map { Self.path($0, scale: scale, middle: middle, clip: rect) }
+    }
+
+    static func path(_ heights: [Double], scale: Double, middle: Double, clip: CGRect? = nil) -> CGPath {
         let path = CGMutablePath()
-        guard let first = heights.firstIndex(where: { $0 != 0 }),
-            let last = heights.lastIndex(where: { $0 != 0 }) else { return path }
+        var range = heights.indices
+        if let clip {
+            // Keep a point beyond each edge. The original clip still sets the exact colour boundary.
+            let start = max(0, floor(clip.minX * scale) - 1)
+            let end = min(Double(heights.count), ceil(clip.maxX * scale) + 2)
+            guard start < end else { return path }
+            range = Int(start)..<Int(end)
+        }
+        let visible = heights[range]
+        guard let first = visible.firstIndex(where: { $0 != 0 }),
+            let last = visible.lastIndex(where: { $0 != 0 }) else { return path }
         // Keep a baseline point beside each outer hit so both slopes end at the same pixel.
-        let columns = max(0, first - 1)...min(heights.count - 1, last + 1)
+        let columns = max(range.lowerBound, first - 1)...min(range.upperBound - 1, last + 1)
         var points: [CGPoint] = []
         points.reserveCapacity(2 * columns.count)
         for x in columns {

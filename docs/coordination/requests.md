@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1176 | UI response | Bound waveform drawing work on mixes with many sections. | [The 177-section Mac overview fell from 29.75 to 5.24 ms with identical pixels](r1176-section-drawing.md). The separate 64-minute replay still had a 24.07 ms gap at selection. Check the highlighted row and A10X display. |
 | R1175 | Pool matching | Retain all sections and cues when a long mix exceeds the pool limit. | [The compact sample retained 259 sections and 111 landmarks](r1175-large-arrangements.md). Check the six full vocal results and confirm device support before publication. |
 | R1174 | Pool matching | Analyse long recordings without a full mono copy. | [The Mac processed vocal windows beyond the earlier duration limit](r1174-mix-analysis.md). Check the 64 KiB export limit for the six remaining mixes and verify adoption after the hold. |
 | R1173 | UI response | Locate the worst gap and keep the same touch through its handler and display callback. | [The Mac recorder distinguished two different delayed touches](r1173-load-timing.md). Verify the load trace against both displays on the A10X. |

@@ -1162,25 +1162,22 @@ struct WaveformView: View, Equatable {
             && lhs.leadInFrame == rhs.leadInFrame && (lhs.band == nil) == (rhs.band == nil)
             && lhs.sections == rhs.sections && lhs.resolution == rhs.resolution
     }
-    /// A filled shape mirrored about the centre line, one vertex per device pixel, anti-aliased.
-    static func mirrored(_ heights: [Double], scale: Double, middle: Double) -> Path {
-        Path(WaveformSilhouette.path(heights, scale: scale, middle: middle))
-    }
     /// Keep the three audio layers distinct within each section colour.
     static func draw(
-        _ paths: [Path], fallback: [Color], regions: [ArrangementColourRegion], in context: inout GraphicsContext,
+        _ waveform: WaveformSilhouette, fallback: [Color], regions: [ArrangementColourRegion], in context: inout GraphicsContext,
         size: CGSize
     ) {
         var gaps = Path(CGRect(origin: .zero, size: size))
         for region in regions { gaps.addRect(region.rect) }
         var uncoloured = context
         uncoloured.clip(to: gaps, style: FillStyle(eoFill: true))
-        for (path, colour) in zip(paths, fallback) { uncoloured.fill(path, with: .color(colour)) }
+        for (path, colour) in zip(waveform.paths, fallback) { uncoloured.fill(Path(path), with: .color(colour)) }
         for region in regions {
             var coloured = context
             coloured.clip(to: Path(region.rect))
+            let paths = waveform.sectionPaths(in: region.rect, count: regions.count)
             for (path, opacity) in zip(paths, WaveformLayerColour.sectionOpacity) {
-                coloured.fill(path, with: .color(region.colour.opacity(opacity)))
+                coloured.fill(Path(path), with: .color(region.colour.opacity(opacity)))
             }
         }
     }
@@ -1188,9 +1185,8 @@ struct WaveformView: View, Equatable {
         _ bands: BandWaveformColumns, in context: inout GraphicsContext, size: CGSize, scale: Double,
         regions: [ArrangementColourRegion]
     ) {
-        let paths = [bands.low, bands.mid, bands.high].map { mirrored($0, scale: scale, middle: size.height / 2) }
         draw(
-            paths,
+            WaveformSilhouette([bands.low, bands.mid, bands.high], scale: scale, middle: size.height / 2),
             fallback: zip([PerformancePalette.waveLow, PerformancePalette.waveMid, PerformancePalette.waveHigh],
                           WaveformLayerColour.bandOpacity).map { colour, opacity in colour.opacity(opacity) },
             regions: regions, in: &context, size: size)
@@ -1200,11 +1196,10 @@ struct WaveformView: View, Equatable {
         _ layers: WaveformLayers, in context: inout GraphicsContext, size: CGSize, scale: Double, columns: Int,
         regions: [ArrangementColourRegion]
     ) {
-        let paths = WaveformSilhouette.heights(layers, count: columns).map {
-            mirrored($0, scale: scale, middle: size.height / 2)
-        }
+        let heights = WaveformSilhouette.heights(layers, count: columns)
         draw(
-            paths, fallback: [PerformancePalette.waveLow, PerformancePalette.waveMid, PerformancePalette.waveHigh],
+            WaveformSilhouette(heights, scale: scale, middle: size.height / 2),
+            fallback: [PerformancePalette.waveLow, PerformancePalette.waveMid, PerformancePalette.waveHigh],
             regions: regions, in: &context, size: size)
     }
     /// Bar lines are brighter than beat lines. Positions are fractions of the view width.

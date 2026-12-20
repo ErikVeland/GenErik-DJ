@@ -81,6 +81,43 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     }
 }
 
+#if os(macOS)
+    @Test @MainActor func sectionDrawingPreservesEveryClippedPixel() throws {
+        func pixels(_ path: CGPath, in rect: CGRect) throws -> Data {
+            let view = Canvas { context, _ in
+                context.translateBy(x: 0.125, y: 0.25)
+                context.clip(to: Path(rect))
+                context.fill(Path(path), with: .color(.white))
+            }.frame(width: 256, height: 64)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            return try #require(renderer.cgImage?.dataProvider?.data) as Data
+        }
+        let hits = (0..<512).map { i in i % 19 < 6 ? 0.0 : Double(i * 113 % 499) / 18 }
+        let layers = [hits, Array(hits.prefix(123)), []]
+        for scale in [0.5, 1, 1.37, 2, 3] {
+            let waveform = WaveformSilhouette(layers, scale: scale, middle: 30.5)
+            for x in [0, 2.08, 58.25, 60.0, 122.4, 253.875] {
+                for width in [0.14, 1, 13.625] {
+                    let rect = CGRect(x: x, y: 0, width: width, height: 60)
+                    let clips = waveform.sectionPaths(in: rect, count: 259)
+                    #expect(clips.count == waveform.paths.count)
+                    for (whole, part) in zip(waveform.paths, clips) {
+                        let drawn = try pixels(part, in: rect)
+                        let original = try pixels(whole, in: rect)
+                        #expect(drawn == original, "Scale \(scale), clip \(rect)")
+                        if scale != 1 && scale != 2 {
+                            #expect(part == whole)
+                        } else if !part.isEmpty {
+                            #expect(part.boundingBox.width <= width + 4 / scale)
+                        }
+                    }
+                }
+            }
+        }
+    }
+#endif
+
 @Test func partialWaveformStopsAfterTheLastDecodedPixel() {
     let index = WaveformRangeIndex([
         WaveformBin(minimum: -0.8, maximum: 0.3, rms: 0.2),
