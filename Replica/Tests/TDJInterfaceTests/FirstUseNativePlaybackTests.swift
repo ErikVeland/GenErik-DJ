@@ -196,6 +196,55 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test func nativePlaybackReleasesTheSourceOnceWhenTheDecoderCannotOpenIt() async throws {
+    let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+    let cleanups = BrowserFreezeCounter()
+    await #expect(throws: (any Error).self) {
+        _ = try await NativePlaybackOpening.open(url: missing, sourceIdentity: "missing") { cleanups.increment() }
+    }
+    #expect(cleanups.value == 1)
+}
+
+@Test @MainActor func nativePlaybackOpensWhileCatalogueFilesAreBusy() async throws {
+    let (model, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.loadNativeMusic(provider.item, deck: .a)
+    model.pressPlay(deck: .a)
+    await model.flushWrites()
+    try #require(model.playback.core.snapshot()?.a.phase == .playing)
+    let files = model.nativeMusic.files
+    let release = DispatchSemaphore(value: 0)
+    let entered = AsyncStream<Void>.makeStream()
+    let blocker = Task {
+        await files.run {
+            entered.continuation.finish()
+            // The timeout releases the queue if playback still waits for it.
+            return release.wait(timeout: .now() + 3) == .success
+        }
+    }
+    for await _ in entered.stream {}
+    let item = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "other"), title: "Replacement",
+        artist: "Fixture", assetURL: provider.item.assetURL, availability: .available)
+    model.loadNativeMusic(item, deck: .b)
+    await model.flushNativeMusicLoads()
+    let snapshot = model.playback.core.snapshot()
+    release.signal()
+    let openedWhileBusy = await blocker.value
+    #expect(openedWhileBusy)
+    #expect(snapshot?.a.phase == .playing && snapshot?.b.phase == .ready)
+    #expect(model.playback.core.renderOffline(frames: 512).left.contains { $0 != 0 })
+    let trace = try #require(model.performanceHealth.report.nativeLoads.last)
+    let resolved = try #require(trace.stages.first { $0.name == "sourceResolved" })
+    let access = try #require(trace.stages.first { $0.name == "sourceAccessStart" })
+    let opening = try #require(trace.stages.first { $0.name == "decoderStart" })
+    #expect(!access.mainThread && !opening.mainThread)
+    #expect(resolved.uptimeSeconds <= access.uptimeSeconds && access.uptimeSeconds <= opening.uptimeSeconds)
+    print("Source resolution to decoder start in ms", (opening.uptimeSeconds - resolved.uptimeSeconds) * 1000)
+    model.stopAudio()
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func longNativeMixShowsPendingDeckWhileSourceIsBlockedAndPeerKeepsPlaying() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }

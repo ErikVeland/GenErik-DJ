@@ -302,8 +302,14 @@ public struct NativePlaybackOpening: Sendable {
     public static func open(url: URL, sourceIdentity: String, cleanup: @escaping @Sendable () -> Void = {}) async throws
         -> Self
     {
+        // Open the file on the decoder executor. The catalogue queue can be busy for an entire library refresh.
+        let access = NativeLoadStage("sourceAccessStart")
+        let scoped = url.isFileURL && url.startAccessingSecurityScopedResource()
         let start = NativeLoadStage("decoderStart")
-        let decoder = try await DecodedAudioSource.open(url: url, cleanup: cleanup)
+        let decoder = try await DecodedAudioSource.open(url: url) {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            cleanup()
+        }
         let opened = NativeLoadStage("decoderReady")
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
@@ -330,7 +336,7 @@ public struct NativePlaybackOpening: Sendable {
                 chroma: [], timbre: [])
             analysis.musicalAnalysisDeferred = true
             analysis.waveformDecodedFrames = Int64(data.count / 2)
-            return Self(stages: [start, opened, reading, decoded, NativeLoadStage("previewReady")],
+            return Self(stages: [access, start, opened, reading, decoded, NativeLoadStage("previewReady")],
                         decoder: decoder, analysis: analysis, audioFingerprint: audioFingerprint)
         }
         return try await withTaskCancellationHandler {

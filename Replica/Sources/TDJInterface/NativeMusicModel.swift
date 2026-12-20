@@ -725,11 +725,9 @@ extension ReplicaModel {
                 performanceHealth.markLoad(token, "providerRequested")
                 if item.isOnDevice, let source = try await musicLibraryProvider.playbackSource(item) {
                     performanceHealth.markLoad(token, "sourceResolved")
-                    let scoped = await state.files.run { source.url.startAccessingSecurityScopedResource() }
                     let opening = try await NativePlaybackOpening.open(
                         url: source.url, sourceIdentity: item.source.id,
                         cleanup: {
-                            if scoped { source.url.stopAccessingSecurityScopedResource() }
                             if source.temporary { try? FileManager.default.removeItem(at: source.url) }
                         })
                     try Task.checkCancellation()
