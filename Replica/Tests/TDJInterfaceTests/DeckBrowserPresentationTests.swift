@@ -28,6 +28,62 @@
         return (model, root, track)
     }
 
+    @MainActor private final class SongRequestLog {
+        let version = UUID()
+        var bodyCount = 0
+        var started: [Int] = []
+        var cancelled: [Int] = []
+    }
+
+    @MainActor private struct SongRequestHost: View {
+        let model: ReplicaModel
+        let log: SongRequestLog
+
+        var body: some View {
+            log.bodyCount += 1
+            return Color.clear.modifier(LibrarySongRequest(request: {
+                LibraryBrowserRequest(
+                    revision: model.browserTrackRevision, version: log.version, catalogueVersion: 0, query: "",
+                    sort: .title, category: .songs, group: nil, suggestionIDs: nil)
+            }) { request in
+                log.started.append(request.revision)
+                do { try await Task.sleep(for: .seconds(10)) }
+                catch is CancellationError { log.cancelled.append(request.revision) }
+                catch { Issue.record("The song request failed.") }
+            })
+        }
+    }
+
+    @Test @MainActor func songRefreshReplacesTheRequestWithoutRebuildingItsParent() async throws {
+        let (model, root) = try await browserFreezeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let log = SongRequestLog()
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 80, height: 32),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: SongRequestHost(model: model, log: log))
+        window.contentView = host
+        defer { window.contentView = nil }
+        let first = model.browserTrackRevision
+        host.layoutSubtreeIfNeeded()
+        for _ in 0..<100 where log.started.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(log.started == [first])
+        let bodies = log.bodyCount
+
+        var updated = model.library
+        updated.tracks[0].title = "Updated song"
+        model.adoptLibrary(updated.preparingTrackLookup())
+        let second = model.browserTrackRevision
+        host.layoutSubtreeIfNeeded()
+        for _ in 0..<100 where log.started.count < 2 || log.cancelled.isEmpty {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(second != first)
+        #expect(log.started == [first, second])
+        #expect(log.cancelled == [first])
+        #expect(log.bodyCount == bodies)
+        await model.finishForShutdown()
+    }
+
     @Test @MainActor func libraryHighlightFollowsSelectionAndControllerRefresh() async throws {
         let (model, root) = try await browserFreezeFixture()
         defer { try? FileManager.default.removeItem(at: root) }

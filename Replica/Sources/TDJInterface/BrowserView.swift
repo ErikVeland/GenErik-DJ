@@ -33,6 +33,17 @@ private let selectedTeal = Color(red: 0.17, green: 0.45, blue: 0.5)
     }
 }
 
+// Observe song requests here. A new registration can then start a refresh without rebuilding the browser.
+@MainActor struct LibrarySongRequest: ViewModifier {
+    let request: () -> LibraryBrowserRequest
+    let refresh: (LibraryBrowserRequest) async -> Void
+
+    func body(content: Content) -> some View {
+        let current = request()
+        return content.task(id: current) { await refresh(current) }
+    }
+}
+
 struct BrowserView: View {
     @AppStorage(BrowserSettings.keyNotationKey) private var keyNotation = KeyNotation.openKey
     @Bindable var model: ReplicaModel
@@ -302,9 +313,9 @@ struct BrowserView: View {
                 detailTab = .match
                 layout.showDetail()
             }
-        }.task(id: request) {
-            let current = request
-            searching = true
+        }.modifier(LibrarySongRequest(request: { request }) { current in
+            guard !Task.isCancelled, current == request else { return }
+            if entryCount == 0 { searching = true }
             do {
                 let generation = model.localCueInputGeneration
                 let result: LibraryBrowserProjection
@@ -331,7 +342,7 @@ struct BrowserView: View {
                 searching = false
                 model.status = error.localizedDescription
             }
-        }.sheet(isPresented: $adding) {
+        }).sheet(isPresented: $adding) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Add to Playlist").font(.headline)
                 if let playlistError { Text(playlistError).foregroundStyle(.red) }
