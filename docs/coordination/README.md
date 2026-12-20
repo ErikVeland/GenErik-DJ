@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, overview.** [The Mac kept the overview through the handoff](r1178-overview-handoff.md). In 200 further prepared loads the worst cue response took 18.10 ms. The worst queue gap took 19.87 ms.
+
 **21 December, prepared mix.** [The Mac restored all 388,443 waveform bins and eight usable cues for the 64-minute mix](r1177-prepared-mix.md). The slowest scheduled cue took 24.83 ms to reach SwiftUI.
 
 **21 December, waveform drawing.** [The Mac restored the first full vocal result and drew all 177 sections in 5.24 ms at the median](r1176-section-drawing.md). The largest gap in the separate 64-minute test started at selection.

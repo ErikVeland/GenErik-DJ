@@ -419,6 +419,33 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     #expect(live.center == 4_500 && live.playhead == 4_500 && live.leadIn == nil)
 }
 
+#if os(macOS)
+    @Test @MainActor func overviewKeepsOnlyMatchingWaveformAndSectionData() throws {
+        func overview(_ analysis: AudioAnalysis, title: String = "Mix", sections: [ArrangementSection] = []) throws
+            -> WaveformView
+        {
+            let track = try Track(title: title, mediaFilename: "mix.native", analysis: analysis)
+            return WaveformView(track: track, grid: nil, centerFrame: Double(analysis.frameCount) / 2,
+                                visibleSeconds: analysis.duration, sections: sections)
+        }
+        let source = displayAnalysis(count: 400)
+        let first = try overview(source)
+        #expect(try first == overview(source, title: "New title"))
+        #expect(try first != overview(displayAnalysis(count: 400, content: "other")))
+        #expect(try first != overview(displayAnalysis(count: 800)))
+        var opening = source
+        opening.waveformDecodedFrames = 192_000
+        #expect(try first != overview(opening))
+        let section = ArrangementSection(start: 0, end: 48_000, role: .intro)
+        let prepared = try overview(source, sections: [section])
+        #expect(first != prepared)
+        #expect(try prepared == overview(source, sections: [section]))
+        var adjusted = section
+        adjusted.end += 5
+        #expect(try prepared != overview(source, sections: [adjusted]))
+    }
+#endif
+
 @Test func waveformDrawingNeverReusesAnotherSourcesIndexOrStartsBlank() {
     let first = displayAnalysis(count: 400)
     let prepared = (WaveformIndexKey(first), WaveformRangeIndex(first.waveform))

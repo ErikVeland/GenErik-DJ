@@ -1074,7 +1074,7 @@ struct DeckRailButtonStyle: ButtonStyle {
     }
 }
 
-@MainActor private struct StripeView: View {
+@MainActor private struct StripeControls: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
     let track: Track
@@ -1085,10 +1085,7 @@ struct DeckRailButtonStyle: ButtonStyle {
     @State private var session = StripeGestureSession()
     var body: some View {
         GeometryReader { geometry in
-            WaveformView(
-                track: track, grid: nil, centerFrame: Double(track.analysis.frameCount) / 2,
-                visibleSeconds: track.analysis.duration, sections: model.sectionColourRanges(deck: deck, track: track)
-            ).equatable().overlay {
+            Color.clear.overlay {
                 ArrangementWaveformOverlay(
                     model: model, deck: deck, track: track, center: Double(track.analysis.frameCount) / 2,
                     span: Double(track.analysis.frameCount), overview: true)
@@ -2294,19 +2291,22 @@ enum RecordingOutputIndicator {
     var controlInset: Double = 0
 
     var body: some View {
-        if let preview = model.pendingNativeWaveforms[deck] {
+        let preview = model.pendingNativeWaveforms[deck]
+        if let track = preview ?? model.waveformTrack(deck) {
+            // Keep the waveform index through the handoff. Each load owns its gestures and markers.
             WaveformView(
-                track: preview, grid: nil, centerFrame: Double(preview.analysis.frameCount) / 2,
-                visibleSeconds: preview.analysis.duration, sections: model.sectionColourRanges(deck: deck, track: preview))
-        } else if let track {
-            StripeView(model: model, deck: deck, track: track, visibleSeconds: $visibleSeconds, controlInset: controlInset)
-                .id(model.loadIdentity(deck))
+                track: track, grid: nil, centerFrame: Double(track.analysis.frameCount) / 2,
+                visibleSeconds: track.analysis.duration, sections: model.sectionColourRanges(deck: deck, track: track)
+            ).equatable().overlay {
+                if preview == nil {
+                    StripeControls(model: model, deck: deck, track: track, visibleSeconds: $visibleSeconds,
+                                   controlInset: controlInset).id(model.loadIdentity(deck))
+                }
+            }
         } else {
             Color.black
         }
-
     }
-    private var track: Track? { model.waveformTrack(deck) }
 
 }
 
