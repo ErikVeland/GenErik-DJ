@@ -12,6 +12,10 @@ import UniformTypeIdentifiers
 private let deckBlue = PerformancePalette.cyan
 private let surface = PerformancePalette.panel
 
+@MainActor @Observable private final class WorkspaceLibrary {
+    var panel = LibraryPanelState()
+}
+
 @MainActor public struct ReplicaView: View {
     @State private var model: ReplicaModel
     @State private var importPresented = false
@@ -27,7 +31,7 @@ private let surface = PerformancePalette.panel
     @State private var waveformContacts: Set<DeckID> = []
     @AppStorage(FourDeckTrial.preferenceKey) private var fourDeckTrial = false
     @AppStorage(LiveStemTrial.preferenceKey) private var liveStemTrial = false
-    @State private var libraryPanel = LibraryPanelState()
+    @State private var library = WorkspaceLibrary()
     @State private var browserPresentationID = UUID()
     @State private var deckSplit = DeckSplitState()
     #if os(iOS)
@@ -155,15 +159,6 @@ private let surface = PerformancePalette.panel
         #endif
     }
 
-    private var openFullHeightSections: ((DeckID, SectionEditIdentity) -> Void)? {
-        #if os(iOS)
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                return { deck, identity in sectionEdit = (deck, identity) }
-            }
-        #endif
-        return nil
-    }
-
     private func updateWaveformContact(_ deck: DeckID, active: Bool) {
         if active { waveformContacts.insert(deck) } else { waveformContacts.remove(deck) }
     }
@@ -201,7 +196,7 @@ private let surface = PerformancePalette.panel
                 snapshotEffects: snapshotEffectsDeck == deck,
                 snapshotMixer: snapshotMixerDecks.contains(deck),
                 snapshotFilter: snapshotFilterDecks.contains(deck),
-                openFullHeightSections: openFullHeightSections
+                openFullHeightSections: openSectionEditor($sectionEdit)
             )
             HStack(spacing: 0) {
                 DeckPlaybackButton(model: model, deck: deck).frame(width: 48, height: 44)
@@ -250,14 +245,14 @@ private let surface = PerformancePalette.panel
                     let workspaceHandle = innerPhone ? 0 : handleExtent
                     let workspaceSize = space.size
                     let workspace = PerformanceWorkspaceGeometry(
-                        width: space.size.width, height: workspaceSize.height, libraryExtent: libraryPanel.extent,
+                        width: space.size.width, height: workspaceSize.height, libraryExtent: library.panel.extent,
                         handleExtent: workspaceHandle)
                     let layoutHeight = workspace.deckLayoutHeight(
-                        keepHiddenLayout: skipLivePanelAnimation && !fourDecks && !libraryPanel.isDragging)
+                        keepHiddenLayout: skipLivePanelAnimation && !fourDecks && !library.panel.isDragging)
                     let hiddenDecks = layoutHeight > workspace.deckArea.height
                     let retainBrowser = skipLivePanelAnimation && !fourDecks
-                        && !libraryPanel.isDragging && libraryPanel.extent == 0
-                    let browserHeight = retainBrowser ? libraryPanel.tabletContentHeight : workspace.libraryArea.height
+                        && !library.panel.isDragging && library.panel.extent == 0
+                    let browserHeight = retainBrowser ? library.panel.tabletContentHeight : workspace.libraryArea.height
                     let split = deckSplit.geometry(
                         width: workspace.deckArea.width - 2 * deckInset, height: layoutHeight,
                         handleExtent: handleExtent)
@@ -287,31 +282,17 @@ private let surface = PerformancePalette.panel
                                     }
                                 } else {
                                     VStack(spacing: 0) {
-                                        DeckView(
+                                        WorkspaceDeck(
                                             model: model, deck: upper, panels: upper == .a ? deckAPanels : deckCPanels,
                                             snapshotEffects: snapshotEffectsDeck == .a,
                                             snapshotMixer: snapshotMixerDecks.contains(.a),
                                             snapshotFilter: snapshotFilterDecks.contains(.a),
-                                            isFocused: innerPortrait && deckSplit.focusedUpper,
-                                            focus: innerPortrait ? { deckSplit.focus(upper: true) } : nil,
-                                            openFullHeightSections: openFullHeightSections,
+                                            upper: true, innerPortrait: innerPortrait,
                                             deckSelector: fourDecks ? AnyView(deckSelector(upper: true)) : nil,
                                             sharedPreviewStripHeight: pairedPreviewHeight,
-                                            requestPerformanceSpace: { minimum in
-                                                if model.browserVisible {
-                                                    libraryPanel.makeRoom(
-                                                        by: max(
-                                                            minimum - split.a.height,
-                                                            minimum + DeckSplitGeometry.minimumDeckHeight + handleExtent
-                                                                - workspace.deckArea.height))
-                                                }
-                                                let available = PerformanceWorkspaceGeometry(
-                                                    width: space.size.width, height: workspaceSize.height,
-                                                    libraryExtent: libraryPanel.extent, handleExtent: workspaceHandle)
-                                                deckSplit.ensureHeight(
-                                                    upper: true, minimum: minimum, height: available.deckArea.height,
-                                                    handleExtent: handleExtent)
-                                            }
+                                            workspaceSize: workspaceSize, workspaceHandle: workspaceHandle,
+                                            handleExtent: handleExtent, height: split.a.height,
+                                            library: library, deckSplit: $deckSplit, sectionEdit: $sectionEdit
                                         ).id(upper).frame(height: split.a.height).contentShape(Rectangle()).clipped()
                                         DeckSplitHandle(
                                             interruption: touchInterruption,
@@ -330,33 +311,19 @@ private let surface = PerformancePalette.panel
                                                     handleExtent: handleExtent)
                                             }
                                         ).frame(height: split.handle.height).clipped()
-                                        DeckView(
+                                        WorkspaceDeck(
                                             model: model, deck: lower, panels: lower == .b ? deckBPanels : deckDPanels,
                                             snapshotEffects: snapshotEffectsDeck == .b,
                                             snapshotMixer: snapshotMixerDecks.contains(.b),
                                             snapshotFilter: snapshotFilterDecks.contains(.b),
-                                            isFocused: innerPortrait && !deckSplit.focusedUpper,
-                                            focus: innerPortrait ? { deckSplit.focus(upper: false) } : nil,
-                                            openFullHeightSections: openFullHeightSections,
+                                            upper: false, innerPortrait: innerPortrait,
                                             deckSelector: fourDecks ? AnyView(deckSelector(upper: false)) : nil,
                                             sharedPreviewStripHeight: pairedPreviewHeight,
                                             previewControlInset: previewControlInset,
                                             bottomPadding: innerPhone ? 0 : AdaptiveDeckGeometry.inset,
-                                            requestPerformanceSpace: { minimum in
-                                                if model.browserVisible {
-                                                    libraryPanel.makeRoom(
-                                                        by: max(
-                                                            minimum - split.b.height,
-                                                            minimum + DeckSplitGeometry.minimumDeckHeight + handleExtent
-                                                                - workspace.deckArea.height))
-                                                }
-                                                let available = PerformanceWorkspaceGeometry(
-                                                    width: space.size.width, height: workspaceSize.height,
-                                                    libraryExtent: libraryPanel.extent, handleExtent: workspaceHandle)
-                                                deckSplit.ensureHeight(
-                                                    upper: false, minimum: minimum, height: available.deckArea.height,
-                                                    handleExtent: handleExtent)
-                                            }
+                                            workspaceSize: workspaceSize, workspaceHandle: workspaceHandle,
+                                            handleExtent: handleExtent, height: split.b.height,
+                                            library: library, deckSplit: $deckSplit, sectionEdit: $sectionEdit
                                         ).id(lower).frame(height: split.b.height).contentShape(Rectangle()).clipped()
                                     }
                                 }
@@ -365,28 +332,28 @@ private let surface = PerformancePalette.panel
                                 .clipped().allowsHitTesting(!hiddenDecks).accessibilityHidden(hiddenDecks)
                             if !innerPhone {
                                 TouchPanelHandle(
-                                    presented: libraryPanel.extent > 0, maximumExtent: libraryPanel.maximumExtent,
+                                    presented: library.panel.extent > 0, maximumExtent: library.panel.maximumExtent,
                                     presentationID: browserPresentationID,
-                                    atStop: libraryPanel.isAtStop,
+                                    atStop: library.panel.isAtStop,
                                     toggle: {
-                                        TactileFeedback.selection(whenChanging: libraryPanel.extent) {
-                                            libraryPanel.setPresented(libraryPanel.extent == 0)
-                                            model.browserVisible = libraryPanel.extent > 0
+                                        TactileFeedback.selection(whenChanging: library.panel.extent) {
+                                            library.panel.setPresented(library.panel.extent == 0)
+                                            model.browserVisible = library.panel.extent > 0
                                         }
-                                    }, begin: { libraryPanel.beginDrag() },
-                                    update: { translation in libraryPanel.updateDrag(translation: translation) },
+                                    }, begin: { library.panel.beginDrag() },
+                                    update: { translation in library.panel.updateDrag(translation: translation) },
                                     end: { velocity in
-                                        let reachedStop = libraryPanel.endDrag(velocity: velocity)
-                                        model.browserVisible = libraryPanel.extent > 0
+                                        let reachedStop = library.panel.endDrag(velocity: velocity)
+                                        model.browserVisible = library.panel.extent > 0
                                         if reachedStop { TactileFeedback.playPanelStop() }
                                     },
                                     cancel: {
-                                        libraryPanel.cancelDrag()
-                                        model.browserVisible = libraryPanel.extent > 0
+                                        library.panel.cancelDrag()
+                                        model.browserVisible = library.panel.extent > 0
                                     },
                                     adjust: { delta in
-                                        libraryPanel.adjust(by: delta)
-                                        model.browserVisible = libraryPanel.extent > 0
+                                        library.panel.adjust(by: delta)
+                                        model.browserVisible = library.panel.extent > 0
                                     }
                                 ).frame(maxWidth: .infinity)
                                     .background(largePanelHandles ? PerformancePalette.frame : Color.clear)
@@ -396,72 +363,72 @@ private let surface = PerformancePalette.panel
                                 model: model, importAudio: { importPresented = true },
                                 linkCollection: { traktorImportPresented = true },
                                 beginHeaderPull: isPhone ? nil : {
-                                    guard !libraryPanel.isDragging else { return false }
-                                    libraryPanel.beginDrag()
+                                    guard !library.panel.isDragging else { return false }
+                                    library.panel.beginDrag()
                                     return true
                                 },
-                                updateHeaderPull: { libraryPanel.updateDrag(translation: -$0) },
+                                updateHeaderPull: { library.panel.updateDrag(translation: -$0) },
                                 finishHeaderPull: { close in
-                                    guard libraryPanel.isDragging else { return }
-                                    libraryPanel.cancelDrag()
+                                    guard library.panel.isDragging else { return }
+                                    library.panel.cancelDrag()
                                     if close {
-                                        libraryPanel.setPresented(false)
+                                        library.panel.setPresented(false)
                                         model.browserVisible = false
                                     }
                                 }
                             ).environment(\.loadDeckTargets, .init(upper: upper, lower: lower))
-                            .frame(height: isPhone ? libraryPanel.contentHeight : libraryPanel.tabletContentHeight, alignment: .top)
+                            .frame(height: isPhone ? library.panel.contentHeight : library.panel.tabletContentHeight, alignment: .top)
                             .frame(
                                 width: workspace.libraryArea.width, height: browserHeight,
                                 alignment: .top
-                            ).clipped().allowsHitTesting(libraryPanel.acceptsContentInput || libraryPanel.isDragging).disabled(
-                                !libraryPanel.acceptsContentInput && !libraryPanel.isDragging
-                                    && !(skipLivePanelAnimation && libraryPanel.extent == 0)
-                            ).accessibilityHidden(!libraryPanel.acceptsContentInput)
+                            ).clipped().allowsHitTesting(library.panel.acceptsContentInput || library.panel.isDragging).disabled(
+                                !library.panel.acceptsContentInput && !library.panel.isDragging
+                                    && !(skipLivePanelAnimation && library.panel.extent == 0)
+                            ).accessibilityHidden(!library.panel.acceptsContentInput)
                         }.offset(y: hiddenDecks ? -layoutHeight : 0)
                             .frame(width: space.size.width, height: workspaceSize.height, alignment: .topLeading)
                             .clipped().animation(
-                                reduceMotion || libraryPanel.isDragging || deckSplit.isDragging || skipLivePanelAnimation
+                                reduceMotion || library.panel.isDragging || deckSplit.isDragging || skipLivePanelAnimation
                                     ? nil : .smooth(
-                                        duration: TactileFeedback.isEnabled && libraryPanel.isAtStop ? 0.18 : 0.25),
-                                value: libraryPanel.extent
+                                        duration: TactileFeedback.isEnabled && library.panel.isAtStop ? 0.18 : 0.25),
+                                value: library.panel.extent
                             ).onAppear {
-                                libraryPanel.updateViewport(
+                                library.panel.updateViewport(
                                     width: space.size.width, height: workspaceSize.height, presented: model.browserVisible,
                                     handleExtent: workspaceHandle)
                                 deckSplit.updateViewport(
                                     width: space.size.width, height: workspaceSize.height, innerPortrait: innerPortrait)
                             }.onChange(of: workspaceSize) { _, size in
-                                libraryPanel.updateViewport(
+                                library.panel.updateViewport(
                                     width: size.width, height: size.height, presented: model.browserVisible,
                                     handleExtent: workspaceHandle)
                                 deckSplit.updateViewport(
                                     width: size.width, height: size.height, innerPortrait: innerPortrait)
-                                model.browserVisible = libraryPanel.extent > 0
+                                model.browserVisible = library.panel.extent > 0
                             }.onChange(of: innerPortrait) { _, value in
                                 deckSplit.updateViewport(
                                     width: space.size.width, height: workspaceSize.height, innerPortrait: value)
                             }.onChange(of: workspaceHandle) { _, value in
-                                libraryPanel.updateViewport(
+                                library.panel.updateViewport(
                                     width: space.size.width, height: workspaceSize.height, presented: model.browserVisible,
                                     handleExtent: value)
                             }.onReceive(model.browserPresentationRequests) { request in
                                 browserPresentationID = request
-                                libraryPanel.present(fullyExpanded: model.browserPresentationExpands)
-                                model.browserVisible = libraryPanel.extent > 0
+                                library.panel.present(fullyExpanded: model.browserPresentationExpands)
+                                model.browserVisible = library.panel.extent > 0
                             }.onReceive(model.browserLoadDismissals) {
                                 // Close in the same update that publishes the pending deck.
-                                if skipLivePanelAnimation, !model.browserVisible { libraryPanel.setPresented(false) }
+                                if skipLivePanelAnimation, !model.browserVisible { library.panel.setPresented(false) }
                             }.onChange(of: model.browserVisible) { _, visible in
-                                if visible || libraryPanel.extent > 0 || libraryPanel.isDragging {
-                                    libraryPanel.setPresented(visible)
+                                if visible || library.panel.extent > 0 || library.panel.isDragging {
+                                    library.panel.setPresented(visible)
                                 }
                             }
                             .onChange(of: scenePhase) { _, phase in
                                 if phase != .active {
-                                    libraryPanel.cancelDrag()
+                                    library.panel.cancelDrag()
                                     deckSplit.cancelDrag()
-                                    model.browserVisible = libraryPanel.extent > 0
+                                    model.browserVisible = library.panel.extent > 0
                                 }
                             }
                         if showsFour {
@@ -584,6 +551,64 @@ private struct DeckPanelHorizontalBounds: Shape {
             of: isPresented
         ) { _, presented in inputGate.setEnabled(presented) }.onDisappear { inputGate.setEnabled(false) }
     }
+}
+
+@MainActor private struct WorkspaceDeck: View {
+    let model: ReplicaModel
+    let deck: DeckID
+    let panels: DeckPanelPresentation
+    let snapshotEffects: Bool
+    let snapshotMixer: Bool
+    let snapshotFilter: Bool
+    let upper: Bool
+    let innerPortrait: Bool
+    let deckSelector: AnyView?
+    let sharedPreviewStripHeight: Double?
+    var previewControlInset: Double = 0
+    var bottomPadding = AdaptiveDeckGeometry.inset
+    let workspaceSize: CGSize
+    let workspaceHandle: Double
+    let handleExtent: Double
+    let height: Double
+    let library: WorkspaceLibrary
+    @Binding var deckSplit: DeckSplitState
+    @Binding var sectionEdit: (deck: DeckID, identity: SectionEditIdentity)?
+
+    var body: some View {
+        DeckView(
+            model: model, deck: deck, panels: panels, snapshotEffects: snapshotEffects,
+            snapshotMixer: snapshotMixer, snapshotFilter: snapshotFilter,
+            isFocused: innerPortrait && deckSplit.focusedUpper == upper,
+            focus: innerPortrait ? { deckSplit.focus(upper: upper) } : nil,
+            openFullHeightSections: openSectionEditor($sectionEdit), deckSelector: deckSelector,
+            sharedPreviewStripHeight: sharedPreviewStripHeight, previewControlInset: previewControlInset,
+            bottomPadding: bottomPadding, requestPerformanceSpace: requestPerformanceSpace)
+    }
+
+    private func requestPerformanceSpace(_ minimum: Double) {
+        func availableHeight() -> Double {
+            PerformanceWorkspaceGeometry(
+                width: workspaceSize.width, height: workspaceSize.height, libraryExtent: library.panel.extent,
+                handleExtent: workspaceHandle).deckArea.height
+        }
+        if model.browserVisible {
+            library.panel.makeRoom(
+                by: max(minimum - height,
+                        minimum + DeckSplitGeometry.minimumDeckHeight + handleExtent - availableHeight()))
+        }
+        deckSplit.ensureHeight(upper: upper, minimum: minimum, height: availableHeight(), handleExtent: handleExtent)
+    }
+}
+
+@MainActor private func openSectionEditor(
+    _ selection: Binding<(deck: DeckID, identity: SectionEditIdentity)?>
+) -> ((DeckID, SectionEditIdentity) -> Void)? {
+    #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return { deck, identity in selection.wrappedValue = (deck, identity) }
+        }
+    #endif
+    return nil
 }
 
 @MainActor struct DeckView: View {

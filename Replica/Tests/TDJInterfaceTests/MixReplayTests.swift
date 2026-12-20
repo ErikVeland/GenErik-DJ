@@ -1,3 +1,7 @@
+#if os(macOS)
+    import AppKit
+    import SwiftUI
+#endif
 import CryptoKit
 import CTDJTransport
 import Foundation
@@ -41,15 +45,34 @@ private final class ReplayRead: @unchecked Sendable {
     var invalidated: Bool { lock.withLock { changed } }
 }
 
+#if os(macOS)
+    @MainActor private func makeReplayWindow(model: ReplicaModel) -> NSWindow {
+        let size = CGSize(width: 1112, height: 774)
+        let window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: ReplicaView(model: model).frame(width: size.width, height: size.height))
+        window.contentView = host
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        return window
+    }
+#endif
+
 /// Use local files only. Compare the asset reader with a saved device trace before the offline playback run.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIXTURE"] != nil))
 @MainActor func localMixWithLoopReplay() async throws {
     let path = try #require(ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIXTURE"])
     let files = try JSONDecoder().decode([ReplaySource].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+    #if os(macOS)
+        let windowed = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WINDOW"] == "1"
+    #else
+        let windowed = false
+    #endif
     var referenceFile: ReplaySource?
     var mixes = [ReplaySource]()
     for file in files {
         let check = try await file.compareOpening()
+        if windowed { try #require(check.sameLength && check.sameOpening) }
         if file.frames < 100_000_000, check.sameOpening { referenceFile = file }
         if file.frames > 100_000_000, check.sameLength { mixes.append(file) }
     }
@@ -80,6 +103,13 @@ private final class ReplayRead: @unchecked Sendable {
         model.refreshPlayback()
         let before = try #require(playback.core.snapshot()?.b)
         try #require(before.phase == .playing && before.loopEnabled)
+        #if os(macOS)
+            let window = windowed ? makeReplayWindow(model: model) : nil
+            if let window {
+                try await Task.sleep(for: .milliseconds(700))
+                window.contentView?.layoutSubtreeIfNeeded()
+            }
+        #endif
         var peakBytes: UInt64 = 0
         var identities: [Int: String] = [:]
         for ordinal in 0..<(repetitions * mixes.count) {
@@ -100,7 +130,23 @@ private final class ReplayRead: @unchecked Sendable {
                 _ = model.sectionColourRanges(deck: .b, track: track)
             } onChange: { peerRead.record() }
             model.showLibrary(fullyExpanded: true)
+            #if os(macOS)
+                if let window {
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(350))
+                    window.contentView?.layoutSubtreeIfNeeded()
+                }
+                let selectionTime = DispatchTime.now().uptimeNanoseconds
+            #endif
             model.loadNativeMusic(item, deck: .a)
+            #if os(macOS)
+                if let window {
+                    let host = try #require(window.contentView)
+                    host.layoutSubtreeIfNeeded()
+                    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - selectionTime) / 1e6
+                    print("Selection to first Mac layout source=\(index) pass=\(pass) ms=\(elapsed)")
+                }
+            #endif
             #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
             for _ in 0..<36 {
                 _ = playback.core.renderOffline(frames: 512)
@@ -118,6 +164,11 @@ private final class ReplayRead: @unchecked Sendable {
             #expect(report.stages.contains { $0.name == (pass == 0 ? "registrationRequested" : "registrationReused") })
             peakBytes = max(peakBytes, tdj_stream_reserved_pcm_bytes())
             let start = try #require(report.stages.first?.uptimeSeconds)
+            if windowed {
+                #expect(report.audioFingerprint == source.fingerprint)
+                let stages = report.stages.map { "\($0.name)=\(Int(($0.uptimeSeconds - start) * 1000))" }
+                print("Mac load stages in ms", ordinal, stages.joined(separator: " "))
+            }
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
         }
@@ -127,6 +178,10 @@ private final class ReplayRead: @unchecked Sendable {
         #expect(summary.ioErrors == 0)
         print("Replay peak sampled PCM bytes=\(peakBytes) readMisses=\(summary.sourceReadMisses) "
             + "missingFrames=\(summary.missingOutputFrames) ioErrors=\(summary.ioErrors)")
+        #if os(macOS)
+            window?.contentView = nil
+            if windowed { try await Task.sleep(for: .milliseconds(100)) }
+        #endif
         model.stopAudio()
         await model.finishForShutdown()
     }
