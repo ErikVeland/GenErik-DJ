@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, playback updates.** [The second playback update fell inside the longest later gap on all six first loads](r1186-playback-timing.md). The worst normal queue gap reached 20.79 ms. The app code stays unchanged.
+
 **21 December, first waveform read.** [All four single selections progressed from 50 opening bins to 388,443 bins](r1185-waveform-updates.md). The trial increased long queue gaps. Only the tests changed.
 
 **21 December, historical readback.** [The 207-minute mix retained all 462 original sections and 273 landmarks](r1184-identity-readback.md). The app reopened 453 aligned sections and eight suggested cues. Two recordings remain in the Mac run.

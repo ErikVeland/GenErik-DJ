@@ -273,6 +273,26 @@ private final class ReplayRead: @unchecked Sendable {
         }
     }
 
+    @MainActor private struct ReplayRefresh {
+        let time: Double
+        let before: ReplayLayoutSample
+        let returned: ReplayLayoutSample
+        let layout: ReplayLayoutSample?
+
+        init(model: ReplicaModel, layoutWindow: NSWindow?) {
+            time = ProcessInfo.processInfo.systemUptime
+            before = ReplayLayoutSample()
+            model.refreshPlayback()
+            returned = ReplayLayoutSample()
+            if let layoutWindow {
+                layoutWindow.contentView?.layoutSubtreeIfNeeded()
+                layout = ReplayLayoutSample()
+            } else {
+                layout = nil
+            }
+        }
+    }
+
     private enum ReplayCueTiming: String {
         case fixed = "1"
         case phases
@@ -341,22 +361,41 @@ private final class ReplayRead: @unchecked Sendable {
     // The offscreen window has no display link. Measure main queue service separately from presentation.
     @MainActor private final class ReplayMainQueue {
         private var ticks: [Double] = []
+        private var callbacks: [ReplayLayoutSample] = []
         private let timer = DispatchSource.makeTimerSource(queue: .main)
         var mounted: ReplayLayoutSample?
         var renderStart: ReplayLayoutSample?
         var renderEnd: ReplayLayoutSample?
         private var firstTick: ReplayLayoutSample?
 
-        init() {
+        init(measureRefreshes: Bool) {
+            ticks.reserveCapacity(64)
+            if measureRefreshes { callbacks.reserveCapacity(64) }
             timer.schedule(deadline: .now() + .milliseconds(8), repeating: .milliseconds(8), leeway: .milliseconds(1))
             timer.setEventHandler { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.ticks.append(ProcessInfo.processInfo.systemUptime)
-                    if self.firstTick == nil { self.firstTick = ReplayLayoutSample() }
+                    if self.firstTick == nil || measureRefreshes {
+                        let sample = ReplayLayoutSample()
+                        if self.firstTick == nil { self.firstTick = sample }
+                        if measureRefreshes { self.callbacks.append(sample) }
+                    }
                 }
             }
             timer.resume()
+        }
+
+        func report(_ refresh: ReplayRefresh, start: Double, load: Int) {
+            var line = "Mac playback tick load=\(load) atMS=\((refresh.time - start) * 1000) "
+                + refresh.returned.interval(since: refresh.before, name: "refresh")
+            if let layout = refresh.layout {
+                line += " " + layout.interval(since: refresh.returned, name: "layout")
+            }
+            if let callback = callbacks.first(where: { $0.uptime >= refresh.returned.uptime }) {
+                line += " " + callback.interval(since: refresh.returned, name: "toCallback")
+            }
+            print(line)
         }
 
         static func longestInterval(
@@ -430,6 +469,11 @@ private final class ReplayRead: @unchecked Sendable {
     #if os(macOS)
         let windowed = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WINDOW"] == "1"
         let refreshDuringLoad = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_REFRESH"] == "1"
+        let firstDelay = try #require(Int(ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIRST_REFRESH_MS"] ?? "33"))
+        try #require((1...33).contains(firstDelay))
+        let advancePeer = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_PREROLL"] == "1"
+        let layoutAfterRefresh = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_REFRESH_LAYOUT"] == "1"
+        try #require(!(advancePeer || layoutAfterRefresh) || (windowed && refreshDuringLoad))
     #else
         let windowed = false
     #endif
@@ -544,8 +588,33 @@ private final class ReplayRead: @unchecked Sendable {
             let cue = timing.map { ReplayCueProbe(timing: $0) }
             try #require(cue == nil || windowed)
             let window = windowed ? try makeReplayWindow(model: model, cue: cue) : nil
+            // Advance the offline loop during the existing wait for the window to settle.
+            func settleWindow(milliseconds: Int) async throws {
+                guard advancePeer else {
+                    try await Task.sleep(for: .milliseconds(milliseconds))
+                    return
+                }
+                let clock = ContinuousClock()
+                let start = clock.now
+                let end = start + .milliseconds(milliseconds)
+                let block = 512.0 / playback.core.sampleRate
+                var nextRefresh = start + .milliseconds(33)
+                var count = 0
+                while clock.now < end {
+                    _ = playback.core.renderOffline(frames: 512)
+                    count += 1
+                    if clock.now >= nextRefresh {
+                        model.refreshPlayback()
+                        nextRefresh = clock.now + .milliseconds(33)
+                    }
+                    try await clock.sleep(until: min(start + .seconds(Double(count) * block), end))
+                }
+                let peer = try #require(playback.core.snapshot()?.b)
+                try #require(peer.generation == before.generation && peer.phase == .playing && peer.loopEnabled)
+                print("Mac peer pre-roll ms=\(milliseconds) blocks=\(count) frame=\(peer.sourceFrame)")
+            }
             if let window {
-                try await Task.sleep(for: .milliseconds(700))
+                try await settleWindow(milliseconds: 700)
                 window.contentView?.layoutSubtreeIfNeeded()
             }
         #endif
@@ -577,18 +646,19 @@ private final class ReplayRead: @unchecked Sendable {
             #if os(macOS)
                 if let window {
                     window.contentView?.layoutSubtreeIfNeeded()
-                    try await Task.sleep(for: .milliseconds(350))
+                    try await settleWindow(milliseconds: 350)
                     window.contentView?.layoutSubtreeIfNeeded()
                 }
-                let monitor = windowed ? ReplayMainQueue() : nil
+                let monitor = windowed ? ReplayMainQueue(measureRefreshes: refreshDuringLoad) : nil
                 // Follow the playback monitor cadence while the other deck advances offline.
-                var refreshes = 0
+                var refreshes: [ReplayRefresh] = []
+                if refreshDuringLoad { refreshes.reserveCapacity(8) }
                 let refresh = refreshDuringLoad ? Task { @MainActor in
                     while !Task.isCancelled {
-                        do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
+                        let delay = refreshes.isEmpty ? firstDelay : 33
+                        do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
                         guard !Task.isCancelled else { return }
-                        model.refreshPlayback()
-                        refreshes += 1
+                        refreshes.append(ReplayRefresh(model: model, layoutWindow: layoutAfterRefresh ? window : nil))
                     }
                 } : nil
                 defer { refresh?.cancel() }
@@ -628,8 +698,7 @@ private final class ReplayRead: @unchecked Sendable {
             #if os(macOS)
                 if let refresh {
                     refresh.cancel()
-                    print("Mac playback refreshes load=\(ordinal) count=\(refreshes)")
-                    #expect(refreshes >= 2)
+                    #expect(refreshes.count >= 2)
                 }
             #endif
             if windowed {
@@ -655,6 +724,10 @@ private final class ReplayRead: @unchecked Sendable {
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             #if os(macOS)
                 monitor?.finish(from: start, commit: finish, writesFinished: writesFinished, load: ordinal)
+                if refreshDuringLoad {
+                    print("Mac playback refreshes load=\(ordinal) count=\(refreshes.count) firstDelayMS=\(firstDelay)")
+                    for sample in refreshes { monitor?.report(sample, start: start, load: ordinal) }
+                }
                 try cue?.check(load: ordinal, start: start, commit: finish, actual: state.b.mixer.cue)
                 if withHints { #expect(model.library.track(for: item.source)?.grid?.bpm == 124) }
             #endif
