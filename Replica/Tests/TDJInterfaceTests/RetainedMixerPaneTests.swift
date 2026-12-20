@@ -5,6 +5,101 @@ import Testing
 
 @testable import TDJInterface
 
+#if os(macOS)
+    import AppKit
+    import SwiftUI
+
+    @Test(arguments: [DeckID.a, .b]) @MainActor func deckPanelReplacementRetainsFaderSpaceWhilePending(
+        deck: DeckID
+    ) async throws {
+        let (model, root) = try await browserFreezeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaults = UserDefaults.standard
+        let key = DeckToolSettings.tempoFader
+        let previous = defaults.object(forKey: key)
+        defaults.set(true, forKey: key)
+        defer {
+            if let previous { defaults.set(previous, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+        let panels = DeckPanelPresentation()
+        let frame = CGRect(x: 0, y: 0, width: 1004, height: 344)
+        let host = NSHostingView(rootView: DeckView(model: model, deck: deck, panels: panels)
+            .frame(width: frame.width, height: frame.height))
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        try #require(panels.controlsEnabled == (deck == .a))
+        let changes = BrowserFreezeCounter()
+        withObservationTracking {
+            _ = panels.geometry(width: frame.width, height: frame.height)
+        } onChange: { changes.increment() }
+        model.pendingNativeSelection[deck] = MusicLibraryItem(
+            source: .init(platform: .iosMusic, persistentID: "replacement"), title: "Next", artist: "Fixture",
+            assetURL: URL(string: "ipod-library://item/replacement"), availability: .available)
+        host.layoutSubtreeIfNeeded()
+        #expect(!panels.controlsEnabled)
+        #expect(changes.value == 0)
+        model.pendingNativeSelection[deck] = nil
+        host.layoutSubtreeIfNeeded()
+        #expect(panels.controlsEnabled == (deck == .a))
+        #expect(changes.value == 0)
+        window.contentView = nil
+        await model.finishForShutdown()
+    }
+#endif
+
+@Test @MainActor func deckPanelReplacementKeepsClosedGeometryAndCancelsHandles() {
+    let panels = DeckPanelPresentation()
+    panels.configure(width: 1004, portrait: false)
+    panels.setTrackAvailable(true)
+    let changes = BrowserFreezeCounter()
+    let before = PerformancePanel.allCases.map { panels.presentationID(for: $0) }
+    withObservationTracking {
+        _ = panels.geometry(width: 1004, height: 240)
+        _ = panels.isDragging
+        _ = panels.effectsVisible
+        _ = panels.mixerVisible
+    } onChange: { changes.increment() }
+    panels.setTrackAvailable(false)
+    #expect(changes.value == 0)
+    #expect(!panels.controlsEnabled && !panels.effectsInput.isEnabled && !panels.mixerInput.isEnabled)
+    for (kind, original) in zip(PerformancePanel.allCases, before) {
+        #expect(panels.presentationID(for: kind) != original)
+        panels.toggle(kind)
+        #expect(!panels.isPresented(kind))
+    }
+    panels.setTrackAvailable(true)
+    panels.toggleMixer()
+    #expect(changes.value == 1)
+    #expect(panels.mixerVisible && panels.mixerInput.isEnabled)
+}
+
+@Test @MainActor func deckPanelReplacementClosesRestoredPanelsAndCancelsActiveInput() {
+    let panels = DeckPanelPresentation()
+    panels.configure(width: 1004, portrait: false)
+    panels.setTrackAvailable(true)
+    panels.toggleMixer()
+    #expect(panels.mixerInput.isEnabled)
+    var cancellations = 0
+    let handle = panels.mixerInput.register { cancellations += 1 }
+    defer { panels.mixerInput.unregister(handle) }
+    panels.begin(.mixer)
+    panels.update(.mixer, translation: -32)
+    #expect(panels.isDragging)
+    panels.setTrackAvailable(false)
+    #expect(cancellations == 1)
+    #expect(!panels.isDragging && !panels.mixerInput.isEnabled)
+    #expect(!panels.extraVisible && !panels.effectsVisible && !panels.mixerVisible)
+    panels.setTrackAvailable(true)
+    panels.update(.mixer, translation: 112)
+    panels.end(.mixer, velocity: 800)
+    #expect(!panels.isDragging && !panels.mixerVisible)
+}
+
 @Test @MainActor func deckPanelShortcutTogglesDrawersAndCancelsFilterBeforeShowingEQ() {
     let panels = DeckPanelPresentation()
     panels.configure(width: 1000, portrait: false)

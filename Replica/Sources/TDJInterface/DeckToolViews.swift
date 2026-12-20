@@ -38,6 +38,7 @@ struct LoopSizeReadout: View {
 
 /// Vertical tempo fader with a ± percent readout. Up is faster.
 struct DeckTempoFader: View {
+    static let width = 64.0
     @Bindable var model: ReplicaModel
     let deck: DeckID
     /// Fader travel, in percent each way.
@@ -67,7 +68,7 @@ struct DeckTempoFader: View {
                     }
                 ).onTapGesture(count: 2) { model.setDeckTempo(percent: 0, deck: deck) }
             }
-        }.padding(.vertical, 8).frame(width: 64).bevelPanel(cornerRadius: 4, sunken: true).accessibilityElement()
+        }.padding(.vertical, 8).frame(width: Self.width).bevelPanel(cornerRadius: 4, sunken: true).accessibilityElement()
             .accessibilityLabel("Tempo fader for deck \(deck.rawValue.uppercased())").accessibilityValue(
                 String(format: "%+.1f percent", percent)
             ).accessibilityAdjustableAction { direction in

@@ -3,7 +3,7 @@ import SwiftUI
 struct TouchPanelHandle: View {
     let presented: Bool
     let maximumExtent: Double
-    let presentationID: UUID
+    let presentationID: UUID?
     var edge = TouchPanelEdge.bottom
     var title = "LIBRARY"
     var accessibilityName = "Music library"

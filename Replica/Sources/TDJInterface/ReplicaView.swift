@@ -709,8 +709,12 @@ private struct DeckPanelHorizontalBounds: Shape {
             height: max(0, size.height - inset - bottomPadding),
             hotcues: showsHotcues,
             compactControls: track != nil || selection != nil, editing: editing, previewStripHeight: previewStripHeight)
-        let availableWidth = max(0, size.width - (tempoFader && track != nil ? 68 : 0))
-        let sizes = panels.geometry(width: availableWidth, height: layout.waveformHeight, inlineControls: true)
+        let faderGap = 4.0
+        let reserveFader = tempoFader && (track != nil || selection != nil)
+        // Prepare the panel limits before the first load. An empty deck still fills the workspace.
+        let panelWidth = max(0, size.width - (tempoFader ? DeckTempoFader.width + faderGap : 0))
+        let sizes = panels.geometry(
+            width: reserveFader ? panelWidth : size.width, height: layout.waveformHeight, inlineControls: true)
         let frozenControlsWidth = track != nil && model.frozen.contains(deck) && !editing && superSlicer ? 44.0 : 0
         let waveformAxis = CGRect(
             x: sizes.waveform.minX + frozenControlsWidth, y: 0,
@@ -757,7 +761,7 @@ private struct DeckPanelHorizontalBounds: Shape {
             }.frame(height: layout.headerHeight, alignment: .top).background(
                 DeckSectionHeader(model: model, deck: deck, visibleSeconds: zoom.wrappedValue, waveform: waveformAxis)
             ).clipped()
-            HStack(spacing: 4) {
+            HStack(spacing: faderGap) {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         SlidingDeckPanel(
@@ -808,7 +812,13 @@ private struct DeckPanelHorizontalBounds: Shape {
                             .allowsHitTesting(layout.hotcueHeight >= 44).protectsFrontDeckSwipe()
                     }
                 }.frame(width: sizes.mainWidth)
-                if tempoFader && track != nil { DeckTempoFader(model: model, deck: deck) }
+                if reserveFader {
+                    if track != nil {
+                        DeckTempoFader(model: model, deck: deck)
+                    } else {
+                        Color.clear.frame(width: DeckTempoFader.width).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
             }.frame(height: layout.waveformHeight + layout.hotcueHeight)
             let controlInset = min(previewControlInset, max(0, layout.footerHeight - 24))
             Group {
@@ -829,18 +839,18 @@ private struct DeckPanelHorizontalBounds: Shape {
         ).animation(
             reduceMotion || panels.isDragging ? nil : .smooth(duration: 0.22), value: sizes.mixerContent.width
         ).onAppear {
-            panels.configure(width: availableWidth, portrait: portrait, handleExtent: sideHandleExtent)
+            panels.configure(width: panelWidth, portrait: portrait, handleExtent: sideHandleExtent)
             panels.setTrackAvailable(track != nil)
             sectionPanel.configure(height: size.height, portrait: portrait, handleExtent: handleExtent)
             if snapshotEffects && !effectsVisible { panels.toggleEffects() }
             if snapshotMixer && !mixerVisible { panels.toggleMixer() }
-        }.onChange(of: availableWidth) { _, width in
+        }.onChange(of: panelWidth) { _, width in
             panels.configure(width: width, portrait: portrait, handleExtent: sideHandleExtent)
         }.onChange(of: portrait) { _, value in
-            panels.configure(width: availableWidth, portrait: value, handleExtent: sideHandleExtent)
+            panels.configure(width: panelWidth, portrait: value, handleExtent: sideHandleExtent)
             sectionPanel.configure(height: size.height, portrait: value, handleExtent: handleExtent)
         }.onChange(of: handleExtent) { _, value in
-            panels.configure(width: availableWidth, portrait: portrait, handleExtent: sideHandleExtent)
+            panels.configure(width: panelWidth, portrait: portrait, handleExtent: sideHandleExtent)
             sectionPanel.configure(height: size.height, portrait: portrait, handleExtent: value)
         }.onChange(of: size.height) { _, height in
             sectionPanel.configure(height: height, portrait: portrait, handleExtent: handleExtent)
@@ -899,7 +909,7 @@ private struct DeckPanelHorizontalBounds: Shape {
     private func panelHandle(_ kind: PerformancePanel, edge: TouchPanelEdge, title: String) -> some View {
         TouchPanelHandle(
             presented: panels.isPresented(kind), maximumExtent: panels.maximum(kind),
-            presentationID: panels.presentationID(for: kind), edge: edge, title: title,
+            presentationID: track == nil ? nil : panels.presentationID(for: kind), edge: edge, title: title,
             accessibilityName: "Deck \(deck.rawValue.uppercased()) \(title)",
             canToggle: kind != .extra || panels.extraVisible || panels.maximum(.extra) >= 144,
             atStop: TactileFeedback.isEnabled && panels.isAtStop(kind),

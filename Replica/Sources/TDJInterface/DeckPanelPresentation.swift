@@ -49,14 +49,17 @@ enum DeckPanelShortcut: Equatable {
     func setTrackAvailable(_ available: Bool) {
         guard available != hasTrack else { return }
         hasTrack = available
-        if !available {
-            for kind in PerformancePanel.allCases {
-                sizing.cancel(kind)
-                sizing.setPresented(kind, false)
-                commands[kind] = UUID()
-            }
-            updateGates()
+        guard !available else { return }
+        // Cancelling a drag can restore a panel. Finish all cancellations before closing the panels.
+        if sizing.isDragging || !dragWasPresented.isEmpty {
+            for kind in PerformancePanel.allCases { sizing.cancel(kind) }
+            dragWasPresented.removeAll()
         }
+        for kind in PerformancePanel.allCases where sizing.isPresented(kind) {
+            sizing.setPresented(kind, false)
+        }
+        for kind in PerformancePanel.allCases { commands[kind] = UUID() }
+        updateGates()
     }
     func toggle(_ kind: PerformancePanel) {
         guard hasTrack else { return }
