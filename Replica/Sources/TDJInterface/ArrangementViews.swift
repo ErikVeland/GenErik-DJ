@@ -56,6 +56,34 @@ struct ArrangementColourRegion {
     }
 }
 
+// Grid editing replaces the section label while the deck still needs its saved cues.
+@MainActor struct DeckArrangementPreparation: ViewModifier {
+    let model: ReplicaModel
+    let deck: DeckID
+
+    private struct Request: Equatable {
+        let track: String
+        let load: UUID?
+        let hasWaveform: Bool
+        let waveformCache: UUID?
+    }
+
+    private var request: Request? {
+        guard !model.isPreparingTrack(deck), let track = model.track(deck) else { return nil }
+        return Request(
+            track: track.id, load: model.loadIdentity(deck), hasWaveform: !track.analysis.waveform.isEmpty,
+            waveformCache: model.nativeWaveformCacheReady[deck])
+    }
+
+    func body(content: Content) -> some View {
+        let current = request
+        content.task(id: current) {
+            guard let current, current == request else { return }
+            await model.prepareArrangement(deck: deck)
+        }
+    }
+}
+
 @MainActor struct ArrangementDeckStrip: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
@@ -96,16 +124,7 @@ struct ArrangementColourRegion {
             }
         }.font(.system(size: 11, weight: .semibold, design: .monospaced)).padding(.horizontal, inHeader ? 0 : 8).frame(
             height: rowHeight
-        ).background(inHeader ? Color.clear : PerformancePalette.sunken).task(id: preparationKey) {
-            await model.prepareArrangement(deck: deck)
-        }
-    }
-    private var preparationKey: String {
-        guard let track = model.track(deck) else { return "" }
-        return track.id
-            + (model.isPreparingTrack(deck)
-                ? "-loading" : track.analysis.waveform.isEmpty ? "-waiting" : "-ready")
-            + (model.nativeWaveformCacheReady[deck]?.uuidString ?? "")
+        ).background(inHeader ? Color.clear : PerformancePalette.sunken)
     }
 }
 

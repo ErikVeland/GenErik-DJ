@@ -122,6 +122,52 @@
         await model.finishForShutdown()
     }
 
+    @Test(arguments: [false, true]) @MainActor
+    func savedSectionsLoadWithEitherDeckHeader(editing: Bool) async throws {
+        let (model, root, track) = try await presentationFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.load(trackID: track.id, deck: .b)
+        await model.playbackLoads?.value
+        model.pressPlay(deck: .b)
+        _ = model.playback.core.renderOffline(frames: 512)
+        model.refreshPlayback()
+        let peer = try #require(model.playback.core.snapshot()?.b)
+        try #require(peer.phase == .playing)
+        let end = Double(track.analysis.frameCount)
+        let saved = TrackArrangement(
+            sections: [.init(start: 0, end: end, role: .intro)], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
+        let cache = ArrangementCache(
+            version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
+            configuration: track.analysis.configurationID, context: .init(track: track), arrangement: saved,
+            automaticCues: SectionCueAllocator.allocate(sections: saved.sections, existing: [:], alreadyPrepared: false))
+        try cache.write(to: model.arrangementURL(track.id))
+        let manual = PerformanceCue(frame: 1234)
+        model.performance.cues[track.id] = [3: manual]
+        if editing { model.toggleGridEditing(deck: .a) }
+        try #require(model.arrangements[track.id] == nil)
+        model.nativeMusic.closed = false
+
+        let view = DeckView(model: model, deck: .a, panels: DeckPanelPresentation())
+        let host = NSHostingView(rootView: view.frame(width: 1000, height: 320))
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 320)
+        let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = bounds
+        host.layoutSubtreeIfNeeded()
+        let deadline = ContinuousClock.now + .seconds(1)
+        while model.arrangements[track.id] == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.editing.contains(.a) == editing)
+        #expect(model.arrangements[track.id] == saved)
+        #expect(model.performance.cues[track.id]?[0]?.frame == 0)
+        #expect(model.performance.cues[track.id]?[3] == manual)
+        #expect(model.playback.core.snapshot()?.b.generation == peer.generation)
+        #expect(model.playback.core.snapshot()?.b.phase == .playing)
+        window.contentView = nil
+        await model.finishForShutdown()
+    }
+
     @Test @MainActor func liveLibraryDismissalRestoresBothDeckHeaders() async throws {
         let (model, root, track) = try await presentationFixture()
         defer { try? FileManager.default.removeItem(at: root) }

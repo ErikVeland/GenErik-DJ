@@ -709,7 +709,8 @@ private struct DeckPanelHorizontalBounds: Shape {
     var body: some View {
         GeometryReader { deckSpace in
             content(size: deckSpace.size)
-        }.zIndex(effectsVisible || snapshotEffects ? 1 : 0).onChange(of: track?.id, initial: true) { _, _ in
+        }.modifier(DeckArrangementPreparation(model: model, deck: deck))
+        .zIndex(effectsVisible || snapshotEffects ? 1 : 0).onChange(of: track?.id, initial: true) { _, _ in
             panels.setTrackAvailable(track != nil)
             sectionPanel.validate(trackID: track?.id, loadID: model.loadIdentity(deck))
         }.onChange(of: model.frozen.contains(deck)) { _, enabled in

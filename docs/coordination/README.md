@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, grid editing.** [The deck now reads saved sections even when the grid editor replaces the label](r1195-pending-layout.md). All 64 Mac loads retained the mix cues. The worst early cue response took 25.47 ms.
+
 **21 December, repeat loads.** [The worst early cue took 25.82 ms to reach SwiftUI](r1194-refresh-cost.md). The 256-load Mac replay retained the playing loop. Skipping either extra refresh failed to improve the slow cue count.
 
 **21 December, local recovery.** [The Mac restored the pending arrangement after a failed request](r1193-local-recovery.md). The reader kept the page position. Both reply orders matched the earlier 152 recordings.
