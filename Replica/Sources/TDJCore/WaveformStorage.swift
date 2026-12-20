@@ -48,7 +48,7 @@ enum WaveformStorage {
             try read(from: directory.appendingPathComponent(reference), analysis: track.analysis))
         return hydrated
     }
-    static func hydrateAsync(_ track: Track, directory: URL) async throws -> Track {
+    static func hydrateAsync(_ track: Track, directory: URL, preparedSource: URL? = nil) async throws -> Track {
         guard track.analysis.waveform.isEmpty, let reference = track.analysis.waveformReference else { return track }
         do {
             return try await worker.run { check in
@@ -56,17 +56,20 @@ enum WaveformStorage {
                 return try hydrate(track, directory: directory)
             }
         } catch is CancellationError { throw CancellationError() } catch {
-            guard validReference(track.analysis), track.id.count == 64, track.id.allSatisfy(\.isHexDigit),
+            // A native registration can keep its library ID when the full analysis supplies the audio hash.
+            let expected = track.analysis
+            let validNativeID = track.nativePlaybackIdentity.map { $0.count == 64 && $0.allSatisfy(\.isHexDigit) } ?? false
+            guard validReference(expected), track.id.count == 64, track.id.allSatisfy(\.isHexDigit),
+                track.id == expected.contentSHA256 || validNativeID,
                 track.mediaFilename == (track.mediaFilename as NSString).lastPathComponent, track.mediaFilename != ".",
                 track.mediaFilename != "..", !track.mediaFilename.isEmpty
             else { throw error }
-            let source = directory.deletingLastPathComponent().appendingPathComponent("Media", isDirectory: true)
+            let source = preparedSource ?? directory.deletingLastPathComponent().appendingPathComponent("Media", isDirectory: true)
                 .appendingPathComponent(track.mediaFilename)
-            let rebuilt = try await AnalysisWorker.shared.rebuildWaveform(url: source, matching: track.analysis)
-            let expected = track.analysis
-            guard rebuilt.contentSHA256 == track.id, rebuilt.configurationID == expected.configurationID,
-                rebuilt.implementation == expected.implementation, rebuilt.sampleRate == expected.sampleRate,
-                rebuilt.frameCount == expected.frameCount, rebuilt.waveformFramesPerBin == expected.waveformFramesPerBin
+            let rebuilt = try await AnalysisWorker.shared.rebuildWaveform(url: source, matching: expected)
+            guard AnalysisAudioIdentity(rebuilt) == AnalysisAudioIdentity(expected),
+                rebuilt.configurationID == expected.configurationID, rebuilt.implementation == expected.implementation,
+                rebuilt.waveformFramesPerBin == expected.waveformFramesPerBin
             else {
                 throw CoreError.invalidWorkspace(
                     "The waveform cache cannot be rebuilt with this analysis version. Original audio and preparation were retained."
@@ -156,5 +159,10 @@ extension WorkspaceStore {
     }
     public func hydrateAsync(_ track: Track) async throws -> Track {
         try await WaveformStorage.hydrateAsync(track, directory: waveformDirectory)
+    }
+    package func restoreNativeWaveform(_ track: Track, from source: URL) async throws {
+        guard track.nativeLibraryOnly == true, track.analysis.waveformDecodedFrames == nil,
+            CloudPreparationArchive.hasAudioIdentity(track) else { return }
+        _ = try await WaveformStorage.hydrateAsync(track, directory: waveformDirectory, preparedSource: source)
     }
 }

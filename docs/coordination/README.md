@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, waveform repair.** [The Mac reopened both copies of the 77-minute recording](r1181-native-waveform-repair.md). All 80 separate loads of the 64-minute mix delivered cue changes to SwiftUI before commit. The longest queue gap took 19.34 ms.
+
 **21 December, pool coverage.** [The Mac separated rhythm coverage from bar analysis](r1180-archive-bars.md). It also restored sections and usable cues for 45 of 48 earlier registrations.
 
 **21 December, waveform cache.** [Both long recordings now fit in the original cache](r1179-waveform-cache.md). In a separate test all 96 prepared loads retained their sections and cues.

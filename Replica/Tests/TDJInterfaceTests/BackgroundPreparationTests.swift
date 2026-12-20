@@ -55,11 +55,17 @@ import Testing
     #expect(
         !FileManager.default.fileExists(atPath: workspace.appendingPathComponent("analysis-measurements.jsonl").path))
 
-    provider.beforePreparation = nil
+    var resumedReads = [NativeMusicAnalysisQueue.Pass]()
+    provider.beforePreparation = { [weak model] _ in
+        resumedReads.append(try #require(model?.nativeMusic.activePass))
+    }
     model.setLibraryAnalysisBackgrounded(false)
     await model.openNativeMusicLibrary()
     await model.flushNativeMusicAnalysis()
-    #expect(provider.preparations == 3)
+    let expected: [NativeMusicAnalysisQueue.Pass] = AnalysisExecution.supportsAcceleration
+        ? [.matching, .deep, .structure] : [.matching, .structure]
+    #expect(resumedReads == expected)
+    #expect(provider.preparations == 1 + expected.count)
     #expect(model.preparedTrack(for: item) != nil)
     let measurements = try measuredAttempts(workspace)
     #expect(measurements.first?.attemptID == interrupted.attemptID)
@@ -101,6 +107,55 @@ private func clockItem(_ id: String, duration: Double) -> MusicLibraryItem {
     .init(
         source: .init(platform: .iosMusic, persistentID: id), title: "Clock \(id)", artist: "Fixture",
         duration: duration, assetURL: clockFixture(), availability: .available)
+}
+
+@Test @MainActor func idleMatchingRestoresOnlyMissingNativeWaveforms() async throws {
+    let item = clockItem("repair", duration: 16)
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? files.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let opening = clockFixture().deletingLastPathComponent().appendingPathComponent("clock-b-120.wav")
+    var track = try Track(title: item.title, mediaFilename: "opening.native",
+                          analysis: AudioAnalyzer.waveformOnly(url: opening))
+    track.nativePlaybackIdentity = track.id
+    track.nativeLibraryOnly = true
+    track.musicLibrarySources = [item.source]
+    track.analysis = try AudioAnalyzer.waveformOnly(url: clockFixture())
+    track.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 12, sampleRate: track.analysis.sampleRate)
+    track.preparation.gridLocked = true
+    track.preparation.correctedKey = .init(tonic: 5, mode: .minor)
+    try #require(!track.needsCurrentLibraryAnalysis && track.id != track.analysis.contentSHA256)
+    var snapshot = LibrarySnapshot()
+    snapshot.tracks = [track]
+    let original = try #require(try store.save(snapshot).tracks.first)
+    let cache = try #require(original.analysis.waveformReference)
+    try files.removeItem(at: store.waveformDirectory.appendingPathComponent(cache))
+    enum Step { case cancelled, repair, reopen }
+    for step in [Step.cancelled, .repair, .reopen] {
+        let provider = ClockMusicLibrary([item])
+        let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true),
+                                     musicLibraryProvider: provider, automaticTraktorSources: [])
+        var matchingReads = 0
+        provider.beforePreparation = { [weak model] _ in
+            guard model?.analysisProgress?.title.hasSuffix(NativeMusicAnalysisQueue.Pass.matching.title) == true
+            else { throw MusicLibraryError.missingAudio }
+            matchingReads += 1
+            if step == .cancelled { model?.beginNativeMusicShutdown() }
+        }
+        await model.openNativeMusicLibrary()
+        await model.flushNativeMusicAnalysis()
+        await model.finishForShutdown()
+        #expect(matchingReads == (step == .reopen ? 0 : 1))
+        let saved = try #require(try store.load(includeWaveforms: false).track(id: track.id))
+        #expect(saved.preparation == original.preparation)
+        #expect(saved.musicLibrarySources == original.musicLibrarySources)
+        if step == .cancelled {
+            #expect(!files.fileExists(atPath: store.waveformDirectory.appendingPathComponent(cache).path))
+            continue
+        }
+        #expect(try store.hydrate(saved).analysis.waveform == track.analysis.waveform)
+    }
 }
 
 @Test @MainActor func libraryChecksShortTracksFirstAndSavesMatchingBeforeStructure() async throws {

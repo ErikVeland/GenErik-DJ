@@ -163,3 +163,42 @@ private func storageContext(_ library: LibrarySnapshot) -> SuggestionContext {
     #expect(restored.analysis.waveformReference == filename)
     #expect(try store.hydrate(track).analysis.waveform == restored.analysis.waveform)
 }
+
+@Test func nativeWaveformRepairUsesTheRegisteredAudioAndRetainsTheLibraryID() async throws {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let fixtures = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures")
+    let source = fixtures.appendingPathComponent("clock-a-120.wav")
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? files.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    var saved = try storageTrack(42)
+    saved.analysis = try AudioAnalyzer.waveformOnly(url: source)
+    saved.nativePlaybackIdentity = saved.id
+    saved.nativeLibraryOnly = true
+    saved.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 12, sampleRate: saved.analysis.sampleRate)
+    saved.preparation.gridLocked = true
+    var library = LibrarySnapshot()
+    library.tracks = [saved]
+    let track = try #require(try store.save(library).tracks.first)
+    let bins = saved.analysis.waveform
+    try #require(track.id != track.analysis.contentSHA256 && !bins.isEmpty)
+    let reference = try #require(track.analysis.waveformReference)
+    let cache = store.waveformDirectory.appendingPathComponent(reference)
+    let media = store.mediaDirectory.appendingPathComponent(track.mediaFilename)
+    try files.removeItem(at: cache)
+    try files.copyItem(at: fixtures.appendingPathComponent("clock-b-120.wav"), to: media)
+    await #expect(throws: (any Error).self) { try await store.hydrateAsync(track) }
+    #expect(!files.fileExists(atPath: cache.path))
+    try files.removeItem(at: media)
+    try files.copyItem(at: source, to: media)
+    var unregistered = track
+    unregistered.nativePlaybackIdentity = nil
+    await #expect(throws: (any Error).self) { try await store.hydrateAsync(unregistered) }
+    #expect(!files.fileExists(atPath: cache.path))
+    let repaired = try await store.hydrateAsync(track)
+    #expect(repaired.id == track.id && repaired.nativePlaybackIdentity == track.nativePlaybackIdentity)
+    #expect(repaired.preparation == track.preparation && repaired.analysis.waveform == bins)
+    #expect(try store.hydrate(track) == repaired)
+}
