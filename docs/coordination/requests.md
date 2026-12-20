@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1210 | Load response | Remove repeated formatting from arrangement paths on the deck and in the pool. | [All 6,036 paths matched](r1210-arrangement-paths.md). The Mac still recorded 14 late cues and 42 long gaps in 96 loads. Check both screens and touch after the hold. |
 | R1209 | Pool matching | Recover saved sections after a load interrupts the cache write, even before rhythm arrives. | [The Mac restored all 280 interrupted copies from saved replies](r1209-pending-sections.md). Check the current device cache after the hold. |
 | R1208 | UI response | Keep the mix badge and show the artist once when loading. | [Both decks passed the header check](r1208-pending-header.md). The Mac recorded 17 late cues and 65 long gaps in 192 loads. Check the first layout on A10X after the hold. |
 | R1207 | Pool matching | Reuse the saved arrangement when analysing the same audio again. | [The Mac accepted 12 of 12 repeated grids after the change and 10 before](r1207-repeatable-grid.md). Check the installed results on the iPad after the hold. |

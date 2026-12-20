@@ -3,6 +3,18 @@ import Testing
 
 @testable import TDJCore
 
+@Test func arrangementPathsKeepTheSavedUTF8Filenames() {
+    let root = URL(fileURLWithPath: "/Music Library", isDirectory: true)
+    for (id, filename) in [
+        ("09af", "30396166"), ("../A:B", "2e2e2f413a42"), ("É🎧", "c389f09f8ea7"),
+        ("E\u{301}", "45cc81"), ("\u{0}\t\n", "00090a"),
+    ] {
+        let url = CloudPreparationVault.arrangementURL(root: root, trackID: id)
+        #expect(url.path == "/Music Library/Arrangements/\(filename).json")
+        #expect(!url.hasDirectoryPath)
+    }
+}
+
 @Test func cloudPreparationRetainsManualEditsAndClearedCues() throws {
     var track = try syntheticTrack("a", bpm: 120)
     track.preparation.gridIsManual = true

@@ -237,8 +237,17 @@ public struct CloudPreparationVault: Sendable {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
     public static func arrangementURL(root: URL, trackID: String) -> URL {
-        let safeID = trackID.utf8.map { String(format: "%02x", $0) }.joined()
-        return root.appendingPathComponent("Arrangements").appendingPathComponent(safeID + ".json")
+        // Preserve the UTF-8 bytes of each saved ID, including leading zeros.
+        let digits = Array("0123456789abcdef".utf8)
+        var filename: [UInt8] = []
+        filename.reserveCapacity(trackID.utf8.count * 2 + 5)
+        for byte in trackID.utf8 {
+            filename.append(digits[Int(byte >> 4)])
+            filename.append(digits[Int(byte & 15)])
+        }
+        filename.append(contentsOf: ".json".utf8)
+        return root.appendingPathComponent("Arrangements", isDirectory: true)
+            .appendingPathComponent(String(decoding: filename, as: UTF8.self), isDirectory: false)
     }
 
     public static func capture(store: WorkspaceStore, track: Track, performance: PerformancePreparation) throws

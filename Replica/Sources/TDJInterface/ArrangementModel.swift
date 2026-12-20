@@ -98,9 +98,7 @@ extension ReplicaModel {
     }
 
     func arrangementURL(_ id: String) -> URL {
-        let safeID = id.utf8.map { String(format: "%02x", $0) }.joined()
-        return store.root.appendingPathComponent("Arrangements", isDirectory: true).appendingPathComponent(
-            safeID + ".json")
+        CloudPreparationVault.arrangementURL(root: store.root, trackID: id)
     }
     private func readArrangementCache(track: Track) async -> ArrangementCache? {
         let url = arrangementURL(track.id)

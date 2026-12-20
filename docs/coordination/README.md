@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, arrangement paths.** [The deck and pool use one filename function](r1210-arrangement-paths.md). All earlier paths matched. Of 42 long queue gaps in the Mac replay, 36 began at selection.
+
 **21 December, pool recovery.** [The reader can restore sections offline before deep rhythm arrives](r1209-pending-sections.md). The Mac recovered 280 interrupted copies in three temporary libraries. The failed request kept the page position.
 
 **21 December, pending header.** [Both decks show the artist once and keep the mix badge](r1208-pending-header.md). The worst Mac cue callback took 20.13 ms. Run order limits the comparison.
