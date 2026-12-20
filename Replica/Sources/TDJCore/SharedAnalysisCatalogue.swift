@@ -26,15 +26,9 @@ public enum SharedAnalysisCatalogue {
         structureStatus: (Track) -> StructureStatus
     ) -> Page {
         var page = Page()
-        var sources = Set<String>()
-        if includeOtherDownloads {
-            guard catalog.onDeviceItemCount > 0 else { return page }
-        } else {
-            for playlist in catalog.playlists { sources.formUnion(playlist.itemIDs) }
-            guard !sources.isEmpty else { return page }
-        }
+        guard includeOtherDownloads ? catalog.onDeviceItemCount > 0 : !catalog.playlists.isEmpty else { return page }
         func eligible(_ source: MusicLibrarySource) -> Bool {
-            includeOtherDownloads ? catalog.containsDownload(source) : sources.contains(source.id)
+            includeOtherDownloads ? catalog.containsDownload(source) : catalog.containsPlaylistDownload(source)
         }
         let first = tracks.indices.contains(start) ? start : 0
         var inspected = 0
@@ -75,17 +69,13 @@ public enum SharedAnalysisCatalogue {
             track.analysis.deepBeatAnalysis == nil ? Self.recordName(for: track.analysis) : nil
         }
     ) -> [String: [Track]] {
-        var playlistSources = Set<String>()
-        for playlist in catalog.playlists {
-            playlistSources.formUnion(playlist.itemIDs)
-        }
-        guard !playlistSources.isEmpty else { return [:] }
+        guard !catalog.playlists.isEmpty else { return [:] }
 
         var targets: [String: [Track]] = [:]
         for track in tracks {
             guard !excluding.contains(track.id),
                 CloudPreparationArchive.hasAudioIdentity(track),
-                track.musicLibrarySources?.contains(where: { playlistSources.contains($0.id) }) == true
+                track.musicLibrarySources?.contains(where: catalog.containsPlaylistDownload) == true
             else { continue }
 
             guard let name = recordName(track), !checked.contains(name),

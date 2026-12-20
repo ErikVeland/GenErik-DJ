@@ -55,6 +55,35 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
     #expect(all.names.count <= SharedAnalysisCatalogue.batchSize)
 }
 
+@Test func sharedCatalogueKeepsTheLocalCopyWhenAnUnavailableRowComesFirst() throws {
+    let track = try sharedTrack(1)
+    let source = try #require(track.musicLibrarySources?.first)
+    let remote = MusicLibraryItem(
+        source: source, title: "Remote", artist: "", assetURL: nil, availability: .notDownloaded)
+    let local = MusicLibraryItem(
+        source: source, title: "Local", artist: "", assetURL: URL(fileURLWithPath: "/fixture.caf"),
+        availability: .available)
+    let other = MusicLibraryItem(
+        source: .init(platform: .macMusic, persistentID: source.persistentID), title: "Other", artist: "",
+        assetURL: nil, availability: .protected)
+    let catalog = MusicLibraryCatalog(
+        items: [remote, local, other],
+        playlists: [.init(id: "set", name: "Set", itemIDs: [other.id, remote.id, local.id])])
+    let reopened = try JSONDecoder().decode(MusicLibraryCatalog.self, from: JSONEncoder().encode(catalog))
+    for value in [catalog, reopened] {
+        #expect(value.firstItem(matching: [source]) == remote)
+        #expect(value.songs(playlistID: "set") == [local])
+        #expect(!value.containsDownload(other.source))
+        for includeOtherDownloads in [false, true] {
+            let page = SharedAnalysisCatalogue.page(
+                tracks: [track], catalog: value, excluding: [], start: 0,
+                includeOtherDownloads: includeOtherDownloads
+            ) { _ in .current }
+            #expect(page.names == [SharedAnalysisCatalogue.recordName(for: track.analysis)])
+        }
+    }
+}
+
 @Test func sharedCatalogueValidatesExactAudioAndBoundsIncomingData() throws {
     let track = try sharedTrack(1)
     let candidate = sharedDeep(track.analysis)

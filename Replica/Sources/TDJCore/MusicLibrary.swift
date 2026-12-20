@@ -72,7 +72,13 @@ public struct MusicLibraryCatalog: Codable, Sendable, Equatable {
     public let items: [MusicLibraryItem]
     public let playlists: [MusicLibraryPlaylist]
     public let onDeviceItemCount: Int
-    private let sourcePositions: [MusicLibrarySource: Int]
+    // A source can have an unavailable row before its first local copy.
+    private struct SourcePosition: Sendable {
+        let first: Int
+        var download: Int?
+        var inPlaylist = false
+    }
+    private let sourcePositions: [String: SourcePosition]
     package private(set) var deviceAdditions: [String: Date] = [:]
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -84,31 +90,39 @@ public struct MusicLibraryCatalog: Codable, Sendable, Equatable {
     public init(items: [MusicLibraryItem], playlists: [MusicLibraryPlaylist]) {
         self.items = items
         var count = 0
-        var localItemIDs = Set<String>()
-        var positions = [MusicLibrarySource: Int](minimumCapacity: items.count)
+        var positions = [String: SourcePosition](minimumCapacity: items.count)
         for (index, item) in items.enumerated() {
-            if positions[item.source] == nil { positions[item.source] = index }
+            let id = item.id
+            var position = positions[id] ?? SourcePosition(first: index)
             if item.isOnDevice {
                 count += 1
-                localItemIDs.insert(item.id)
+                if position.download == nil { position.download = index }
             }
+            positions[id] = position
         }
         onDeviceItemCount = count
-        sourcePositions = positions
         self.playlists = playlists.compactMap { playlist in
-            let localIDs = playlist.itemIDs.filter(localItemIDs.contains)
+            let localIDs = playlist.itemIDs.filter { id in
+                guard let position = positions[id], position.download != nil else { return false }
+                if !position.inPlaylist { positions[id]?.inPlaylist = true }
+                return true
+            }
             guard !localIDs.isEmpty else { return nil }
             return MusicLibraryPlaylist(id: playlist.id, name: playlist.name, itemIDs: localIDs)
         }
+        sourcePositions = positions
     }
 
     package func firstItem(matching sources: [MusicLibrarySource]) -> MusicLibraryItem? {
-        sources.lazy.compactMap { sourcePositions[$0] }.min().map { items[$0] }
+        sources.lazy.compactMap { sourcePositions[$0.id]?.first }.min().map { items[$0] }
     }
 
     func containsDownload(_ source: MusicLibrarySource) -> Bool {
-        guard let position = sourcePositions[source] else { return false }
-        return items[position].isOnDevice
+        sourcePositions[source.id]?.download != nil
+    }
+
+    func containsPlaylistDownload(_ source: MusicLibrarySource) -> Bool {
+        sourcePositions[source.id]?.inPlaylist == true
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
@@ -117,18 +131,14 @@ public struct MusicLibraryCatalog: Codable, Sendable, Equatable {
 
     public func songs(playlistID: String? = nil, search: String = "") -> [MusicLibraryItem] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidates: [MusicLibraryItem]
         if query.isEmpty, let playlistID {
-            let lookup = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             var seen: Set<String> = []
-            candidates =
-                playlists.first { $0.id == playlistID }?.itemIDs.compactMap { id in
-                    seen.insert(id).inserted ? lookup[id] : nil
-                } ?? []
-        } else {
-            candidates = items
+            return playlists.first { $0.id == playlistID }?.itemIDs.compactMap { id in
+                guard seen.insert(id).inserted, let index = sourcePositions[id]?.download else { return nil }
+                return items[index]
+            } ?? []
         }
-        return candidates.filter {
+        return items.filter {
             $0.isOnDevice
                 && (query.isEmpty || $0.title.localizedStandardContains(query)
                     || $0.artist.localizedStandardContains(query) || $0.album.localizedStandardContains(query))
