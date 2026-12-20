@@ -2,7 +2,9 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
-**Mac tests during the gig.** The [catalogue reader](r1113-shared-analysis.md) can now use verified version 6 sections. [Deck updates](r1114-load-display.md) are more selective. [Shutdown](r1115-arrangement-shutdown.md) released the audio buffers after 120 and 240 loads. These changes await A10X testing.
+**20 December, Brisbane.** Mac restarts resumed device work. The local recovery log records a 103-byte analysis request on the iPad at 17:11 and 17:23. The Mac now blocks automatic startup for `org.generikdj.resume.matched-analysis` and `org.generikdj.resume.cloud`. The workers remain suspended. After Erik returns, check the jobs before resuming transfers. Restore each launch agent with `launchctl enable` in the user GUI domain. Resume only confirmed suspended workers. If a restart removed a job, load its original property list instead.
+
+**Mac tests during the gig.** The [catalogue reader](r1113-shared-analysis.md) can now use verified version 6 sections. [Deck updates](r1114-load-display.md) are more selective. [Shutdown](r1115-arrangement-shutdown.md) released the audio buffers after 120 and 240 loads. [Artwork](r1120-load-artwork.md) uses a shared logo and avoids file checks during track selection. These changes await A10X testing.
 
 **Build 418 handed back at 18:24 Brisbane on 19 December.** Normal DJ workspace verified. Device testing stopped for departure. [Load timings](r1111-post-sync.md) · [Music coverage](r1112-analysis-readback.md)
 

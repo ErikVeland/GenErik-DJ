@@ -17,10 +17,10 @@ struct ArtworkSource: Hashable, Sendable {
 
     @MainActor static func track(_ track: Track?, item: MusicLibraryItem? = nil, media: URL) -> ArtworkSource? {
         let source = ArtworkSource(
-            file: track?.artworkFilename.map { media.appendingPathComponent($0) },
+            file: track?.artworkFilename.map { media.appendingPathComponent($0, isDirectory: false) },
             native: item?.source ?? track?.musicLibrarySources?.first, asset: item?.assetURL,
             managedAsset: track.flatMap {
-                $0.nativeLibraryOnly == true ? nil : media.appendingPathComponent($0.mediaFilename)
+                $0.nativeLibraryOnly == true ? nil : media.appendingPathComponent($0.mediaFilename, isDirectory: false)
             })
         return source.isEmpty ? nil : source
     }

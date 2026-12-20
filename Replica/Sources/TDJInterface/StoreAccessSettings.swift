@@ -2,12 +2,6 @@ import StoreKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-#if os(macOS)
-    import AppKit
-#else
-    import UIKit
-#endif
-
 struct StoreAccessSettings: View {
     @Bindable var model: ReplicaModel
     @AppStorage(StoreAccess.customDJNameKey) private var customDJName = ""
@@ -77,13 +71,18 @@ struct StoreAccessSettings: View {
                         .onChange(of: customDJName) { _, value in
                             if value.count > 24 { customDJName = String(value.prefix(24)) }
                         }
-                    Button("Choose logo") { importingLogo = true }
+                    Button("Choose logo") { importingLogo = true }.disabled(model.headerArtwork.saving)
                     Button("Use GenErik DJ branding", role: .destructive) {
-                        customDJName = ""
-                        try? FileManager.default.removeItem(
-                            at: model.store.root.appendingPathComponent("custom-dj-logo"))
-                        personalisationMessage = "GenErik DJ branding is restored."
-                    }
+                        Task {
+                            do {
+                                try await model.headerArtwork.replace(with: nil)
+                                customDJName = ""
+                                personalisationMessage = "GenErik DJ branding is restored."
+                            } catch {
+                                personalisationMessage = "The app could not remove the logo. Try again."
+                            }
+                        }
+                    }.disabled(model.headerArtwork.saving)
                     Text(
                         "Your DJ name and logo appear in the app header and About screen."
                     ).lineLimit(nil)
@@ -94,8 +93,8 @@ struct StoreAccessSettings: View {
                 }
                 .fileImporter(
                     isPresented: $importingLogo, allowedContentTypes: [.image], allowsMultipleSelection: false
-                ) {
-                    importLogo($0)
+                ) { selection in
+                    Task { await importLogo(selection) }
                 }
             }
             if !access.developerAccess {
@@ -130,30 +129,15 @@ struct StoreAccessSettings: View {
         }.disabled(access.loading)
     }
 
-    private func importLogo(_ result: Result<[URL], Error>) {
+    private func importLogo(_ result: Result<[URL], Error>) async {
         do {
             guard let source = try result.get().first else { return }
-            let scoped = source.startAccessingSecurityScopedResource()
-            defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-            let data = try Data(contentsOf: source)
-            guard data.count <= 4 * 1024 * 1024 else {
-                personalisationMessage = "Choose an image smaller than 4 MB."
-                return
-            }
-            #if os(macOS)
-                guard NSImage(data: data) != nil else {
-                    personalisationMessage = "The selected file is not a supported image."
-                    return
-                }
-            #else
-                guard UIImage(data: data) != nil else {
-                    personalisationMessage = "The selected file is not a supported image."
-                    return
-                }
-            #endif
-            let logoURL = model.store.root.appendingPathComponent("custom-dj-logo")
-            try data.write(to: logoURL, options: .atomic)
+            try await model.headerArtwork.replace(with: source)
             personalisationMessage = "Logo saved on this device."
+        } catch HeaderArtwork.ImportError.tooLarge {
+            personalisationMessage = "Choose an image of 4 MB or less."
+        } catch HeaderArtwork.ImportError.unsupported {
+            personalisationMessage = "Choose a supported image file."
         } catch {
             personalisationMessage = "The logo could not be saved. Choose another image and try again."
         }

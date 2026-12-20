@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1120 | Load display | Remove header and cover file work from the main thread during track selection. | [Five Mac checks passed](r1120-load-artwork.md). Repeat the live comparison after the hold. |
 | R1119 | Sync Off | Restore the source BPM on the first off press, without seeking or changing the other deck. | Focused host checks; verify on A10X after the gig. |
 | R1118 | Playlist position | Return to the last visible track when opening a playlist again. | Focused host check; follow up on the A10X after the gig. |
 | R1117 | Pool upgrades | Preserve the source version of recovered sections through edits. | [Mac audit and upgrade checks passed](r1113-shared-analysis.md). Verify a current public record and the iPad audit after the gig. |

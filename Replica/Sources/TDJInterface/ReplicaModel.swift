@@ -952,6 +952,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     let liveStems = LiveStemExperiment()
     public private(set) var calibration: SuggestionCalibration?
     public let store: WorkspaceStore
+    let headerArtwork: HeaderArtwork
     public let storeAccess: StoreAccess
     private typealias OpenedWorkspace = (snapshot: LibrarySnapshot, service: LibraryService, hints: NativeAnalysisHints)
     @ObservationIgnored private var workspaceOpening: Task<OpenedWorkspace, Error>?
@@ -1264,6 +1265,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             musicLibraryProvider
             ?? LocalMusicLibrary(diagnosticsURL: root.appendingPathComponent("music-library-access.log"))
         store = try WorkspaceStore(root: root)
+        headerArtwork = HeaderArtwork(root: root)
         storeAccess = StoreAccess(root: root)
         collectionPlaylists = LibraryCollectionPlaylists(root: root)
         let hintsURL = root.appendingPathComponent("native-analysis.json")
