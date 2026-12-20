@@ -9,7 +9,7 @@ private struct AuditRow: Codable {
     let issues: [String]
 }
 
-private func analysisIssues(_ track: Track, store: WorkspaceStore, performance: PerformancePreparation) -> [String] {
+private func analysisIssues(_ track: Track, store: WorkspaceStore, performance: inout PerformancePreparation) -> [String] {
     let a = track.analysis
     var issues: [String] = []
     if a.configurationID == "native-opening-1" || a.musicalAnalysisDeferred == true { issues.append("deferred") }
@@ -24,23 +24,31 @@ private func analysisIssues(_ track: Track, store: WorkspaceStore, performance: 
         || (a.waveformDecodedFrames ?? a.frameCount) < a.frameCount {
         issues.append("waveform")
     }
-    let filename = track.id.utf8.map { String(format: "%02x", $0) }.joined() + ".json"
-    let path = store.root.appendingPathComponent("Arrangements").appendingPathComponent(filename)
+    let path = CloudPreparationVault.arrangementURL(root: store.root, trackID: track.id)
     let limit = Double(a.frameCount)
-    func actionable(_ cue: PerformanceCue) -> Bool {
-        cue.category != .grid && cue.fits(before: limit)
+    // Follow the deck's load order in memory. Each track enters the audit once.
+    do {
+        if track.traktorPreparation != nil {
+            try performance.installTraktorCues(for: track)
+        } else if let grid = track.grid, grid.anchorFrame < limit {
+            performance.synchronizeGridCue(trackID: track.id, frame: grid.anchorFrame)
+        }
+    } catch {
+        issues.append("cueImportFailed")
     }
-    var usable = performance.cues[track.id]?.values.contains(where: actionable) == true
+    var slots = performance.cues[track.id] ?? [:]
     if let data = try? Data(contentsOf: path),
        let cache = try? JSONDecoder().decode(ArrangementCache.self, from: data),
        cache.arrangement.isValid(fileEnd: Double(a.frameCount)),
        cache.isUsable(for: a, context: .init(track: track)), cache.automaticCues != nil {
         if let version = cache.migratedFromVersion { issues.append("migratedStructureV\(version)") }
-        usable = usable || cache.automaticCues?.values.contains(where: actionable) == true
+        slots = performance.sectionCueUpdate(cache.arrangement, track: track, cachedCues: cache.automaticCues) ?? slots
     } else {
         issues.append("structureOrCues")
     }
-    if !usable { issues.append("noActionableCue") }
+    if issues.contains("cueImportFailed") || !slots.contains(where: { slot, cue in
+        (0..<8).contains(slot) && cue.category != .grid && cue.fits(before: limit)
+    }) { issues.append("noActionableCue") }
     return issues
 }
 
@@ -63,7 +71,7 @@ public enum DeviceAnalysisAudit {
         let store = try WorkspaceStore(root: root)
         let library = try store.load(includeWaveforms: false)
         let performanceURL = root.appendingPathComponent("performance.json")
-        let performance = try PerformancePreparation.load(from: performanceURL)
+        var performance = try PerformancePreparation.load(from: performanceURL)
         let members = crateMembers(catalog)
         var rows: [AuditRow] = []
         var byTrack: [String: [String]] = [:]
@@ -75,7 +83,7 @@ public enum DeviceAnalysisAudit {
                 var issues: [String] = []
                 if let track {
                     if byTrack[track.id] == nil {
-                        byTrack[track.id] = analysisIssues(track, store: store, performance: performance)
+                        byTrack[track.id] = analysisIssues(track, store: store, performance: &performance)
                     }
                     issues = byTrack[track.id] ?? []
                     if item.duration > 0, abs(track.analysis.duration - item.duration) >= 2 {
@@ -110,7 +118,7 @@ public enum DeviceAnalysisAudit {
         }
         for track in library.tracks where byTrack[track.id] == nil {
             try Task.checkCancellation()
-            byTrack[track.id] = analysisIssues(track, store: store, performance: performance)
+            byTrack[track.id] = analysisIssues(track, store: store, performance: &performance)
         }
         try encoder.encode(byTrack).write(to: output.appendingPathComponent("stored.json"), options: .atomic)
     }

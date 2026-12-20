@@ -28,6 +28,35 @@ struct ArrangementCache: Codable, Sendable {
     }
 }
 
+extension PerformancePreparation {
+    func sectionCueUpdate(
+        _ arrangement: TrackArrangement, track: Track, cachedCues: [Int: PerformanceCue]?
+    ) -> [Int: PerformanceCue]? {
+        guard
+            arrangement.sections.contains(where: {
+                $0.role != .unknown || $0.behaviour != .sustaining || !$0.name.isEmpty
+            })
+        else { return nil }
+        let trackID = track.id
+        let old = self.cues[trackID] ?? [:]
+        let prepared = sectionCueTracks?.contains(trackID) == true
+        let sections = if let timing = track.timing {
+            arrangement.barAlignedPresentation(on: timing, fileEnd: Double(track.analysis.frameCount))?.sections
+                ?? arrangement.sections
+        } else {
+            arrangement.sections
+        }
+        let reuseCachedCues = old.isEmpty && !prepared && sections == arrangement.sections
+        let candidates =
+            (reuseCachedCues ? cachedCues : nil)
+            ?? SectionCueAllocator.allocate(sections: sections, existing: old, alreadyPrepared: prepared)
+        let deleted = traktorCueHistory?[trackID]?.protectedEmptySlots ?? []
+        let cues = candidates.filter { old[$0.key] != nil || !deleted.contains($0.key) }
+        guard cues != old || !prepared else { return nil }
+        return cues
+    }
+}
+
 struct SectionColourCache {
     let trackID: String
     let timing: BeatTiming
@@ -353,27 +382,8 @@ extension ReplicaModel {
     private func installSectionCues(
         _ arrangement: TrackArrangement, track: Track, cachedCues: [Int: PerformanceCue]? = nil
     ) {
-        guard
-            arrangement.sections.contains(where: {
-                $0.role != .unknown || $0.behaviour != .sustaining || !$0.name.isEmpty
-            })
-        else { return }
+        guard let cues = performance.sectionCueUpdate(arrangement, track: track, cachedCues: cachedCues) else { return }
         let trackID = track.id
-        let old = performance.cues[trackID] ?? [:]
-        let prepared = performance.sectionCueTracks?.contains(trackID) == true
-        let sections = if let timing = track.timing {
-            arrangement.barAlignedPresentation(on: timing, fileEnd: Double(track.analysis.frameCount))?.sections
-                ?? arrangement.sections
-        } else {
-            arrangement.sections
-        }
-        let reuseCachedCues = old.isEmpty && !prepared && sections == arrangement.sections
-        let candidates =
-            (reuseCachedCues ? cachedCues : nil)
-            ?? SectionCueAllocator.allocate(sections: sections, existing: old, alreadyPrepared: prepared)
-        let deleted = performance.traktorCueHistory?[trackID]?.protectedEmptySlots ?? []
-        let cues = candidates.filter { old[$0.key] != nil || !deleted.contains($0.key) }
-        guard cues != old || !prepared else { return }
         performance.cues[trackID] = cues
         if performance.sectionCueTracks == nil { performance.sectionCueTracks = [] }
         performance.sectionCueTracks?.insert(trackID)

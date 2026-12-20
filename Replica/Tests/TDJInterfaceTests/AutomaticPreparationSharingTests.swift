@@ -394,7 +394,8 @@ func sharedCatalogueResumesOnlyAfterAnIdlePageCommits(partial: Bool) async throw
         coveredFrames: first.analysis.frameCount, windowCount: 1, candidate: nil)
     let rhythm = SharedAnalysisCatalogue.recordName(for: first.analysis)
     let value = SharedTrackArrangement(analysis: first.analysis, arrangement: .init(
-        sections: [.init(start: 0, end: 441000, role: .intro, name: "Rhythmic intro")],
+        sections: [.init(start: 0, end: 176400, role: .intro, name: "Rhythmic intro"),
+                   .init(start: 176400, end: 441000, role: .verse)],
         landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
     var fields = try #require(JSONSerialization.jsonObject(with: value.encoded()) as? [String: Any])
     fields["version"] = 6
@@ -444,6 +445,7 @@ func sharedCatalogueResumesOnlyAfterAnIdlePageCommits(partial: Bool) async throw
     let savedBytes = try Data(contentsOf: model.arrangementURL(first.id))
     #expect(OfflineArrangementPreparation.saved(savedBytes, matching: adopted) == nil)
     #expect(saved.automaticCues?[0]?.frame == 0)
+    #expect(saved.automaticCues?[1]?.frame == 176400)
     #expect(saved.migratedFromVersion == 6)
     let audit = root.appendingPathComponent("audit")
     try await DeviceAnalysisAudit.run(root: root, catalog: .init(items: [], playlists: []), output: audit)
@@ -463,7 +465,10 @@ func sharedCatalogueResumesOnlyAfterAnIdlePageCommits(partial: Bool) async throw
     #expect(remaining.contains(SharedAnalysisCatalogue.recordName(for: library.tracks[7].analysis)))
     #expect(restarted.sharedAnalysisRetryAt > Date())
     restarted.loaded[.a] = first.id
+    restarted.synchronizeGridCue(trackID: first.id, grid: try #require(adopted.grid))
     await restarted.prepareArrangement(deck: .a)
+    #expect(restarted.performance.cues[first.id]?[0]?.category == .grid)
+    #expect(restarted.performance.cues[first.id]?[1]?.frame == 176400)
     var edit = try #require(restarted.arrangements[first.id])
     edit.sections[0].name = "My intro"
     edit.sections[0].locked = true

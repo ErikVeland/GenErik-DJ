@@ -125,6 +125,7 @@
             [String: [String]].self, from: Data(contentsOf: output.appendingPathComponent("stored.json")))
         let reopened = try store.load(includeWaveforms: false)
         try #require(reopened.tracks.count == original.tracks.count)
+        let deck = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
         var adopted = 0, existing = 0, sections = 0, cues = 0
         for before in original.tracks {
             let after = try #require(reopened.track(id: before.id))
@@ -159,12 +160,39 @@
                     + "sections=\(saved.arrangement.sections.count) cues=\(saved.automaticCues?.count ?? 0)")
                 #expect(usable)
                 #expect(!issues.contains("structureOrCues"))
-                #expect(!issues.contains("noActionableCue"))
+                #expect(!issues.contains("cueImportFailed"))
+                deck.loaded[.a] = after.id
+                if after.traktorPreparation != nil {
+                    try deck.performance.installTraktorCues(for: after)
+                } else if let grid = after.grid {
+                    deck.synchronizeGridCue(trackID: after.id, grid: grid)
+                }
+                await deck.prepareArrangement(deck: .a)
+                #expect(deck.arrangements[after.id] == saved.arrangement)
+                let slots = deck.performance.cues[after.id] ?? [:]
+                let actionable = slots.filter { slot, cue in
+                    (0..<8).contains(slot) && cue.category != .grid && cue.fits(before: Double(after.analysis.frameCount))
+                }
+                print("Stored deck id=\(after.id) slots=\(slots.count) actionable=\(actionable.count)")
+                #expect(issues.contains("noActionableCue") == actionable.isEmpty)
+                if actionable.isEmpty {
+                    let timing = try #require(after.timing)
+                    let aligned = try #require(saved.arrangement.barAlignedPresentation(
+                        on: timing, fileEnd: Double(after.analysis.frameCount)))
+                    let marker = try #require(slots.values.first)
+                    let boundary = try #require(aligned.sections.first)
+                    #expect(slots.count == 1 && marker.category == .grid)
+                    #expect(saved.automaticCues?.count == 1 && saved.arrangement.sections.count == 1)
+                    #expect(aligned.sections.count == 1 && abs(marker.frame - boundary.start) < 1)
+                }
+                deck.loaded[.a] = nil
+                deck.discardUnloadedArrangement(after.id)
                 if !issues.contains("structureOrCues") { sections += 1 }
                 if !issues.contains("noActionableCue") { cues += 1 }
             }
             print("Stored track id=\(after.id) issues=\(issues.joined(separator: ","))")
         }
+        await deck.finishForShutdown()
         print("Stored replay pages=\(pages) adopted=\(adopted) existing=\(existing) sections=\(sections) cues=\(cues) waves=\(includesWaves)")
     }
 #endif
