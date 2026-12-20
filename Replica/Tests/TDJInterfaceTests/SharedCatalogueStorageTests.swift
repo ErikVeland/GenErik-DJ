@@ -32,19 +32,23 @@
         let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
         model.musicLibraryCatalog = catalog
         let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+        let sectionsFirst = ProcessInfo.processInfo.environment["TDJ_POOL_SECTIONS_FIRST"] == "1"
         var start = 0, pages = 0
-        repeat {
-            try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
-                try #require(names.count <= SharedAnalysisCatalogue.batchSize)
-                var replies: [String: Data] = [:]
-                for name in names { replies[name] = try reply(name) }
-                return replies
-            }
-            let next = try JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))
-            try #require(next == 0 || (next > start && next < original.tracks.count))
-            start = next
-            pages += 1
-        } while start != 0
+        for prefix in sectionsFirst ? ["structure-", "deep-"] : [""] {
+            model.sharedAnalysisRetryAt = .distantPast
+            repeat {
+                try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+                    try #require(names.count <= SharedAnalysisCatalogue.batchSize)
+                    var replies: [String: Data] = [:]
+                    for name in names where prefix.isEmpty || name.hasPrefix(prefix) { replies[name] = try reply(name) }
+                    return replies
+                }
+                let next = try JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))
+                try #require(next == 0 || (next > start && next < original.tracks.count))
+                start = next
+                pages += 1
+            } while start != 0
+        }
         await model.finishForShutdown()
 
         let output = root.appendingPathComponent("audit")
@@ -72,6 +76,21 @@
             if includesWaves { #expect(!issues.contains("waveform")) }
             let names = SharedTrackArrangement.lookupNames(for: after.analysis)
             if names.contains(where: { available.contains($0 + ".payload") }) {
+                if sectionsFirst || before.grid != after.grid
+                    || before.analysis.acceptedDeepBeatAnalysis != after.analysis.acceptedDeepBeatAnalysis {
+                    let saved = try JSONDecoder().decode(
+                        ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(after.id)))
+                    let usable = saved.isUsable(for: after.analysis, context: .init(track: after))
+                    var direct: [String: Data] = [:]
+                    for name in names { direct[name] = try reply(name) }
+                    let expected = try #require(SharedTrackArrangement.resolve(direct, for: after))
+                    #expect(saved.arrangement == expected.arrangement)
+                    #expect(saved.automaticCues == SectionCueAllocator.allocate(
+                        sections: expected.arrangement.sections, existing: [:], alreadyPrepared: false))
+                    print("Stored timing id=\(after.id) gridChanged=\(before.grid != after.grid) usable=\(usable) "
+                        + "sections=\(saved.arrangement.sections.count) cues=\(saved.automaticCues?.count ?? 0)")
+                    #expect(usable)
+                }
                 #expect(!issues.contains("structureOrCues"))
                 #expect(!issues.contains("noActionableCue"))
                 if !issues.contains("structureOrCues") { sections += 1 }

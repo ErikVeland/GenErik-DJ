@@ -86,6 +86,50 @@ enum SharedAnalysisCloud {
     }
 }
 
+// Alignment can merge adjacent sections. Keep the original reply off the deck's read path.
+private struct PendingSharedArrangement: Sendable {
+    let root: URL
+    let track: Track
+
+    private var directory: URL { root.appendingPathComponent(".shared-analysis-pending", isDirectory: true) }
+
+    private func file(_ name: String) -> URL {
+        directory.appendingPathComponent(CloudPreparationVault.digest(Data(track.id.utf8)) + "." + name)
+    }
+
+    func needsOriginal(for cache: ArrangementCache) -> Bool {
+        guard track.analysis.deepBeatAnalysis == nil, track.mayRefreshAutomaticGrid else { return false }
+        let names = cache.migratedFromVersion == nil
+            ? [SharedTrackArrangement.recordName(for: track.analysis)]
+            : SharedTrackArrangement.lookupNames(for: track.analysis)
+        return !names.contains { FileManager.default.fileExists(atPath: file($0).path) }
+    }
+
+    func resolve(_ replies: [String: Data]) throws -> SharedTrackArrangement.Resolution? {
+        let remote = SharedTrackArrangement.resolve(replies, for: track)
+        if track.analysis.deepBeatAnalysis == nil {
+            if let remote {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try remote.source.write(to: file(remote.recordName), options: .atomic)
+            }
+            return remote
+        }
+        if remote?.version == MusicalStructureAnalyzer.version { return remote }
+        for name in SharedTrackArrangement.lookupNames(for: track.analysis) {
+            guard let data = try? Data(contentsOf: file(name), options: .mappedIfSafe),
+                let saved = SharedTrackArrangement.resolve([name: data], for: track) else { continue }
+            if saved.version > (remote?.version ?? 0) { return saved }
+        }
+        return remote
+    }
+
+    func remove() {
+        for name in SharedTrackArrangement.lookupNames(for: track.analysis) {
+            try? FileManager.default.removeItem(at: file(name))
+        }
+    }
+}
+
 extension ReplicaModel {
     static let useGlobalAnalysisKey = "useGlobalAnalysis"
     static let includeOtherDownloadsKey = "globalAnalysisIncludeOtherDownloads"
@@ -220,6 +264,7 @@ extension ReplicaModel {
                     existing.automaticCues != nil,
                     existing.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
                 else { return .missing }
+                if PendingSharedArrangement(root: root, track: track).needsOriginal(for: existing) { return .missing }
                 return existing.migratedFromVersion == nil ? .current : .migrated
             }
         }
@@ -257,12 +302,18 @@ extension ReplicaModel {
             if library.revision != oldRevision { logAnalysis("Shared catalogue saved deep analysis for playlist tracks.") }
         }
 
-        // Resolve sections against the local grid after applying the rhythm result.
-        for candidate in page.structures {
+        // A new downbeat can invalidate sections that were current at the start of the page.
+        var candidates = page.structures
+        let requested = Set(candidates.map(\.id))
+        for prior in page.rhythm.values.joined() where matches[prior.id] != nil && !requested.contains(prior.id) {
+            candidates.append(prior)
+        }
+        for candidate in candidates {
             try Task.checkCancellation()
             guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-            guard !sharedAnalysisTrackIsProtected(candidate.id), let track = library.track(id: candidate.id),
-                let result = await cloudFiles.run({ SharedTrackArrangement.resolve(payloads, for: track) })
+            guard !sharedAnalysisTrackIsProtected(candidate.id), let track = library.track(id: candidate.id) else { continue }
+            let pending = PendingSharedArrangement(root: root, track: track)
+            guard let result = try await cloudFiles.run({ Result { try pending.resolve(payloads) } }).get()
             else { continue }
             try Task.checkCancellation()
             guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
@@ -273,6 +324,7 @@ extension ReplicaModel {
                 rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id,
                 migratedFromVersion: result.version == MusicalStructureAnalyzer.version ? nil : result.version)
             try await saveSharedArrangement(cache, track: track)
+            if track.analysis.deepBeatAnalysis != nil { await cloudFiles.run { pending.remove() } }
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }

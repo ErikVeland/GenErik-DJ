@@ -153,6 +153,77 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [6, 8], [false, true]) @MainActor
+func sharedCatalogueRestoresAnOpeningAfterRhythmArrivesLater(version: Int, earlierApp: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let analysis = AudioAnalysis(
+        implementation: "Beat This small0 fitted grid", configurationID: "fixture",
+        contentSHA256: String(repeating: "b", count: 64), sampleRate: 44100, frameCount: 441000,
+        channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 0,
+        tempoConfidence: 1, key: .init(tonic: 0, mode: .major), keyConfidence: 1, chroma: [], timbre: [])
+    var track = try Track(title: "Opening", mediaFilename: "opening.wav", analysis: analysis)
+    let source = MusicLibrarySource(platform: .iosMusic, persistentID: "7")
+    track.musicLibrarySources = [source]
+    let item = MusicLibraryItem(source: source, title: track.title, artist: "", assetURL: root, availability: .available)
+    let catalog = MusicLibraryCatalog(items: [item], playlists: [.init(id: "set", name: "Set", itemIDs: [item.id])])
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+
+    let original = SharedTrackArrangement(analysis: analysis, arrangement: .init(
+        sections: [
+            .init(start: 0, end: 33075, role: .intro, name: "Rhythmic intro"),
+            .init(start: 33075, end: 441000, role: .verse),
+        ], landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
+    var fields = try #require(JSONSerialization.jsonObject(with: original.encoded()) as? [String: Any])
+    fields["version"] = version
+    let name = SharedTrackArrangement.lookupNames(for: analysis)[version == 6 ? 1 : 0]
+    let sections = [name: try JSONSerialization.data(withJSONObject: fields)]
+    let first = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    first.musicLibraryCatalog = catalog
+    try await first.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+        #expect(names.contains(name))
+        return sections
+    }
+    let file = first.arrangementURL(track.id)
+    let initial = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+    #expect(initial.arrangement.sections.count == 1)
+    await first.finishForShutdown()
+    let pending = root.appendingPathComponent(".shared-analysis-pending")
+    if earlierApp {
+        for url in try FileManager.default.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil) {
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
+    let deep = DeepBeatAnalysis(audio: .init(analysis), profile: .current,
+        coveredFrames: analysis.frameCount, windowCount: 1,
+        candidate: .init(.init(bpm: 120.001, firstBar: 1.01, beatAgreement: 1, barAgreement: 0.69,
+                              residualMilliseconds: 5, openingPhaseCorrected: true)))
+    let rhythm = SharedAnalysisCatalogue.recordName(for: analysis)
+    let second = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    second.musicLibraryCatalog = catalog
+    try await second.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+        #expect(names.contains(rhythm) && names.contains(name) == earlierApp)
+        var replies = [rhythm: try JSONEncoder().encode(deep)]
+        if names.contains(name) { replies[name] = sections[name] }
+        return replies
+    }
+    await second.finishForShutdown()
+    let final = try #require(try store.load().track(id: track.id))
+    try #require(final.grid?.downbeatOffset == 2)
+    let direct = try #require(SharedTrackArrangement.resolve(sections, for: final))
+    let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+    #expect(saved.isUsable(for: final.analysis, context: .init(track: final)))
+    #expect(saved.migratedFromVersion == (version == 6 ? 6 : nil))
+    #expect(saved.arrangement == direct.arrangement)
+    #expect(saved.arrangement.sections.count == 2)
+    #expect(saved.automaticCues?[1]?.frame == 44100)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).isEmpty)
+}
+
 @Test @MainActor func sharedCatalogueResumesOnlyAfterAnIdlePageCommits() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -24,9 +24,14 @@ public struct SharedTrackArrangement: Codable, Sendable {
         return [current, "structure-v6-" + AnalysisAudioIdentity(analysis).key]
     }
 
-    package static func resolve(
-        _ replies: [String: Data], for track: Track
-    ) -> (version: Int, arrangement: TrackArrangement)? {
+    package struct Resolution: Sendable {
+        package let version: Int
+        package let arrangement: TrackArrangement
+        package let recordName: String
+        package let source: Data
+    }
+
+    package static func resolve(_ replies: [String: Data], for track: Track) -> Resolution? {
         guard CloudPreparationArchive.hasAudioIdentity(track) else { return nil }
         for name in lookupNames(for: track.analysis) {
             guard let data = replies[name], let value = try? unpack(data, matching: track),
@@ -35,7 +40,7 @@ public struct SharedTrackArrangement: Codable, Sendable {
             var result = value.arrangement
             result.alignGeneratedSectionsAndMarkers(analysis: track.analysis, context: .init(track: track))
             guard !result.sections.isEmpty, result.isValid(fileEnd: Double(track.analysis.frameCount)) else { continue }
-            return (value.version, result)
+            return Resolution(version: value.version, arrangement: result, recordName: name, source: data)
         }
         return nil
     }
