@@ -138,6 +138,44 @@ final class VocalFormTests: XCTestCase {
         XCTAssertEqual(result.section(at: 44_000)?.role, .chorus)
         XCTAssertEqual(result.section(at: 108_000)?.role, .chorus)
     }
+    func testReplacingAnEdgeKeepsTheOriginalSectionID() {
+        let section = ArrangementSection(start: 0, end: 160_000, role: .instrumental)
+        var result = TrackArrangement(sections: [section], landmarks: [], musicalEnd: 160_000, rhythmicEnd: nil)
+        result.replaceGeneratedSection(.init(start: 0, end: 8_000, role: .intro))
+        XCTAssertEqual(result.sections.last?.id, section.id)
+        result.replaceGeneratedSection(.init(start: 152_000, end: 160_000, role: .outro))
+        XCTAssertEqual(result.sections.map(\.role), [.intro, .instrumental, .outro])
+        XCTAssertEqual(result.sections[1].id, section.id)
+        XCTAssertEqual(result.sections[1].start, 8_000)
+        XCTAssertEqual(result.sections[1].end, 152_000)
+    }
+
+    func testVocalSpansKeepDistinctSectionIdentitiesForEditingAndSharing() throws {
+        let original = ArrangementSection(start: 0, end: 160_000, role: .instrumental)
+        var result = TrackArrangement(sections: [original], landmarks: [], musicalEnd: 160_000, rhythmicEnd: nil)
+        result.prepareVocalForm(phrases: phrases(), features: features(), analysis: analysis(), context: .init())
+        XCTAssertEqual(result.sections.first?.id, original.id)
+        XCTAssertEqual(result.sections.filter { $0.role == .hook }.count, 2)
+        XCTAssertGreaterThan(result.sections.filter { $0.role == .instrumental }.count, 1)
+        XCTAssertEqual(Set(result.sections.map(\.id)).count, result.sections.count)
+        XCTAssertTrue(result.isValid(fileEnd: 160_000))
+        let audio = AudioAnalysis(
+            implementation: "fixture", configurationID: "fixture", contentSHA256: String(repeating: "d", count: 64),
+            sampleRate: 8_000, frameCount: 1_280_000, channelCount: 2, waveformFramesPerBin: 8000, waveform: [],
+            bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        for i in result.sections.indices {
+            result.sections[i].start *= 8
+            result.sections[i].end *= 8
+        }
+        for i in result.landmarks.indices { result.landmarks[i].frame *= 8 }
+        result.musicalEnd *= 8
+        let shared = SharedTrackArrangement(analysis: audio, arrangement: result)
+        let saved = try SharedTrackArrangement.decode(shared.encoded())
+        XCTAssertEqual(saved.arrangement, result)
+        result.sections[1].id = original.id
+        XCTAssertThrowsError(try SharedTrackArrangement(analysis: audio, arrangement: result).encoded())
+    }
+
     func testLyricRolesReplaceOldAcousticVerseSubdivisions() {
         var result = TrackArrangement(
             sections: stride(from: 0, to: 160, by: 8).map {

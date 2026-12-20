@@ -256,26 +256,8 @@ extension TrackArrangement {
     private mutating func replaceVocalSpan(
         start: Double, end: Double, role: ArrangementRole, name: String, confidence: Double
     ) {
-        var retained = [ArrangementSection]()
-        for section in sections {
-            if section.end <= start || section.start >= end {
-                retained.append(section)
-                continue
-            }
-            if section.start < start {
-                var before = section
-                before.end = start
-                retained.append(before)
-            }
-            if section.end > end {
-                var after = section
-                after.start = end
-                retained.append(after)
-            }
-        }
-        retained.append(
+        replaceGeneratedSection(
             .init(start: start, end: end, role: role, name: name, boundaryConfidence: 0.7, labelConfidence: confidence))
-        sections = retained.sorted { $0.start < $1.start }
         landmarks.removeAll {
             $0.frame >= start && $0.frame < end && [.arrival, .mainReturn, .breakdown].contains($0.kind) && !$0.locked
                 && $0.state == .suggested

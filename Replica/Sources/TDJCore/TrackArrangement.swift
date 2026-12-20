@@ -315,6 +315,31 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
         }
     }
 
+    mutating func replaceGeneratedSection(_ replacement: ArrangementSection) {
+        guard replacement.end > replacement.start else { return }
+        var retained = [ArrangementSection]()
+        for section in sections {
+            if section.end <= replacement.start || section.start >= replacement.end {
+                retained.append(section)
+                continue
+            }
+            let keepStart = section.start < replacement.start
+            if keepStart {
+                var before = section
+                before.end = replacement.start
+                retained.append(before)
+            }
+            if section.end > replacement.end {
+                var after = section
+                if keepStart { after.id = UUID() }
+                after.start = replacement.end
+                retained.append(after)
+            }
+        }
+        retained.append(replacement)
+        sections = retained.sorted { $0.start < $1.start }
+    }
+
     mutating func alignGeneratedSectionsAndMarkers(analysis: AudioAnalysis, context: MusicalStructureContext) {
         defer { distinguishAdjacentSectionColours() }
         guard let bars = context.barGrid(for: analysis) else { return }
