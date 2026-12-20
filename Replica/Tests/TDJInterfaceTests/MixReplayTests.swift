@@ -495,6 +495,34 @@ private final class ReplayRead: @unchecked Sendable {
     }
 #endif
 
+private enum ReplayLibraryCommand: Int, CaseIterable {
+    case detailSelected, savedClear, savedSelected, detailClear
+
+    var detail: Bool { self == .detailSelected || self == .detailClear }
+    var highlight: Bool { self == .detailSelected || self == .savedSelected }
+
+    // In 16 loads, each command follows each other command once within a group of four.
+    static func ordered(pass: Int, start: Int) -> Self {
+        let order = [0, 1, 3, 2]
+        return allCases[(start + pass / 4 + order[pass % 4]) % 4]
+    }
+}
+
+@Test func replayLibraryCommandBalancesPositionAndPrecedingCommand() {
+    for start in 0..<4 {
+        let commands = (0..<16).map { ReplayLibraryCommand.ordered(pass: $0, start: start) }
+        var pairs: Set<[ReplayLibraryCommand]> = []
+        for position in 0..<4 {
+            let column = stride(from: position, to: 16, by: 4).map { commands[$0] }
+            #expect(Set(column).count == 4)
+            let group = commands[(position * 4)..<(position * 4 + 4)]
+            #expect(Set(group).count == 4)
+            for (first, second) in zip(group, group.dropFirst()) { pairs.insert([first, second]) }
+        }
+        #expect(pairs.count == 12)
+    }
+}
+
 /// Use local files only. Compare the asset reader with a saved device trace before the offline playback run.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIXTURE"] != nil))
 @MainActor func localMixWithLoopReplay() async throws {
@@ -579,26 +607,30 @@ private final class ReplayRead: @unchecked Sendable {
                 }
             }
         #endif
-        let useSavedIDs = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_SAVED_IDS"] == "1"
-        let useDetail = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_DETAIL"] == "1"
-        let highlight = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_HIGHLIGHT"].map { $0 == "1" } ?? useDetail
-        try #require(!useDetail || (windowed && !useSavedIDs))
-        try #require(!highlight || windowed)
+        let savedIDs = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_SAVED_IDS"] == "1"
+        let detailCommand = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_DETAIL"] == "1"
+        let selection = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_HIGHLIGHT"].map { $0 == "1" }
+        let rotation = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_ROTATION"].map { Int($0) ?? -1 }
+        try #require(!detailCommand || (windowed && !savedIDs))
+        try #require(selection != true || windowed)
         let items = registered.map { [$0] } ?? mixes.enumerated().map { index, source in
             MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "mix-\(index)"),
                 title: "Mix", artist: "", duration: Double(source.frames) / 44100, assetURL: source.url, availability: .available)
         }
-        if useSavedIDs || useDetail || highlight {
+        let originalTrack = registered.flatMap { model.library.track(for: $0.source) }
+        if let rotation {
+            try #require(windowed && originalTrack != nil && repetitions.isMultiple(of: 16))
+            try #require((0..<4).contains(rotation) && !savedIDs && !detailCommand && selection == nil)
+        } else if savedIDs || detailCommand || selection == true {
             let saved = provider.savedCatalogue
             try #require(!saved.items.isEmpty && (registered != nil || repetitions > 1))
             if registered == nil {
                 provider.savedCatalogue = .init(items: saved.items + items, playlists: saved.playlists)
             }
-            if useDetail { print(highlight ? "Replay highlighted Music row" : "Replay unselected Music row") }
-            if useSavedIDs { print("Replay repeat selection by saved track ID") }
-            print("Replay row selected=\(highlight)")
+            if detailCommand { print(selection == false ? "Replay unselected Music row" : "Replay highlighted Music row") }
+            if savedIDs { print("Replay repeat selection by saved track ID") }
+            print("Replay row selected=\(selection ?? detailCommand)")
         }
-        let originalTrack = registered.flatMap { model.library.track(for: $0.source) }
         let savedCount = model.library.tracks.count
         if !provider.savedCatalogue.items.isEmpty {
             try #require(savedCount > 0)
@@ -673,6 +705,13 @@ private final class ReplayRead: @unchecked Sendable {
             let pass = ordinal / mixes.count
             let source = mixes[index]
             let item = items[index]
+            let command = rotation.map { ReplayLibraryCommand.ordered(pass: pass, start: $0) }
+            let useDetail = command?.detail ?? detailCommand
+            let useSavedIDs = command.map { !$0.detail } ?? savedIDs
+            let highlight = command?.highlight ?? selection ?? detailCommand
+            if let command {
+                print("Replay command load=\(ordinal) route=\(command) cueBefore=\(model.controlDisplay[.b].mixer.cue)")
+            }
             let savedID = useSavedIDs && (pass > 0 || originalTrack != nil)
                 ? try #require(model.preparedTrack(for: item)?.id) : nil
             if pass == 0, savedID != nil { print("Replay first selection by saved ID") }

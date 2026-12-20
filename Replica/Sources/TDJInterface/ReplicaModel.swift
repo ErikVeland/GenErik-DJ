@@ -1851,6 +1851,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public func load(
         trackID: String, deck: DeckID, sourceURL: URL? = nil, nativeMetadata: MusicLibraryImportMetadata? = nil
     ) {
+        // Use the Music loader's live deck check before the first layout.
+        if sourceURL == nil, let track = storedLibrary.track(id: trackID), track.nativeLibraryOnly == true,
+            let item = musicLibraryCatalog?.firstDownload(matching: track.musicLibrarySources ?? [])
+        {
+            loadNativeMusic(item, deck: deck)
+            return
+        }
         _ = loadPreparedTrack(
             trackID: trackID, deck: deck, sourceURL: sourceURL, nativeMetadata: nativeMetadata, nativeLoadOwner: nil,
             libraryPresentation: currentLibraryLoadPresentation())

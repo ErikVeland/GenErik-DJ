@@ -276,19 +276,31 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test @MainActor func nativeAnalysedSongLoadsFromTheMusicFileWithoutAnImportedCopy() async throws {
+@Test(arguments: [false, true]) @MainActor
+func nativeAnalysedSongLoadsFromTheMusicFileWithoutAnImportedCopy(savedID: Bool) async throws {
     let (model, provider, root) = try musicWorkflow()
     defer { try? FileManager.default.removeItem(at: root) }
     await model.openNativeMusicLibrary()
     await model.flushNativeMusicAnalysis()
     let item = provider.snapshot.items[1]
     let track = try #require(model.preparedTrack(for: item))
-    model.loadNativeMusic(item, deck: .a)
+    if savedID {
+        try #require(track.nativeLibraryOnly == true)
+        model.load(trackID: track.id, deck: .a)
+    } else {
+        model.loadNativeMusic(item, deck: .a)
+    }
+    #expect(model.pendingNativeSelection[.a]?.id == item.id)
     await model.flushWrites()
     model.pressPlay(deck: .a)
     await model.flushTransportRequests()
     let audio = model.playback.core.renderOffline(frames: 48000)
     #expect(audio.left.contains { $0 != 0 })
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    let generation = model.playback.core.snapshot()?.a.generation
+    model.load(trackID: track.id, deck: .a)
+    #expect(model.pendingNativeSelection[.a] == nil)
+    #expect(model.playback.core.snapshot()?.a.generation == generation)
     #expect(model.playback.core.snapshot()?.a.phase == .playing)
     #expect(
         !FileManager.default.fileExists(
