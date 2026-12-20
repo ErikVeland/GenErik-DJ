@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, historical readback.** [The 207-minute mix retained all 462 original sections and 273 landmarks](r1184-identity-readback.md). The app reopened 453 aligned sections and eight suggested cues. Two recordings remain in the Mac run.
+
 **21 December, reply order.** [Music Box (Remix) reopened with 15 sections and eight cues](r1183-sections-first.md). The 138 recordings kept the same audit flags with either reply order. The last 80 Mac loads had a worst queue gap of 19.14 ms.
 
 **21 December, transport handoff.** [The Mac kept the prepared track through commit](r1182-commit-gap.md). Gaps over 16.67 ms fell from 48 to 20 in 96 loads. The worst cue response in a separate run rose to 19.78 ms.
