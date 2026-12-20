@@ -211,21 +211,48 @@ private final class ReplayRead: @unchecked Sendable {
             timer.resume()
         }
 
-        func finish(from start: Double, to end: Double, load: Int) {
-            timer.cancel()
+        static func longestInterval(
+            ticks: [Double], start: Double, end: Double, endingAfter: Double
+        ) -> (from: Double, gap: Double, count: Int) {
             let times = [start] + ticks.filter { $0 > start && $0 < end } + [end]
-            let intervals = zip(times, times.dropFirst()).map { (from: $0, gap: $1 - $0) }
-            guard let worst = intervals.max(by: { $0.gap < $1.gap }) else { return }
-            print("Mac main queue load=\(load) callbacks=\(times.count - 2) "
+            var worst = (from: start, gap: 0.0)
+            for (from, to) in zip(times, times.dropFirst()) where to > endingAfter && to - from > worst.gap {
+                worst = (from, to - from)
+            }
+            return (worst.from, worst.gap, times.count - 2)
+        }
+
+        func finish(from start: Double, commit: Double, writesFinished: Double, load: Int) {
+            timer.cancel()
+            let worst = Self.longestInterval(ticks: ticks, start: start, end: commit, endingAfter: start)
+            print("Mac main queue load=\(load) callbacks=\(worst.count) "
                 + "gapMS=\(worst.gap * 1000) atMS=\((worst.from - start) * 1000)")
+            // Transport commit is not a timer tick. Keep any interval that spans it intact.
+            let later = Self.longestInterval(ticks: ticks, start: start, end: writesFinished, endingAfter: commit)
+            print("Mac queue through writes load=\(load) durationMS=\((writesFinished - start) * 1000) "
+                + "gapMS=\(later.gap * 1000) atMS=\((later.from - start) * 1000)")
         }
     }
 
-    @MainActor private func makeReplayWindow(model: ReplicaModel) -> NSWindow {
+    @Test @MainActor func replayKeepsTheFullIntervalAcrossTransportCommit() {
+        let ticks = [1.0, 14, 19, 27, 28, 50]
+        let early = ReplayMainQueue.longestInterval(ticks: ticks, start: 4, end: 24, endingAfter: 4)
+        #expect(early.from == 4 && early.gap == 10 && early.count == 2)
+        let later = ReplayMainQueue.longestInterval(ticks: ticks, start: 4, end: 32, endingAfter: 24)
+        #expect(later.from == 19 && later.gap == 8 && later.count == 4)
+        let final = ReplayMainQueue.longestInterval(ticks: [], start: 4, end: 32, endingAfter: 24)
+        #expect(final.from == 4 && final.gap == 28 && final.count == 0)
+    }
+
+    @MainActor private func makeReplayWindow(model: ReplicaModel) throws -> NSWindow {
         let size = CGSize(width: 1112, height: 774)
         let window = NSWindow(
             contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: ReplicaView(model: model).frame(width: size.width, height: size.height))
+        var view = ReplicaView(model: model)
+        view.usesTabletPanelPolicy = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_TABLET"] == "1"
+        try #require(model.controlDisplay[.b].phase.active)
+        print("Replay tablet panel policy=\(view.usesTabletPanelPolicy)")
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
@@ -307,7 +334,7 @@ private final class ReplayRead: @unchecked Sendable {
                 await model.flushWrites()
                 print("Peer writes ms=\((ProcessInfo.processInfo.systemUptime - started) * 1000)")
             }
-            let window = windowed ? makeReplayWindow(model: model) : nil
+            let window = windowed ? try makeReplayWindow(model: model) : nil
             if let window {
                 try await Task.sleep(for: .milliseconds(700))
                 window.contentView?.layoutSubtreeIfNeeded()
@@ -361,8 +388,9 @@ private final class ReplayRead: @unchecked Sendable {
             }
             let flushStarted = ProcessInfo.processInfo.systemUptime
             await model.flushWrites()
+            let writesFinished = ProcessInfo.processInfo.systemUptime
             if windowed {
-                print("Replay writes load=\(ordinal) ms=\((ProcessInfo.processInfo.systemUptime - flushStarted) * 1000)")
+                print("Replay writes load=\(ordinal) ms=\((writesFinished - flushStarted) * 1000)")
             }
             model.refreshPlayback()
             let state = try #require(playback.core.snapshot())
@@ -382,7 +410,7 @@ private final class ReplayRead: @unchecked Sendable {
             }
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             #if os(macOS)
-                monitor?.finish(from: start, to: finish, load: ordinal)
+                monitor?.finish(from: start, commit: finish, writesFinished: writesFinished, load: ordinal)
             #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
         }

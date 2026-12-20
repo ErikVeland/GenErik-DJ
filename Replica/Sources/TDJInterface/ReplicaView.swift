@@ -150,13 +150,15 @@ private let surface = PerformancePalette.panel
         #endif
     }
 
+    #if os(iOS)
+        private var usesTabletPanelPolicy: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    #else
+        // The offscreen replay can exercise the tablet policy with a playing deck.
+        var usesTabletPanelPolicy = false
+    #endif
+
     private var skipLivePanelAnimation: Bool {
-        #if os(iOS)
-            UIDevice.current.userInterfaceIdiom == .pad
-                && DeckID.allCases.contains { model.controlDisplay[$0].phase.active }
-        #else
-            false
-        #endif
+        usesTabletPanelPolicy && DeckID.allCases.contains { model.controlDisplay[$0].phase.active }
     }
 
     private func updateWaveformContact(_ deck: DeckID, active: Bool) {

@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1146 | Load response | Compare the live tablet panel policy with Mac panel animation and measure callback gaps across transport commit. | [In 240 Mac loads with the tablet policy, the worst gaps were 35.07 ms before commit and 23.90 ms across or after it](r1146-panel-replay.md). Trace the delay after first layout. Verify actual display and touch on the A10X after the hold. |
 | R1145 | Load response | Check whether enforced background scheduling delays user-initiated library registrations. | [New registrations took 15 and 16 ms in the 240-load Mac replay](r1145-library-priority.md). The worst callback gap stayed near 49 ms. Check the first layout and repeat on the A10X after the hold. |
 | R1144 | Load response | Use the prepared Music and track indexes when registering playback. | [Median CPU time for a repeat registration fell from 13.11 ms to 0.07 ms](r1144-registration-lookup.md). Check waits on the library queue and verify timing on the A10X after the hold. |
 | R1143 | Load response | Keep a new registration and its history event durable without rewriting the full workspace during playback. | [First load fell from 7,268 ms to 190 and 185 ms in matched Mac runs](r1143-load-journal.md). A separate registration took 1,398 ms. Verify the storage change on the A10X after the hold. |
