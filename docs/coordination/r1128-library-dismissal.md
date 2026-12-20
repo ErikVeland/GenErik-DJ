@@ -29,3 +29,11 @@ Set `TDJ_MIX_REPLAY_WINDOW=1` with the existing `TDJ_MIX_REPLAY_FIXTURE` to incl
 Layout completion and pending mount precede actual display. After the hold, repeat the test on the A10X. Measure the worst display gap, visible response to selection and other touches, transport readiness and audible output separately. Check the full set duration.
 
 Eleven of 12 checks passed in `final.log`, including eight loads with the normal Mac window policy. The separate deck rendering test reported 34 failures. It expected four text labels in each of eight images where the controls now use icons. It also missed two remaining-time readings. This test constructs `DeckView` directly. The source from that declaration to the end of the file matches the original byte for byte. The second run saved the images under `TestBuilds/r1128/render`. Check the icon positions and timers separately.
+
+## Deck render checks
+
+R1132 checked the original render failures. The images show the arrow, snowflake, flag, loop length and loop buttons. The test expected text labels from an earlier layout. Both missed timers were visible at the expected positions in the saved images.
+
+The revised test compares each icon and the loop value with a rendered reference at the expected button centre. It allows one point of alignment variation. It checks that the glyphs disappear when the strip closes. The timer check uses at least two pixels per point. It still requires the original values and positions.
+
+All 16 open and closed deck images passed at 726 and 1,004 points wide and 240 and 344 points high. The combined run passed 22 interface checks and three core checks. See `TestBuilds/r1132/symbols.log` and `combined.log`. The combined test included 16 mix loads with [stable panel limits](r1130-pending-width.md) and [independent file access](r1131-playback-access.md).
