@@ -205,6 +205,74 @@ func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Boo
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
+func sharedCatalogueRecoversSectionsAfterTheDeckWriteFails(version: Int, offline: Bool) async throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? files.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let analysis = AudioAnalysis(
+        implementation: "fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
+        sampleRate: 44100, frameCount: 441000, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: .init(tonic: 0, mode: .major),
+        keyConfidence: 1, chroma: [], timbre: [])
+    var track = try Track(title: "Song", mediaFilename: "song.wav", analysis: analysis)
+    let source = MusicLibrarySource(platform: .iosMusic, persistentID: "7")
+    track.musicLibrarySources = [source]
+    let item = MusicLibraryItem(source: source, title: track.title, artist: "", assetURL: root, availability: .available)
+    let catalog = MusicLibraryCatalog(items: [item], playlists: [.init(id: "set", name: "Set", itemIDs: [item.id])])
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let deep = DeepBeatAnalysis(audio: .init(analysis), profile: .current,
+        coveredFrames: analysis.frameCount, windowCount: 1, candidate: nil)
+    let rhythm = SharedAnalysisCatalogue.recordName(for: analysis)
+    let original = SharedTrackArrangement(analysis: analysis, arrangement: .init(
+        sections: [.init(start: 0, end: 176400, role: .intro, name: "Rhythmic intro"),
+                   .init(start: 176400, end: 441000, role: .verse)],
+        landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
+    let name = SharedTrackArrangement.lookupNames(for: analysis)[version == 6 ? 1 : 0]
+    var fields = try #require(JSONSerialization.jsonObject(with: original.encoded()) as? [String: Any])
+    fields["version"] = version
+    let sections = try JSONSerialization.data(withJSONObject: fields)
+    let first = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    first.musicLibraryCatalog = catalog
+    let file = first.arrangementURL(track.id)
+    let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+    let pending = root.appendingPathComponent(".shared-analysis-pending")
+    try files.createDirectory(at: file, withIntermediateDirectories: true)
+    do {
+        try await first.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+            #expect(names.contains(name) && names.contains(rhythm))
+            return [name: sections, rhythm: try JSONEncoder().encode(deep)]
+        }
+        Issue.record("The deck write did not report the blocked path.")
+    } catch let error as CocoaError {
+        #expect(error.filePath == file.path)
+    }
+    #expect(!files.fileExists(atPath: cursor.path))
+    await first.finishForShutdown()
+    let saved = try #require(try store.load().track(id: track.id))
+    #expect(saved.analysis.deepBeatAnalysis == deep)
+    try files.removeItem(at: file)
+    let next = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    next.musicLibraryCatalog = catalog
+    try await next.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+        #expect(names.contains(name) && !names.contains(rhythm))
+        if offline { throw URLError(.notConnectedToInternet) }
+        return [:]
+    }
+    #expect(files.fileExists(atPath: cursor.path) == !offline)
+    await next.finishForShutdown()
+    try #require(files.fileExists(atPath: file.path))
+    let restored = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+    let direct = try #require(SharedTrackArrangement.resolve([name: sections], for: saved))
+    #expect(restored.arrangement == direct.arrangement)
+    #expect(restored.migratedFromVersion == (version == 6 ? 6 : nil))
+    #expect(restored.automaticCues?[1]?.frame == 176400)
+    #expect(try files.contentsOfDirectory(atPath: pending.path).isEmpty)
+}
+
+@Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offline: Bool) async throws {
     try await checkLateRhythm(
         version: version, earlierApp: false, missingWaveform: false, offline: offline, interrupted: true)

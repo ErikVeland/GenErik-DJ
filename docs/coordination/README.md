@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, section recovery.** [The Mac restored all 338 blocked deck writes during offline retries](r1213-section-write-retry.md). It kept the original error and page position. The tests used temporary libraries.
+
 **21 December, memory warnings.** [Both waveform caches now stay clear when earlier jobs finish](r1212-waveform-pressure.md). Both readers kept the full drawing. The Mac still recorded a 23.63 ms queue gap in ordinary loads.
 
 **21 December, first layout.** [The waveform trial saved three microseconds on the opening alone](r1211-selection-profile.md). The complete load had more long queue gaps in both run orders. The app keeps the original drawing code.

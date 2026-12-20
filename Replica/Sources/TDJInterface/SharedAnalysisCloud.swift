@@ -361,6 +361,15 @@ extension ReplicaModel {
             do {
                 try await saveSharedArrangement(cache, track: track)
             } catch let error as CocoaError {
+                guard !Task.isCancelled, canReadSharedAnalysis, version == musicLibraryCatalogVersion,
+                    !sharedAnalysisTrackIsProtected(track.id) else { throw error }
+                if error.filePath == arrangementURL(track.id).path {
+                    // Keep the verified reply for an offline retry. Report the original deck error.
+                    if error.code != .fileWriteOutOfSpace, track.analysis.deepBeatAnalysis != nil {
+                        await cloudFiles.run { try? pending.retain(result) }
+                    }
+                    throw error
+                }
                 guard error.code == .fileReadNoSuchFile, let reference = track.analysis.waveformReference,
                     error.filePath == store.waveformDirectory.appendingPathComponent(reference).path
                 else { throw error }
