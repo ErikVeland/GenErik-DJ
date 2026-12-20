@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1164 | UI response | Separate cue delay from waveform drawing during a mix load. | [The opening overview took 0.03 ms to draw. All 24 deck images matched](r1164-cue-layout.md). The worst cue still took 31.63 ms. Check the first layout and verify both A10X displays after the hold. |
 | R1163 | Pool matching | Check alternate Mac copies against a complete saved recording. | [The Mac recovered 14 MP3 copies and rejected three files with different audio](r1163-mp3-copies.md). Verify the 980 Mac candidates against the current device after the hold. |
 | R1162 | UI response | Keep the library slider mounted when selection clears. | [The worst first layout took 20.18 ms. A held gesture cancelled on a change of song](r1162-library-detail.md). The slowest cue took 33.29 ms. Verify physical gestures and both displays after the hold. |
 | R1161 | Load history | Keep load history fast when selection coincides with the last pool write. | [Reusing track positions cut median history time from 40.90 to 11.60 ms during a write](r1161-pool-write.md). Check the first layout and new registration separately on the A10X after the hold. |

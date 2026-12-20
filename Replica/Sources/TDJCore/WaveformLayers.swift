@@ -28,6 +28,8 @@ public struct WaveformLayers: Sendable, Equatable {
         columns.reserveCapacity(width)
         for x in 0..<width {
             let low = max(0, Int(floor((left + Double(x) * perPixel) / bin)))
+            // Later pixels cannot reach the decoded audio once this pixel starts past it.
+            if low >= index.count { break }
             let high = min(index.count, Int(ceil((left + Double(x + 1) * perPixel) / bin)))
             guard low < high else { continue }
             let extent: WaveformRangeIndex.Extent

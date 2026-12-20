@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, waveform and cue timing.** [The populated waveform first drew after SwiftUI reported the cue](r1164-cue-layout.md). Shorter paths reduced later drawing work. The longest interval still began at selection on 118 of 120 loads. Hardware checks remain open.
+
 **21 December, Mac audio copies.** [All copies agreed for 107 more entries](r1163-mp3-copies.md). The private comparison found 980 Mac candidates for 1,120 entries without a saved iPad identity. Device adoption remains open.
 
 **21 December, library detail.** [The load slider checks the selected song at release](r1162-library-detail.md). The first layout improved on the Mac. The slowest scheduled cue still took 33.29 ms to reach SwiftUI. Physical response remains open.

@@ -39,6 +39,7 @@ public struct WaveformRangeIndex: Sendable {
     public func extent(from lower: Int, to upper: Int) -> Extent {
         var low = max(0, min(count, lower)) + count
         var high = max(0, min(count, upper)) + count
+        if high == low + 1 { return nodes[low] }
         var result = Extent()
         while low < high {
             if low % 2 == 1 {

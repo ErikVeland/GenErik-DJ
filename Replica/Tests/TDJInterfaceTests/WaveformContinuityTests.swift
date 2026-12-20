@@ -81,6 +81,33 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     }
 }
 
+@Test func partialWaveformStopsAfterTheLastDecodedPixel() {
+    let index = WaveformRangeIndex([
+        WaveformBin(minimum: -0.8, maximum: 0.3, rms: 0.2),
+        WaveformBin(minimum: -0.4, maximum: 0.7, rms: 0.1),
+    ])
+    for (left, span) in [(0.0, 171_300_286.0), (-960, 960_000), (-241.5, 144_000), (960, 960_000)] {
+        let width = 2224
+        let layers = WaveformLayers(index: index, framesPerBin: 480, left: left, span: span, width: width, height: 60)
+        let compact = WaveformSilhouette.heights(layers, count: width)
+        let step = span / Double(width)
+        let pixels = (0..<width).filter { x in
+            left + Double(x) * step < 960 && left + Double(x + 1) * step > 0
+        }
+        #expect(layers.columns.map(\.x) == pixels)
+        #expect(compact.count == 3)
+        let bands = [layers.columns.map(\.peak), layers.columns.map(\.body), layers.columns.map(\.core)]
+        let expectedCount = pixels.last.map { $0 + 2 } ?? 0
+        for (heights, values) in zip(compact, bands) {
+            var original = [Double](repeating: 0, count: width)
+            for (x, value) in zip(pixels, values) { original[x] = value }
+            #expect(heights.count == expectedCount)
+            let path = WaveformSilhouette.path(heights, scale: 2, middle: 30)
+            #expect(path == WaveformSilhouette.path(original, scale: 2, middle: 30))
+        }
+    }
+}
+
 @Test func fallbackWaveformKeepsEveryLayerAtItsOriginalPixel() {
     let index = WaveformRangeIndex([
         WaveformBin(minimum: -0.85, maximum: 0.3, rms: 0.2),

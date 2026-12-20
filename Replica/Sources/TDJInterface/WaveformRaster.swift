@@ -39,6 +39,9 @@ enum WaveformSilhouette {
     }
 
     static func heights(_ layers: WaveformLayers, count: Int) -> [[Double]] {
+        // Keep one baseline point after the last decoded pixel. The rest of the path is empty.
+        guard let last = layers.columns.last else { return [[], [], []] }
+        let count = min(count, last.x + 2)
         var peak = [Double](repeating: 0, count: count)
         var body = [Double](repeating: 0, count: count)
         var core = [Double](repeating: 0, count: count)
