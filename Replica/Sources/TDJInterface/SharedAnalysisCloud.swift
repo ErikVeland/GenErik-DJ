@@ -275,18 +275,26 @@ extension ReplicaModel {
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
         let payloads: [String: Data]
+        let lookupSucceeded: Bool
+        var candidates = page.structures
         do {
             payloads = page.names.isEmpty ? [:] : try await fetch(Array(page.names))
+            lookupSucceeded = true
         } catch {
             try Task.checkCancellation()
             let retry = (error as? CKError)?.retryAfterSeconds ?? 0
             sharedAnalysisRetryAt = Date().addingTimeInterval(max(300, retry))
             logAnalysis("Shared catalogue lookup could not finish. \(Self.cloudErrorSummary(error))")
-            return
+            guard !(error is CancellationError), (error as? CKError)?.code != .operationCancelled else { return }
+            // Retry this page later. A saved reply can still use the local grid.
+            candidates.removeAll { $0.analysis.deepBeatAnalysis == nil }
+            guard !candidates.isEmpty else { return }
+            payloads = [:]
+            lookupSucceeded = false
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-        let matches = await cloudFiles.run {
+        let matches: [String: DeepBeatAnalysis] = payloads.isEmpty ? [:] : await cloudFiles.run {
             var results: [String: DeepBeatAnalysis] = [:]
             for (name, targets) in page.rhythm {
                 guard let payload = payloads[name] else { continue }
@@ -307,7 +315,6 @@ extension ReplicaModel {
         }
 
         // A new downbeat can invalidate sections that were current at the start of the page.
-        var candidates = page.structures
         let requested = Set(candidates.map(\.id))
         for prior in page.rhythm.values.joined() where matches[prior.id] != nil && !requested.contains(prior.id) {
             candidates.append(prior)
@@ -340,7 +347,7 @@ extension ReplicaModel {
             if track.analysis.deepBeatAnalysis != nil { await cloudFiles.run { pending.remove() } }
         }
         try Task.checkCancellation()
-        guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+        guard lookupSucceeded, canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
         try await cloudFiles.run {
             Result { try JSONEncoder().encode(page.nextIndex).write(to: cursor, options: .atomic) }
         }.get()

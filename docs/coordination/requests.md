@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1193 | Pool matching | Use saved sections during a failed request after waveform repair. | [All four outage cases passed and Music Box recovered on the current page](r1193-local-recovery.md). Check actual adoption after the hold. Later pages still require a successful retry. |
 | R1192 | Pool matching | Reopen the final long mix in both reply orders. | [All 48 historical registrations recovered arrangements and suggested cues](r1192-final-mix.md). Check 45 preparation flags, four keys and 12 older arrangements. Verify actual registrations after the hold. |
 | R1191 | UI response | Locate the early input delay and test direct model references. | [The trial had ten slow cues in 84 loads and the control had nine](r1191-early-cue.md). The app keeps the original bindings. Isolate work after registration. |
 | R1190 | UI response | Measure the other deck during the first three playback updates. | [The revised views cut long queue gaps from 27 to 10 in 96 Mac loads per version](r1190-cue-response.md). Trace five slow early cues and repeat on the A10X after the hold. |

@@ -75,6 +75,26 @@
                 try #require(!waiting.isEmpty && tracks.allSatisfy { $0.analysis.deepBeatAnalysis != nil })
                 let retry = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
                 retry.musicLibraryCatalog = catalog
+                if ProcessInfo.processInfo.environment["TDJ_POOL_REPAIR_OFFLINE"] == "1" {
+                    let index = try #require(tracks.firstIndex { track in
+                        let prefix = CloudPreparationVault.digest(Data(track.id.utf8)) + "."
+                        return waiting.contains { $0.hasPrefix(prefix) }
+                    })
+                    let position = try JSONEncoder().encode(index)
+                    try position.write(to: cursor, options: .atomic)
+                    let names = SharedTrackArrangement.lookupNames(for: tracks[index].analysis)
+                    try await retry.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) {
+                        requested in
+                        #expect(requested.contains(where: names.contains))
+                        throw URLError(.notConnectedToInternet)
+                    }
+                    #expect(try Data(contentsOf: cursor) == position)
+                    #expect(retry.sharedAnalysisRetryAt > Date())
+                    let remaining = try files.contentsOfDirectory(atPath: pending.path)
+                    #expect(remaining.count < waiting.count)
+                    print("Offline repair index=\(index) remaining=\(remaining.count)")
+                    try Data("0".utf8).write(to: cursor, options: .atomic)
+                }
                 try await scan(retry, prefix: nil)
                 await retry.finishForShutdown()
                 #expect(try files.contentsOfDirectory(atPath: pending.path).isEmpty)

@@ -163,7 +163,14 @@ func sharedCatalogueRetriesAnOpeningAfterWaveformRepair(version: Int, earlierApp
     try await checkLateRhythm(version: version, earlierApp: earlierApp, missingWaveform: true)
 }
 
-@MainActor private func checkLateRhythm(version: Int, earlierApp: Bool, missingWaveform: Bool) async throws {
+@Test(arguments: [6, 8], [false, true]) @MainActor
+func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Bool) async throws {
+    try await checkLateRhythm(version: version, earlierApp: earlierApp, missingWaveform: true, offline: true)
+}
+
+@MainActor private func checkLateRhythm(
+    version: Int, earlierApp: Bool, missingWaveform: Bool, offline: Bool = false
+) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
@@ -241,11 +248,43 @@ func sharedCatalogueRetriesAnOpeningAfterWaveformRepair(version: Int, earlierApp
         try FileManager.default.moveItem(at: backup, to: wave)
         let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
         restarted.musicLibraryCatalog = catalog
+        if offline {
+            try FileManager.default.removeItem(at: cursor)
+            var enabled = true
+            for loadDeck in [true, false] {
+                try await restarted.checkSharedAnalysisCatalogue(
+                    includeOtherDownloads: { false }, enabled: { enabled }
+                ) { _ in
+                    if loadDeck { restarted.preparingPlayback.insert(.b) } else { enabled = false }
+                    throw URLError(.notConnectedToInternet)
+                }
+                #expect(loadDeck ? restarted.preparingPlayback.contains(.b) : !enabled)
+                #expect(try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file)).arrangement
+                    == initial.arrangement)
+                #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).count == 1)
+                #expect(!FileManager.default.fileExists(atPath: cursor.path))
+                restarted.preparingPlayback.remove(.b)
+                restarted.sharedAnalysisRetryAt = .distantPast
+                enabled = true
+            }
+        }
+        let retryStart = Date()
         try await restarted.checkSharedAnalysisCatalogue(
             includeOtherDownloads: { false }, enabled: { true }
         ) { names in
             #expect(!names.contains(rhythm))
+            if offline { throw URLError(.notConnectedToInternet) }
             return [:]
+        }
+        if offline {
+            #expect(restarted.sharedAnalysisRetryAt >= retryStart.addingTimeInterval(300))
+            #expect(!FileManager.default.fileExists(atPath: cursor.path))
+            #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).isEmpty)
+            restarted.sharedAnalysisRetryAt = .distantPast
+            try await restarted.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { _ in
+                return [:]
+            }
+            #expect(try Data(contentsOf: cursor) == Data("0".utf8))
         }
         await restarted.finishForShutdown()
         let vault = try CloudPreparationVault(root: root.appendingPathComponent("RecoveryVersions"))

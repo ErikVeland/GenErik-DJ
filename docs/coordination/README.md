@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, local recovery.** [The Mac restored the pending arrangement after a failed request](r1193-local-recovery.md). The reader kept the page position. Both reply orders matched the earlier 152 recordings.
+
 **21 December, final mix.** [Hello Sailors reopened with 623 aligned sections and eight suggested cues](r1192-final-mix.md). Both reply orders restored all 48 simulated registrations. Every recording still had at least one audit flag.
 
 **21 December, early cues.** [The handler took at most 0.25 ms in six traced loads](r1191-early-cue.md). SwiftUI reported the change up to 7.34 ms after the handler returned. The binding trial increased slow responses.
