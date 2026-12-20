@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1139 | Music matching | Match saved MP3 audio when the stream has no duration table and two extra packets. | [31 full recordings matched. The Mac replay covered 1,295 Music entries with missing deep results](r1139-saved-mp3-length.md). Finish the batch and verify adoption on the A10X after the hold. |
 | R1138 | Waveform display | Avoid building paths for empty margins during loading. | [All 24 reference images matched. The worst main queue gap was 43.66 ms in 240 Mac loads](r1138-waveform-margins.md). Investigate a separate 1,739 ms stall with the sampler. Verify both displays, touch and sound on the A10X after the hold. |
 | R1137 | Load response | Separate the wait for registration from a stalled display. | [The ordinary Mac replay peaked at 44.33 ms between main queue callbacks](r1137-response.md). The earlier 2.24 s wait did not recur. Verify registration, display gaps, touch and audio on the A10X. |
 | R1136 | Shared analysis | Let the pool check downloaded Music tracks outside playlists with separate consent. | [12 Mac checks passed. The optional scope added one rhythm record and 46 arrangements with cues](r1136-download-scope.md). Verify consent and adoption on the A10X after the hold. |

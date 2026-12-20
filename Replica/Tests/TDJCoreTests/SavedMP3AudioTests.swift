@@ -176,14 +176,24 @@ private func writePCM(to url: URL, frames: Int, at first: Int, rate: Double = 44
     #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == expected)
 
     let untagged = folder.appendingPathComponent("untagged.caf")
-    let shorter = AnalysisAudioIdentity(sha256: "", sampleRate: 44_100, frameCount: 69 * 1152, channels: 2)
-    let result = try SavedMP3Audio.extract(raw, start: 0, expected: shorter, to: untagged,
-                                           maximumTail: 4608, check: {})
-    try #require(result == .written)
-    let original = try await AnalysisWorker.shared.audioIdentity(url: untagged)
     try FileManager.default.removeItem(at: output)
-    try #require(try await SavedMP3Audio.recover(source: packets, destination: output, matching: original))
-    #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == original)
+    for extraPackets in 1...3 {
+        let shorter = AnalysisAudioIdentity(sha256: "", sampleRate: 44_100,
+                                             frameCount: Int64(70 - extraPackets) * 1152, channels: 2)
+        let result = try SavedMP3Audio.extract(raw, start: 0, expected: shorter, to: untagged,
+                                               maximumTail: 4608, check: {})
+        try #require(result == .written)
+        let original = try await AnalysisWorker.shared.audioIdentity(url: untagged)
+        try FileManager.default.removeItem(at: untagged)
+        let recovered = try await SavedMP3Audio.recover(source: packets, destination: output, matching: original)
+        #expect(recovered == (extraPackets <= 2))
+        if recovered {
+            #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == original)
+            try FileManager.default.removeItem(at: output)
+        } else {
+            #expect(!FileManager.default.fileExists(atPath: output.path))
+        }
+    }
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MP3_RECOVERY_REPLAY"] != nil))

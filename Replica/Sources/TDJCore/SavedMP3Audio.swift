@@ -98,8 +98,8 @@ public enum SavedMP3Audio {
                     staleDuration = table.mNumberValidFrames
                 }
             } else {
-                // Without priming data, the packet count can include one extra header packet.
-                guard extra == -framesPerPacket else { return nil }
+                // Without priming data, try at most two extra packets. Verify the entire saved interval.
+                guard extra == -framesPerPacket || extra == -2 * framesPerPacket else { return nil }
                 start = 0
             }
         }
