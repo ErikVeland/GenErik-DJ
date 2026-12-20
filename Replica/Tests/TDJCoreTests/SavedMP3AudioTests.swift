@@ -1,6 +1,7 @@
 #if os(macOS)
 import AudioToolbox
 import AVFoundation
+import Darwin
 import Foundation
 import Testing
 @testable import TDJCore
@@ -19,6 +20,49 @@ private func writePCM(to url: URL, frames: Int, at first: Int, rate: Double = 44
     }
     let file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: true)
     try file.write(from: buffer)
+}
+
+@Test func savedAACRequiresTheExactIntervalAndHash() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let saved = folder.appendingPathComponent("saved.caf")
+    try writePCM(to: saved, frames: 70_001, at: 0)
+    let expected = try await AnalysisWorker.shared.audioIdentity(url: saved)
+    for (extra, offset) in [(63, 0), (65, 0), (64, 1), (64, 0)] {
+        let decoded = folder.appendingPathComponent(UUID().uuidString + ".caf")
+        try writePCM(to: decoded, frames: 70_001 + extra, at: offset)
+        let original = try await AnalysisWorker.shared.audioIdentity(url: decoded)
+        let recovered = try await MusicLibraryAudio.recoverSavedAACInterval(in: decoded, matching: expected)
+        let shouldMatch = extra == 64 && offset == 0
+        #expect(recovered == shouldMatch)
+        let actual = try await AnalysisWorker.shared.audioIdentity(url: decoded)
+        #expect(actual == (shouldMatch ? expected : original))
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 5)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_SAVED_AAC_FIXTURE"] != nil))
+func savedAACMatchesTheCompleteLocalRecording() async throws {
+    struct Inventory: Decodable {
+        struct Item: Decodable { let expected: Track }
+        let items: [Item]
+    }
+    let path = try #require(ProcessInfo.processInfo.environment["TDJ_SAVED_AAC_FIXTURE"])
+    let folder = URL(fileURLWithPath: path, isDirectory: true)
+    let data = try Data(contentsOf: folder.appendingPathComponent("manifest.json"))
+    let inventory = try JSONDecoder().decode(Inventory.self, from: data)
+    let item = try #require(inventory.items.first)
+    let expected = AnalysisAudioIdentity(item.expected.analysis)
+    let source = folder.appendingPathComponent("decoded.caf")
+    let copy = folder.appendingPathComponent(UUID().uuidString + ".caf")
+    try #require(clonefile(source.path, copy.path, 0) == 0)
+    defer { try? FileManager.default.removeItem(at: copy) }
+    let before = try await AnalysisWorker.shared.audioIdentity(url: copy)
+    try #require(before.frameCount == expected.frameCount + 64 && before.sha256 != expected.sha256)
+    try #require(try await MusicLibraryAudio.recoverSavedAACInterval(in: copy, matching: expected))
+    #expect(try await AnalysisWorker.shared.audioIdentity(url: copy) == expected)
+    #expect(try AVAudioFile(forReading: source).length == before.frameCount)
 }
 
 @Test func savedMP3ExtractionRetainsTheExactStereoRange() async throws {

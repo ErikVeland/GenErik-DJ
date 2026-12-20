@@ -3,6 +3,36 @@ import AudioToolbox
 import AVFoundation
 import Foundation
 
+extension MusicLibraryAudio {
+    /// Use only a private decode. Keep the original on any identity mismatch.
+    public static func recoverSavedAACInterval(in decoded: URL, matching expected: AnalysisAudioIdentity) async throws -> Bool {
+        try Task.checkCancellation()
+        guard decoded.isFileURL, decoded.pathExtension.lowercased() == "caf",
+            expected.sampleRate == 44_100, expected.channels == 2,
+            expected.frameCount > 0, expected.frameCount <= 44_100 * 86_400
+        else { return false }
+        let folder = decoded.deletingLastPathComponent()
+        let candidate = folder.appendingPathComponent(UUID().uuidString + ".caf")
+        let files = FileManager.default
+        defer { try? files.removeItem(at: candidate) }
+        let worker = AnalysisWorker.shared
+        let written = try await worker.run { check in
+            let input = try AVAudioFile(forReading: decoded)
+            guard input.length == expected.frameCount + 64 else { return false }
+            let available = try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+            guard let free = available.volumeAvailableCapacity,
+                Int64(free) > expected.frameCount * 8 + (5 << 30)
+            else { return false }
+            return try SavedMP3Audio.extract(decoded, start: 0, expected: expected, to: candidate,
+                                             maximumTail: 64, check: check) == .written
+        }
+        guard written, try await worker.audioIdentity(url: candidate) == expected else { return false }
+        try Task.checkCancellation()
+        _ = try files.replaceItemAt(decoded, withItemAt: candidate)
+        return true
+    }
+}
+
 /// Recover a saved Music preparation after the normal Mac decode failed its identity check.
 public enum SavedMP3Audio {
     public static func recover(source: URL, destination: URL, matching expected: AnalysisAudioIdentity) async throws -> Bool {

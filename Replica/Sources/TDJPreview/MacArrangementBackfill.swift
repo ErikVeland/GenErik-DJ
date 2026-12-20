@@ -112,6 +112,10 @@ enum MacArrangementBackfill {
                 do {
                     try await MusicLibraryAudio.decodeAsset(url: source, destination: decoded)
                     if try MacAnalysisAudit.digest(decoded) == identity.sha256 { return (source, decoded) }
+                    if source.pathExtension.lowercased() == "m4a",
+                        try await MusicLibraryAudio.recoverSavedAACInterval(in: decoded, matching: identity) {
+                        return (source, decoded)
+                    }
                 } catch is CancellationError { throw CancellationError() } catch { break }
             }
             if attempts > 1 {

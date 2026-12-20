@@ -130,7 +130,13 @@ enum MacLibraryAnalysis {
                         }
                         let hash = try MacAnalysisAudit.digest(audio)
                         result.audioSHA256 = hash
-                        if let expected = item.expected, hash != expected.analysis.contentSHA256 { continue }
+                        if let expected = item.expected, hash != expected.analysis.contentSHA256 {
+                            guard item.usePreparedAudio != true, URL(fileURLWithPath: path).pathExtension.lowercased() == "m4a",
+                                try await MusicLibraryAudio.recoverSavedAACInterval(
+                                    in: audio, matching: AnalysisAudioIdentity(expected.analysis))
+                            else { continue }
+                            result.audioSHA256 = expected.analysis.contentSHA256
+                        }
                         selected = path
                         break
                     }
