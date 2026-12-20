@@ -1224,7 +1224,7 @@ struct WaveformView: View, Equatable {
                 WaveformView.draw(
                     BandWaveformColumns(band, left: left, span: span, pixelWidth: columns, height: size.height),
                     in: &context, size: size, scale: scale, regions: regions)
-            } else {
+            } else if !a.waveform.isEmpty {
                 let index = WaveformIndexes.visible(a, prepared: prepared, snapshots: snapshotIndexes)
                 WaveformView.draw(
                     WaveformLayers(
@@ -1250,6 +1250,10 @@ struct WaveformView: View, Equatable {
                 }
             }
         }.clipped().task(id: WaveformIndexKey(track.analysis)) {
+            guard !track.analysis.waveform.isEmpty else {
+                if prepared != nil { prepared = nil }
+                return
+            }
             let key = WaveformIndexKey(track.analysis)
             let index = await WaveformIndexes.shared.load(track.analysis)
             guard !Task.isCancelled else { return }

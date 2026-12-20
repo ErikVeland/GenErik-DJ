@@ -1,6 +1,10 @@
 import Foundation
 import CoreGraphics
 import QuartzCore
+#if os(macOS)
+    import AppKit
+    import SwiftUI
+#endif
 @testable import TDJCore
 import Testing
 
@@ -13,6 +17,30 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
         waveform: Array(repeating: WaveformBin(minimum: -level, maximum: level, rms: level / 2), count: count),
         bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
 }
+
+#if os(macOS)
+    @Test @MainActor func emptyWaveformStillDrawsProgressBeatsAndThePlayhead() throws {
+        var analysis = displayAnalysis(count: 0)
+        analysis.waveformDecodedFrames = 48_000
+        let track = try Track(title: "Opening", artist: "Fixture", mediaFilename: "opening.native", analysis: analysis)
+        let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: analysis.sampleRate)
+        let view = WaveformView(track: track, grid: grid, centerFrame: 48_000, visibleSeconds: 2, playheadFrame: 24_000)
+            .frame(width: 240, height: 80).background(Color.black)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        func pixel(_ x: Int) throws -> NSColor {
+            try #require(image.colorAt(x: x, y: 40)?.usingColorSpace(.deviceRGB))
+        }
+        let left = try pixel(30)
+        let right = try pixel(150)
+        let beat = try pixel(180)
+        let playhead = try pixel(60)
+        #expect(right.greenComponent > left.greenComponent)
+        #expect(beat.greenComponent > right.greenComponent)
+        #expect(playhead.redComponent > playhead.greenComponent)
+    }
+#endif
 
 @Test func waveformMarginsKeepTheOriginalFilledPixels() throws {
     func pixels(_ path: CGPath, scale: Double) throws -> Data {
