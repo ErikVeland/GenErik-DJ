@@ -46,6 +46,19 @@ private let surface = PerformancePalette.panel
     }
 }
 
+// Opening the library can start a catalogue read without rebuilding the performance surface.
+@MainActor private struct LibraryRefresh: ViewModifier {
+    let model: ReplicaModel
+
+    func body(content: Content) -> some View {
+        content.task(id: model.browserVisible) {
+            if model.browserVisible, model.musicLibraryCatalog == nil, !model.musicLibraryRefreshing {
+                await model.openNativeMusicLibrary()
+            }
+        }
+    }
+}
+
 @MainActor public struct ReplicaView: View {
     @State private var model: ReplicaModel
     @State private var importPresented = false
@@ -502,11 +515,7 @@ private let surface = PerformancePalette.panel
             }.task(id: scenePhase) {
                 guard scenePhase == .active, await model.prepareWorkspaceForUse(), !Task.isCancelled else { return }
                 await model.refreshTraktorPreparation(force: true)
-            }.task(id: model.browserVisible) {
-                if model.browserVisible, model.musicLibraryCatalog == nil, !model.musicLibraryRefreshing {
-                    await model.openNativeMusicLibrary()
-                }
-            }.onChange(of: recallDecks, initial: true) { _, decks in
+            }.modifier(LibraryRefresh(model: model)).onChange(of: recallDecks, initial: true) { _, decks in
                 model.startDeckRecall(visibleDecks: decks)
             }.onDisappear {
                 model.pauseDeckRecall()
@@ -1611,6 +1620,15 @@ extension ReplicaView {
     }
 
     private var libraryButton: some View {
+        LibraryToolbarButton(model: model, togglesLibrary: togglesLibrary)
+    }
+}
+
+@MainActor private struct LibraryToolbarButton: View {
+    let model: ReplicaModel
+    let togglesLibrary: Bool
+
+    var body: some View {
         Button {
             TactileFeedback.selection(whenChanging: model.browserVisible) {
                 if togglesLibrary && model.browserVisible {

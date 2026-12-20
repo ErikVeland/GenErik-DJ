@@ -14,6 +14,25 @@ private let selectedTeal = Color(red: 0.17, green: 0.45, blue: 0.5)
     var body: some View { makeContent() }
 }
 
+// Keep selection updates in the row background and the controller callback.
+@MainActor struct LibraryRowBackground: View {
+    let model: ReplicaModel
+    let id: String
+
+    var body: some View {
+        model.selectedTrackID == id ? selectedTeal.opacity(0.45) : Color.white.opacity(0.02)
+    }
+}
+
+@MainActor struct LibrarySelectionObserver: ViewModifier {
+    let model: ReplicaModel
+    let changed: () -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: model.selectedTrackID) { _, _ in changed() }
+    }
+}
+
 struct BrowserView: View {
     @AppStorage(BrowserSettings.keyNotationKey) private var keyNotation = KeyNotation.openKey
     @Bindable var model: ReplicaModel
@@ -159,7 +178,7 @@ struct BrowserView: View {
         #if os(iOS)
             content.onChange(of: model.s2BrowserRevision, initial: true) { _, _ in receiveS2Browser() }
                 .onChange(of: displayedRequest) { _, _ in receiveS2Browser() }
-                .onChange(of: model.selectedTrackID) { _, _ in publishFactoryBrowser() }
+                .modifier(LibrarySelectionObserver(model: model, changed: publishFactoryBrowser))
                 .onChange(of: model.receivingFactoryControllers) { _, _ in publishFactoryBrowser() }
                 .onChange(of: model.s4MK3BridgeStatus) { _, _ in publishFactoryBrowser() }
         #else
@@ -486,7 +505,7 @@ struct BrowserView: View {
                 }.accessibilityLabel("Load \(entry.title)")
             }
         }.padding(.horizontal, 12).frame(height: 57).background(
-            model.selectedTrackID == entry.id ? selectedTeal.opacity(0.45) : Color.white.opacity(0.02)
+            LibraryRowBackground(model: model, id: entry.id)
         ).overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.6)).frame(height: 1) }
     }
     private func select(_ entry: LibraryBrowserEntry) {

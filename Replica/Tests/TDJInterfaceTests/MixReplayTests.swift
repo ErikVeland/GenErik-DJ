@@ -453,15 +453,17 @@ private final class ReplayRead: @unchecked Sendable {
             }
         #endif
         let useSavedIDs = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_SAVED_IDS"] == "1"
+        let useDetail = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_DETAIL"] == "1"
+        try #require(!useDetail || (windowed && !useSavedIDs))
         let items = mixes.enumerated().map { index, source in
             MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "mix-\(index)"),
                 title: "Mix", artist: "", duration: Double(source.frames) / 44100, assetURL: source.url, availability: .available)
         }
-        if useSavedIDs {
+        if useSavedIDs || useDetail {
             let saved = provider.savedCatalogue
             try #require(!saved.items.isEmpty && repetitions > 1)
             provider.savedCatalogue = .init(items: saved.items + items, playlists: saved.playlists)
-            print("Replay repeat selection by saved track ID")
+            print(useDetail ? "Replay highlighted Music row" : "Replay repeat selection by saved track ID")
         }
         let savedCount = model.library.tracks.count
         if !provider.savedCatalogue.items.isEmpty {
@@ -524,6 +526,8 @@ private final class ReplayRead: @unchecked Sendable {
                 _ = model.sectionColourRanges(deck: .b, track: track)
             } onChange: { peerRead.record() }
             model.showLibrary(fullyExpanded: true)
+            let detail = useDetail ? LibraryBrowserEntry(nativeItem: item, track: model.preparedTrack(for: item)) : nil
+            if let detail { model.selectedTrackID = detail.id }
             #if os(macOS)
                 if let window {
                     window.contentView?.layoutSubtreeIfNeeded()
@@ -534,7 +538,8 @@ private final class ReplayRead: @unchecked Sendable {
                 cue?.schedule(model: model)
                 let selection = windowed ? ReplayLayoutSample() : nil
             #endif
-            if let savedID { model.load(trackID: savedID, deck: .a) }
+            if let detail { model.loadLibraryEntry(detail, deck: .a) }
+            else if let savedID { model.load(trackID: savedID, deck: .a) }
             else { model.loadNativeMusic(item, deck: .a) }
             #if os(macOS)
                 if let window, let selection {
@@ -549,6 +554,7 @@ private final class ReplayRead: @unchecked Sendable {
                 }
             #endif
             #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
+            if useDetail { #expect(model.selectedTrackID == nil) }
             for block in 0..<36 {
                 #if os(macOS)
                     if block == 0 { monitor?.renderStart = ReplayLayoutSample() }

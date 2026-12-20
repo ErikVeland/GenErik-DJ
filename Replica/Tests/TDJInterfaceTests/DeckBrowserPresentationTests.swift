@@ -28,6 +28,44 @@
         return (model, root, track)
     }
 
+    @Test @MainActor func libraryHighlightFollowsSelectionAndControllerRefresh() async throws {
+        let (model, root) = try await browserFreezeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = model.library.tracks[0].id
+        let second = model.library.tracks[1].id
+        var changes: [String?] = []
+        let view = HStack(spacing: 0) {
+            LibraryRowBackground(model: model, id: first)
+            LibraryRowBackground(model: model, id: second)
+        }.frame(width: 80, height: 32).background(Color.black)
+            .modifier(LibrarySelectionObserver(model: model) { changes.append(model.selectedTrackID) })
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 80, height: 32),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        func highlighted() throws -> [Bool] {
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            return try [1, 3].map { column in
+                let colour = try #require(bitmap.colorAt(x: bitmap.pixelsWide * column / 4, y: bitmap.pixelsHigh / 2)?
+                    .usingColorSpace(.sRGB))
+                return colour.greenComponent > colour.redComponent + 0.06
+            }
+        }
+        model.showLibrary(fullyExpanded: true)
+        #expect(try highlighted() == [false, false])
+        model.selectedTrackID = first
+        #expect(try highlighted() == [true, false])
+        model.selectedTrackID = second
+        #expect(try highlighted() == [false, true])
+        model.revealDeck(for: model.currentLibraryLoadPresentation())
+        #expect(try highlighted() == [false, false])
+        #expect(changes == [first, second, nil])
+        window.contentView = nil
+        await model.finishForShutdown()
+    }
+
     @Test @MainActor func deckFlagIsTheOnlyWayToShowSavedHotcues() async throws {
         let (model, root, track) = try await presentationFixture()
         defer { try? FileManager.default.removeItem(at: root) }

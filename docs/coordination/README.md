@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, Mac replay.** [Clearing the song highlight](r1159-selection-layout.md) now updates the row backgrounds and controller separately. All 240 regular loads kept the playing loop intact. The slowest cue took 33.76 ms to reach SwiftUI. Check for delays during a pool save.
+
 **20 December, Mac replay.** [Queued Play feedback](r1157-play-feedback.md) now stays on the selected deck. [Saved tracks](r1158-saved-selection.md) can start opening during layout. The slowest scheduled cue took 30.49 ms to reach SwiftUI. Check the first layout delay. [Crate candidates](r1156-crate-candidates.md) still need current iPad identities.
 
 **20 December, local checks.** The [linked mix](r1151-linked-mix.md) keeps its opening preview. The [full waveform](r1152-waveform-read.md) now takes one read, with a median of 145 ms. The [saved catalogue replay](r1153-saved-aac.md) supplied exact private rhythm results for 1,572 of 1,574 registered misses. Check the remaining first layout delay, iPad adoption and live performance after the hold.
