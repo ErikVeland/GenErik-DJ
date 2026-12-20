@@ -70,17 +70,18 @@ struct ArrangementColourRegion {
             ? model.controlDisplay[deck].arrangementHeader : nil
         HStack(spacing: 8) {
             if let header {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        Label(header.label, systemImage: header.kind.symbol)
-                            .foregroundStyle(header.colour.map { Color(arrangementHex: $0) } ?? .secondary).lineLimit(1)
-                        if let next = header.next { ArrangementCueBadge(presentation: next) }
-                    }.fixedSize(horizontal: true, vertical: false)
-                    if let next = header.next {
-                        ArrangementCueBadge(presentation: next)
-                    } else {
-                        Label(header.label, systemImage: header.kind.symbol).lineLimit(1)
+                let current = Label(header.label, systemImage: header.kind.symbol)
+                    .foregroundStyle(header.colour.map { Color(arrangementHex: $0) } ?? .secondary).lineLimit(1)
+                if let next = header.next {
+                    HStack(spacing: 0) {
+                        ViewThatFits(in: .horizontal) {
+                            current.fixedSize(horizontal: true, vertical: false).padding(.trailing, 8)
+                            Color.clear.frame(width: 0, height: 0)
+                        }
+                        ArrangementCueBadge(presentation: next).layoutPriority(1)
                     }
+                } else {
+                    current
                 }
             } else if mixingHints {
                 Image(systemName: "waveform").foregroundStyle(.secondary)

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, cue layout.** [Median layout CPU time at the second update fell from 10.51 to 7.88 ms](r1188-first-layout.md). Six of 72 normal Mac loads still had a long gap. The worst gap reached 22.28 ms.
+
 **21 December, long recordings.** [Retro Party now fits in 56,055 bytes](r1187-long-record-ids.md). The Mac reopened 47 of 48 historical arrangements. The private result requires an updated reader.
 
 **21 December, playback updates.** [The second playback update fell inside the longest later gap on all six first loads](r1186-playback-timing.md). The worst normal queue gap reached 20.79 ms. The app code stays unchanged.

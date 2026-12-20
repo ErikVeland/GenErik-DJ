@@ -197,23 +197,19 @@ struct ArrangementWaveformMarkers: Equatable {
     @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     var body: some View {
         let display = model.controlDisplay[deck]
-        if model.pendingNativeSelection[deck] == nil, let ending = display.endingState {
-            Group {
+        HStack(spacing: 4) {
+            if model.pendingNativeSelection[deck] == nil, let ending = display.endingState {
                 switch ending {
                 case .reverse:
                     Label("Reverse", systemImage: "backward.fill")
                 case .tail, .ended:
                     Label(ending == .tail ? "Tail" : "Ended", systemImage: "flag.checkered")
                 case .cue(let slip):
-                    if mixingHints || slip {
-                        HStack(spacing: 4) {
-                            if slip { Image(systemName: "arrow.uturn.forward").accessibilityLabel("Slip") }
-                            if mixingHints, let badge = display.endingBadge { ArrangementCueBadge(presentation: badge) }
-                        }
-                    }
+                    if slip { Image(systemName: "arrow.uturn.forward").accessibilityLabel("Slip") }
+                    if mixingHints, let badge = display.endingBadge { ArrangementCueBadge(presentation: badge) }
                 }
-            }.font(.system(size: 10, weight: .medium, design: .monospaced)).lineLimit(1)
-        }
+            }
+        }.font(.system(size: 10, weight: .medium, design: .monospaced)).lineLimit(1)
     }
 }
 
@@ -276,8 +272,6 @@ struct ArrangementSectionRail: View, Equatable {
 }
 
 struct ArrangementHintMarkers: View {
-    private enum Symbol: Hashable { case region, next }
-
     let markers: ArrangementWaveformMarkers
     let center: Double
     let span: Double
@@ -306,9 +300,11 @@ struct ArrangementHintMarkers: View {
             }
             if let region {
                 ribbon(region, y: size.height - 8, height: 6)
-                if !overview, size.width >= 32, let symbol = context.resolveSymbol(id: Symbol.region) {
-                    context.draw(symbol, at: .init(x: min(size.width - 10, max(10, x(region.frame) + 8)),
-                                                   y: size.height - 16))
+                if !overview, size.width >= 32 {
+                    let symbol = Text(Image(systemName: region.kind.symbol)).font(.system(size: 10))
+                        .foregroundColor(region.kind.cueColour)
+                    context.draw(
+                        symbol, at: .init(x: min(size.width - 10, max(10, x(region.frame) + 8)), y: size.height - 16))
                 }
             }
             guard let next else { return }
@@ -327,21 +323,9 @@ struct ArrangementHintMarkers: View {
             context.stroke(
                 boundary, with: .color(colour),
                 style: StrokeStyle(lineWidth: 1, dash: next.estimated || next.heldByLoop ? [3, 4] : []))
-            guard !overview, size.width >= 32, size.height >= 64,
-                let symbol = context.resolveSymbol(id: Symbol.next)
-            else { return }
+            guard !overview, size.width >= 32, size.height >= 64 else { return }
+            let symbol = Text(Image(systemName: next.kind.symbol)).font(.system(size: 11)).foregroundColor(colour)
             context.draw(symbol, at: .init(x: min(size.width - 10, max(10, px)), y: 11))
-        } symbols: {
-            if !overview {
-                if let region {
-                    Text(Image(systemName: region.kind.symbol)).font(.system(size: 10))
-                        .foregroundColor(region.kind.cueColour).tag(Symbol.region)
-                }
-                if let next {
-                    Text(Image(systemName: next.kind.symbol)).font(.system(size: 11))
-                        .foregroundColor(next.kind.cueColour.opacity(next.emphasis)).tag(Symbol.next)
-                }
-            }
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }

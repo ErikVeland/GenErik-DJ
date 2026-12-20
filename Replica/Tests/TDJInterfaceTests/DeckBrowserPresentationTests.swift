@@ -290,24 +290,41 @@
             sections: [.init(start: 0, end: Double(track.analysis.frameCount), role: .intro)],
             landmarks: [], musicalEnd: Double(track.analysis.frameCount), rhythmicEnd: nil)
 
-        func showsIntro() throws -> Bool {
-            let view = ArrangementDeckStrip(model: model, deck: .a, showsEditorButton: false)
-                .frame(width: 320).environment(\.colorScheme, .dark)
+        model.gridDraft[.a] = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: track.analysis.sampleRate)
+        model.refreshPlayback()
+        let header = try #require(model.controlDisplay[.a].arrangementHeader)
+        try #require(header.label == "Intro" && header.next?.label == "Music end")
+
+        func readHeader(width: Double) throws -> String {
+            let view = ArrangementDeckStrip(
+                model: model, deck: .a, rowHeight: 14, showsEditorButton: false, inHeader: true
+            ).frame(width: width, height: 32).background(.black).environment(\.colorScheme, .dark)
             let renderer = ImageRenderer(content: view)
-            renderer.scale = 3
+            renderer.scale = 4
+            let image = try #require(renderer.cgImage)
+            if let output = ProcessInfo.processInfo.environment["DECK_RENDER_OUTPUT"] {
+                let folder = URL(fileURLWithPath: output)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                try bitmap.representation(using: .png, properties: [:])?.write(
+                    to: folder.appendingPathComponent("hints-\(Int(width)).png"))
+            }
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
-            try VNImageRequestHandler(cgImage: try #require(renderer.cgImage), options: [:]).perform([request])
-            return request.results?.contains { $0.topCandidates(1).first?.string.uppercased().contains("INTRO") == true } == true
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ").uppercased() ?? ""
         }
 
         UserDefaults.standard.removeObject(forKey: key)
-        let defaultShowsIntro = try showsIntro()
-        try #require(defaultShowsIntro)
+        let wide = try readHeader(width: 320)
+        #expect(wide.contains("INTRO") && wide.contains("MUSIC END"))
+        let narrow = try readHeader(width: 144)
+        #expect(!narrow.contains("INTRO") && narrow.contains("MUSIC END"))
         UserDefaults.standard.set(false, forKey: key)
-        #expect(try !showsIntro())
+        let hidden = try readHeader(width: 320)
+        #expect(!hidden.contains("INTRO") && !hidden.contains("MUSIC END"))
         UserDefaults.standard.set(true, forKey: key)
-        #expect(try showsIntro())
+        #expect(try readHeader(width: 320) == wide)
         #expect(model.arrangements[track.id]?.sections.first?.role == .intro)
         await model.finishForShutdown()
     }
