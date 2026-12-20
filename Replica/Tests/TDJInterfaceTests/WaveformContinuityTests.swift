@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import QuartzCore
 @testable import TDJCore
 import Testing
 
@@ -65,6 +66,69 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     #expect(nextSlots.filter { priorSlots[$0.key] == $0.value }.count == 4)
     #expect(abs(layout.contentsRect.minX * Double(layout.bitmapPixels) - 1) < 1e-9)
     #expect(abs(layout.contentsRect.width * Double(layout.bitmapPixels) - Double(layout.pixels)) < 1e-9)
+}
+
+@Test @MainActor func waveformRasterLayersKeepTheSamePixelsDuringMotionAndLoopJumps() throws {
+    let analysis = displayAnalysis(count: 240)
+    let source = WaveformRasterSource(index: WaveformRangeIndex(analysis.waveform), framesPerBin: 480,
+                                      band: nil, decodedFrames: nil, sections: [])
+    let size = CGSize(width: 1596.75, height: 180)
+    let images = try (-2...10).map { index in
+        try #require(source.rasterise(left: Double(index) * 48_000, span: 48_000,
+                                      size: CGSize(width: 128, height: 80), scale: 2))
+    }
+    func window(_ center: Double, _ size: CGSize, omit: Double? = nil) -> WaveformRasterPresentation {
+        let tile = ScrollingWaveformTile(playhead: center, viewportSpan: 96_000)
+        let layout = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: 2)
+        return WaveformRasterPresentation(tile: tile, layout: layout, size: size) {
+            $0.index == omit ? nil : images[Int($0.index) + 2]
+        }
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(false)
+    defer { CATransaction.commit() }
+    let raster = WaveformRasterLayers()
+    let root = raster.root
+    let slots = try #require(root.sublayers)
+    #expect(slots.count == 5)
+    for key in ["sublayerTransform", "bounds"] {
+        #expect(root.action(forKey: key) == nil)
+    }
+    for slot in slots {
+        for key in ["bounds", "position", "contentsRect", "contents"] {
+            #expect(slot.action(forKey: key) == nil)
+        }
+    }
+
+    func check(_ next: WaveformRasterPresentation, _ center: Double) throws {
+        raster.update(next, center: center)
+        #expect(root.frame == CGRect(origin: .zero, size: next.size))
+        #expect(root.animationKeys()?.isEmpty != false)
+        #expect(root.sublayers == slots)
+        for (strip, bitmap) in next.strips {
+            let slot = slots[strip.presentationSlot]
+            #expect(slot.contents as AnyObject? === bitmap)
+            #expect(slot.animationKeys()?.isEmpty != false)
+            #expect(slot.contentsRect == next.layout.contentsRect)
+            #expect(slot.frame.size == CGSize(width: next.layout.width, height: next.layout.height))
+            let x = slot.frame.midX + root.sublayerTransform.m41
+            let expected = next.size.width / 2 + (strip.anchor - center) / 96_000 * next.size.width / 1.5
+            #expect(abs(x - expected) < 0.0001)
+        }
+    }
+
+    let first = window(0, size)
+    try check(first, 0)
+    try check(first, 23_999)
+    let next = window(24_001, size)
+    try check(next, 24_001)
+    let common = first.strips.filter { prior in next.strips.contains { $0.1 === prior.1 } }
+    #expect(common.count == 4)
+    try check(window(336_000, size), 336_000)
+    try check(first, 0)
+    let resized = CGSize(width: 1200, height: 120)
+    try check(window(0, resized, omit: -2), 0)
+    try check(window(0, resized), 0)
 }
 
 @Test func queuedWaveformFollowsItsFirstAudioPositionAndRemovesTheLeadIn() {

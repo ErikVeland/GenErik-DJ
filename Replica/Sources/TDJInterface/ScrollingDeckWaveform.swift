@@ -239,8 +239,8 @@ private struct WaveformTileOffset: ViewModifier {
         let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: configuration.scale)
         ZStack {
             if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: configuration) {
-                WaveformRasterSurface(tile: tile, layout: strip, size: size, strips: tile.presentationWindow.map {
-                    ($0, cache.image(for: $0, configuration: configuration))
+                WaveformRasterSurface(presentation: WaveformRasterPresentation(tile: tile, layout: strip, size: size) {
+                    cache.image(for: $0, configuration: configuration)
                 })
                 if let grid {
                     Canvas { context, bounds in
@@ -278,52 +278,26 @@ private struct WaveformTileOffset: ViewModifier {
 }
 
 @MainActor private struct WaveformRasterSurface: UIViewRepresentable {
-    let tile: ScrollingWaveformTile
-    let layout: WaveformRasterStripLayout
-    let size: CGSize
-    let strips: [(ScrollingWaveformTile, CGImage?)]
+    let presentation: WaveformRasterPresentation
     @Environment(\.waveformCenter) private var center
 
     func makeUIView(context: Context) -> Surface { Surface(frame: .zero) }
 
     func updateUIView(_ view: Surface, context: Context) {
-        let crop = layout.contentsRect
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        // Move all strips together. Replace images and reset their positions in this transaction.
-        let translation = tile.offset(at: center, width: layout.width * 2)
-        view.layer.sublayerTransform = CATransform3DMakeTranslation(translation, 0, 0)
-        for (candidate, image) in strips {
-            let frame = CGRect(x: (size.width - layout.width) / 2 + (candidate.index - tile.index) * layout.width,
-                               y: 0, width: layout.width, height: layout.height)
-            view.update(slot: candidate.presentationSlot, frame: frame, crop: crop,
-                        image: image)
-        }
-        CATransaction.commit()
+        view.raster.update(presentation, center: center)
     }
 
     final class Surface: UIView {
-        private let slots = (0..<ScrollingWaveformTile.presentationSlotCount).map { _ in CALayer() }
-        private var images = [CGImage?](repeating: nil, count: ScrollingWaveformTile.presentationSlotCount)
+        let raster = WaveformRasterLayers()
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             isUserInteractionEnabled = false
             clipsToBounds = false
-            for slot in slots { layer.addSublayer(slot) }
+            layer.addSublayer(raster.root)
         }
 
         required init?(coder: NSCoder) { nil }
-
-        func update(slot: Int, frame: CGRect, crop: CGRect, image: CGImage?) {
-            let strip = slots[slot]
-            if strip.frame != frame { strip.frame = frame }
-            if strip.contentsRect != crop { strip.contentsRect = crop }
-            if images[slot] !== image {
-                images[slot] = image
-                strip.contents = image
-            }
-        }
     }
 }
 #endif

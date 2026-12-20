@@ -1,4 +1,5 @@
 import CoreGraphics
+import QuartzCore
 import TDJCore
 
 enum WaveformDrawingResolution {
@@ -92,6 +93,61 @@ struct WaveformRasterStripLayout {
     }
 
     func left(of tile: ScrollingWaveformTile) -> Double { tile.anchor - span / 2 - span / Double(pixels) }
+}
+
+final class WaveformRasterPresentation {
+    let tile: ScrollingWaveformTile
+    let layout: WaveformRasterStripLayout
+    let size: CGSize
+    let strips: [(ScrollingWaveformTile, CGImage?)]
+
+    init(tile: ScrollingWaveformTile, layout: WaveformRasterStripLayout, size: CGSize,
+         image: (ScrollingWaveformTile) -> CGImage?) {
+        self.tile = tile
+        self.layout = layout
+        self.size = size
+        strips = tile.presentationWindow.map { ($0, image($0)) }
+    }
+}
+
+@MainActor final class WaveformRasterLayers {
+    let root = CALayer()
+    private let slots = (0..<ScrollingWaveformTile.presentationSlotCount).map { _ in CALayer() }
+    private var images = [CGImage?](repeating: nil, count: ScrollingWaveformTile.presentationSlotCount)
+    private var current: WaveformRasterPresentation?
+
+    init() {
+        // Keep strip changes in the display transaction. Do not animate a loop jump.
+        root.actions = ["sublayerTransform": NSNull(), "bounds": NSNull()]
+        root.anchorPoint = .zero
+        for slot in slots {
+            slot.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull(), "contentsRect": NSNull()]
+            root.addSublayer(slot)
+        }
+    }
+
+    func update(_ next: WaveformRasterPresentation, center: Double) {
+        let layout = next.layout
+        let translation = next.tile.offset(at: center, width: layout.width * 2)
+        root.sublayerTransform = CATransform3DMakeTranslation(translation, 0, 0)
+        guard current !== next else { return }
+        current = next
+        root.bounds = CGRect(origin: .zero, size: next.size)
+        let crop = layout.contentsRect
+        let origin = (next.size.width - layout.width) / 2
+        for (candidate, image) in next.strips {
+            let index = candidate.presentationSlot
+            let strip = slots[index]
+            let frame = CGRect(x: origin + (candidate.index - next.tile.index) * layout.width,
+                               y: 0, width: layout.width, height: layout.height)
+            if strip.frame != frame { strip.frame = frame }
+            if strip.contentsRect != crop { strip.contentsRect = crop }
+            if images[index] !== image {
+                images[index] = image
+                strip.contents = image
+            }
+        }
+    }
 }
 
 struct WaveformRasterWindow {
