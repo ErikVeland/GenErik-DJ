@@ -20,27 +20,50 @@ public struct WaveformRangeIndex: Sendable {
     }
     public let count: Int
     private let nodes: [Extent]
+    private let groups: Int
     public var storageBytes: Int { nodes.count * MemoryLayout<Extent>.stride }
     public init(_ bins: [WaveformBin]) {
         count = bins.count
-        var tree = [Extent](repeating: Extent(), count: bins.count * 2)
+        // Store the exact bins after a binary tree of four-bin groups.
+        let size = (bins.count + 3) / 4
+        groups = size
+        let start = 2 * size
+        var tree = [Extent](repeating: Extent(), count: start + size * 4)
         for (i, bin) in bins.enumerated() {
-            tree[bins.count + i] = Extent(
+            tree[start + i] = Extent(
                 minimum: min(0, bin.minimum), maximum: max(0, bin.maximum), rms: max(0, bin.rms))
         }
-        if bins.count > 1 {
-            for i in stride(from: bins.count - 1, through: 1, by: -1) {
-                tree[i] = tree[i * 2]
-                tree[i].include(tree[i * 2 + 1])
-            }
+        for i in 0..<size {
+            let child = start + 4 * i
+            var group = tree[child]
+            group.include(tree[child + 1])
+            group.include(tree[child + 2])
+            group.include(tree[child + 3])
+            tree[size + i] = group
+        }
+        for i in stride(from: size - 1, through: 1, by: -1) {
+            tree[i] = tree[i * 2]
+            tree[i].include(tree[i * 2 + 1])
         }
         nodes = tree
     }
     public func extent(from lower: Int, to upper: Int) -> Extent {
-        var low = max(0, min(count, lower)) + count
-        var high = max(0, min(count, upper)) + count
-        if high == low + 1 { return nodes[low] }
+        var low = max(0, min(count, lower))
+        var high = max(0, min(count, upper))
+        let start = 2 * groups
+        if high == low + 1 { return nodes[start + low] }
         var result = Extent()
+        // Only complete groups can use the tree.
+        while low < high && low % 4 != 0 {
+            result.include(nodes[start + low])
+            low += 1
+        }
+        while low < high && high % 4 != 0 {
+            high -= 1
+            result.include(nodes[start + high])
+        }
+        low = groups + low / 4
+        high = groups + high / 4
         while low < high {
             if low % 2 == 1 {
                 result.include(nodes[low])
