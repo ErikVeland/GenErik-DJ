@@ -1,5 +1,6 @@
 #if os(macOS)
     import AppKit
+    import Darwin
     import SwiftUI
 #endif
 import CryptoKit
@@ -178,6 +179,24 @@ private final class ReplayRead: @unchecked Sendable {
 }
 
 #if os(macOS)
+    // Compare elapsed time with CPU time on the main thread and across the test process.
+    @MainActor private struct ReplayLayoutSample {
+        let uptime = DispatchTime.now().uptimeNanoseconds
+        let thread = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let process = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+
+        func report(selection: Self, returned: Self, load: Int) {
+            func delta(_ end: UInt64, _ start: UInt64) -> Double {
+                (Double(end) - Double(start)) / 1e6
+            }
+            print("Mac layout load=\(load) startNS=\(selection.uptime) "
+                + "selectionMS=\(delta(returned.uptime, selection.uptime)) "
+                + "selectionCPU=\(delta(returned.thread, selection.thread)) "
+                + "layoutMS=\(delta(uptime, returned.uptime)) layoutCPU=\(delta(thread, returned.thread)) "
+                + "processCPU=\(delta(process, selection.process))")
+        }
+    }
+
     // The offscreen window has no display link. Measure main queue service separately from presentation.
     @MainActor private final class ReplayMainQueue {
         private var ticks: [Double] = []
@@ -292,14 +311,17 @@ private final class ReplayRead: @unchecked Sendable {
                     window.contentView?.layoutSubtreeIfNeeded()
                 }
                 let monitor = windowed ? ReplayMainQueue() : nil
-                let selectionTime = DispatchTime.now().uptimeNanoseconds
+                let selection = windowed ? ReplayLayoutSample() : nil
             #endif
             model.loadNativeMusic(item, deck: .a)
             #if os(macOS)
-                if let window {
+                if let window, let selection {
+                    let returned = ReplayLayoutSample()
                     let host = try #require(window.contentView)
                     host.layoutSubtreeIfNeeded()
-                    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - selectionTime) / 1e6
+                    let mounted = ReplayLayoutSample()
+                    let elapsed = Double(mounted.uptime - selection.uptime) / 1e6
+                    mounted.report(selection: selection, returned: returned, load: ordinal)
                     print("Selection to first Mac layout source=\(index) pass=\(pass) ms=\(elapsed)")
                 }
             #endif
