@@ -581,18 +581,22 @@ private final class ReplayRead: @unchecked Sendable {
         #endif
         let useSavedIDs = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_SAVED_IDS"] == "1"
         let useDetail = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_DETAIL"] == "1"
+        let highlight = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_HIGHLIGHT"].map { $0 == "1" } ?? useDetail
         try #require(!useDetail || (windowed && !useSavedIDs))
+        try #require(!highlight || windowed)
         let items = registered.map { [$0] } ?? mixes.enumerated().map { index, source in
             MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "mix-\(index)"),
                 title: "Mix", artist: "", duration: Double(source.frames) / 44100, assetURL: source.url, availability: .available)
         }
-        if useSavedIDs || useDetail {
+        if useSavedIDs || useDetail || highlight {
             let saved = provider.savedCatalogue
             try #require(!saved.items.isEmpty && (registered != nil || repetitions > 1))
             if registered == nil {
                 provider.savedCatalogue = .init(items: saved.items + items, playlists: saved.playlists)
             }
-            print(useDetail ? "Replay highlighted Music row" : "Replay repeat selection by saved track ID")
+            if useDetail { print(highlight ? "Replay highlighted Music row" : "Replay unselected Music row") }
+            if useSavedIDs { print("Replay repeat selection by saved track ID") }
+            print("Replay row selected=\(highlight)")
         }
         let originalTrack = registered.flatMap { model.library.track(for: $0.source) }
         let savedCount = model.library.tracks.count
@@ -685,13 +689,17 @@ private final class ReplayRead: @unchecked Sendable {
                 _ = model.sectionColourRanges(deck: .b, track: track)
             } onChange: { peerRead.record() }
             model.showLibrary(fullyExpanded: true)
-            let detail = useDetail ? LibraryBrowserEntry(nativeItem: item, track: model.preparedTrack(for: item)) : nil
-            if let detail { model.selectedTrackID = detail.id }
+            let row = useDetail || highlight ? LibraryBrowserEntry(nativeItem: item, track: model.preparedTrack(for: item)) : nil
+            let detail = useDetail ? row : nil
+            if highlight { model.selectedTrackID = try #require(row?.id) }
             #if os(macOS)
                 if let window {
                     window.contentView?.layoutSubtreeIfNeeded()
                     try await settleWindow(milliseconds: 350)
                     window.contentView?.layoutSubtreeIfNeeded()
+                    if useDetail || useSavedIDs || highlight {
+                        try #require(model.selectedTrackID == (highlight ? row?.id : nil))
+                    }
                 }
                 let monitor = windowed ? ReplayMainQueue(measureRefreshes: refreshDuringLoad) : nil
                 // Follow the playback monitor cadence while the other deck advances offline.
@@ -728,7 +736,7 @@ private final class ReplayRead: @unchecked Sendable {
                 }
             #endif
             #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
-            if useDetail { #expect(model.selectedTrackID == nil) }
+            if useDetail || useSavedIDs || highlight { #expect(model.selectedTrackID == nil) }
             for block in 0..<36 {
                 #if os(macOS)
                     if block == 0 { monitor?.renderStart = ReplayLayoutSample() }

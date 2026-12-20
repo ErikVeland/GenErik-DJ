@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, song selection.** [The Mac separated the selected song from the load command](r1197-library-request.md). Of 192 cue responses, 101 exceeded 16.67 ms. The trial change to recommendations increased slow cues and was removed.
+
 **21 December, tablet history.** [The Mac replay now uses the tablet recommendation logic with the tablet panel policy](r1196-tablet-history.md). Of 96 tablet replays, 49 early cue responses exceeded 16.67 ms.
 
 **21 December, grid editing.** [The deck now reads saved sections even when the grid editor replaces the label](r1195-pending-layout.md). All 64 Mac loads retained the mix cues. The worst early cue response took 25.47 ms.
