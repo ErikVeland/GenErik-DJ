@@ -117,6 +117,11 @@ public struct MusicLibraryCatalog: Codable, Sendable, Equatable {
         sources.lazy.compactMap { sourcePositions[$0.id]?.first }.min().map { items[$0] }
     }
 
+    // Preserve catalogue order when several Music sources refer to the same recording.
+    package func firstDownload(matching sources: [MusicLibrarySource]) -> MusicLibraryItem? {
+        sources.lazy.compactMap { sourcePositions[$0.id]?.download }.min().map { items[$0] }
+    }
+
     func containsDownload(_ source: MusicLibrarySource) -> Bool {
         sourcePositions[source.id]?.download != nil
     }

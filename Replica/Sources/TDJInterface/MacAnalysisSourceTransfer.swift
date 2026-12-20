@@ -66,7 +66,7 @@ extension ReplicaModel {
         }
         guard let request, canSyncCloud, !nativeMusic.backgrounded, !nativeMusic.closed else { return }
         let item = request.sourceID.flatMap { source in
-            musicLibraryCatalog?.items.first { $0.source.platform == .iosMusic && $0.source.persistentID == source && $0.isOnDevice }
+            musicLibraryCatalog?.firstDownload(matching: [.init(platform: .iosMusic, persistentID: source)])
         }
         guard request.sourceID == nil || musicLibraryCatalog != nil else { return }
         macSourceTransferActive = true

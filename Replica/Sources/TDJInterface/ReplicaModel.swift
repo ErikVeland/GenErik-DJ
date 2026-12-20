@@ -1367,7 +1367,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             cachedNativePreview(for: track) == nil
         else { return nil }
         if !opening.matchesRegisteredSource(of: track) {
-            guard let source, let item = musicLibraryCatalog?.firstItem(matching: [source]),
+            guard let source, let item = musicLibraryCatalog?.firstDownload(matching: [source]),
                 opening.matchesLinkedMusic(of: track, item: item, catalog: musicLibraryCatalog)
             else { return nil }
         }
@@ -2230,10 +2230,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 self.logAnalysis("Analysing \(pin.track.title) after audio readiness")
                 let snapshot: LibrarySnapshot
                 if pin.track.nativeLibraryOnly == true {
-                    guard
-                        let item = self.musicLibraryCatalog?.items.first(where: {
-                            pin.track.musicLibrarySources?.contains($0.source) == true && $0.isOnDevice
-                        })
+                    guard let sources = pin.track.musicLibrarySources,
+                        let item = self.musicLibraryCatalog?.firstDownload(matching: sources)
                     else { throw MusicLibraryError.missingAudio }
                     snapshot = try await self.withNativeAudio(item) { prepared in
                         try await self.service.analyzeNativeMusic(

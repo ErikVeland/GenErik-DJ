@@ -46,7 +46,8 @@ private func musicItem(_ id: String, url: URL? = nil, title: String = "Library t
         availability: .notDownloaded)
     let local = musicItem("1", title: "First local item")
     let duplicate = musicItem("1", title: "Later duplicate")
-    let catalog = MusicLibraryCatalog(items: [cloud, local, duplicate], playlists: [])
+    let other = musicItem("2")
+    let catalog = MusicLibraryCatalog(items: [cloud, local, duplicate, other], playlists: [])
     let reopened = try JSONDecoder().decode(MusicLibraryCatalog.self, from: JSONEncoder().encode(catalog))
     #expect(reopened == catalog)
     for value in [catalog, reopened] {
@@ -54,6 +55,9 @@ private func musicItem(_ id: String, url: URL? = nil, title: String = "Library t
         #expect(value.firstItem(matching: [local.source]) == local)
         #expect(value.firstItem(matching: []) == nil)
         #expect(value.firstItem(matching: [musicItem("missing").source]) == nil)
+        #expect(value.firstDownload(matching: [other.source, local.source, cloud.source]) == local)
+        #expect(value.firstDownload(matching: [cloud.source]) == nil)
+        #expect(value.firstDownload(matching: []) == nil)
     }
 }
 

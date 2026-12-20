@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1158 | Music selection | Use the pool’s local download lookup for saved tracks and linked sources. | [All 118 repeats requested audio in under 1 ms. Earlier deck display delayed the scheduled cue](r1158-saved-selection.md). Reduce the first layout delay and verify both selection routes on the A10X after the hold. |
 | R1157 | UI response | Keep queued Play feedback local to its deck during selection. | [The playing deck kept its queue state through 120 loads. The worst scheduled cue took 31.47 ms](r1157-play-feedback.md). Check saved track selection and physical response after the hold. |
 | R1156 | Crate coverage | Check the Mac sources for 39 crate entries without a saved audio identity. | [The Mac reader recovered the MP3 and M4A endings. All 39 candidates have full waveforms, rhythm, grids, sections and suggested cues](r1156-crate-candidates.md). Verify device identities after the hold. One crate grid, 14 keys and three durations need review. |
 | R1155 | Pool matching | Reuse playlist membership for shared lookups and browser selection. | [All 851 playlist pages matched. The browser and both pool settings found the local copy after an unavailable row](r1155-pool-playlists.md). Verify current device adoption, touch and both displays after the hold. |

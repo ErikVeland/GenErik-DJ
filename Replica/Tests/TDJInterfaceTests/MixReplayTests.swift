@@ -172,6 +172,40 @@ private extension LibraryService {
     await model.finishForShutdown()
 }
 
+@Test @MainActor func savedMusicSelectionStartsItsLocalCopyDuringLayout() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let started = DispatchSemaphore(value: 0)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true),
+                                 musicLibraryProvider: ReplayProvider(started: started))
+    let source = MusicLibrarySource(platform: .iosMusic, persistentID: "saved")
+    let remote = MusicLibraryItem(source: source, title: "Remote", artist: "",
+                                  assetURL: nil, availability: .notDownloaded)
+    let local = MusicLibraryItem(source: source, title: "Mix", artist: "", duration: 64 * 60,
+                                 assetURL: replayClockURL(), availability: .available)
+    model.loadNativeMusic(local, deck: .a)
+    await model.flushNativeMusicLoads()
+    let id = try #require(model.preparedTrack(for: local)?.id)
+    func selectWhileMainActorIsBusy() throws {
+        try #require(started.wait(timeout: .now()) == .success)
+        model.musicLibraryCatalog = .init(items: [remote, local], playlists: [])
+        model.showLibrary(fullyExpanded: true)
+        model.load(trackID: id, deck: .b)
+        #expect(model.pendingNativeSelection[.b] == local)
+        #expect(!model.browserVisible)
+        // The provider can start before SwiftUI returns control to the main actor.
+        let began = started.wait(timeout: .now() + 1)
+        #expect(began == .success)
+    }
+    try selectWhileMainActorIsBusy()
+    await model.flushNativeMusicLoads()
+    let stages = try #require(model.performanceHealth.report.nativeLoads.last?.stages)
+    #expect(stages.first { $0.name == "providerRequested" }?.mainThread == false)
+    #expect(stages.contains { $0.name == "registrationReused" })
+    #expect(model.loaded[.b] == id && model.playback.core.snapshot()?.b.phase == .ready)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func nativeSourceReplacementReleasesTheCancelledOpening() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -418,6 +452,17 @@ private final class ReplayRead: @unchecked Sendable {
                 }
             }
         #endif
+        let useSavedIDs = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_SAVED_IDS"] == "1"
+        let items = mixes.enumerated().map { index, source in
+            MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "mix-\(index)"),
+                title: "Mix", artist: "", duration: Double(source.frames) / 44100, assetURL: source.url, availability: .available)
+        }
+        if useSavedIDs {
+            let saved = provider.savedCatalogue
+            try #require(!saved.items.isEmpty && repetitions > 1)
+            provider.savedCatalogue = .init(items: saved.items + items, playlists: saved.playlists)
+            print("Replay repeat selection by saved track ID")
+        }
         let savedCount = model.library.tracks.count
         if !provider.savedCatalogue.items.isEmpty {
             try #require(savedCount > 0)
@@ -464,8 +509,8 @@ private final class ReplayRead: @unchecked Sendable {
             let index = ordinal % mixes.count
             let pass = ordinal / mixes.count
             let source = mixes[index]
-            let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "mix-\(index)"),
-                title: "Mix", artist: "", duration: Double(source.frames) / 44100, assetURL: source.url, availability: .available)
+            let item = items[index]
+            let savedID = useSavedIDs && pass > 0 ? try #require(model.preparedTrack(for: item)?.id) : nil
             let peerRead = ReplayRead()
             withObservationTracking {
                 _ = model.track(.b)
@@ -489,7 +534,8 @@ private final class ReplayRead: @unchecked Sendable {
                 cue?.schedule(model: model)
                 let selection = windowed ? ReplayLayoutSample() : nil
             #endif
-            model.loadNativeMusic(item, deck: .a)
+            if let savedID { model.load(trackID: savedID, deck: .a) }
+            else { model.loadNativeMusic(item, deck: .a) }
             #if os(macOS)
                 if let window, let selection {
                     let returned = ReplayLayoutSample()

@@ -293,7 +293,7 @@ public struct NativePlaybackOpening: Sendable {
                 == revision else { return false }
         return sources.contains { other in
             guard other != item.source, other.platform == .iosMusic,
-                let peer = catalog.firstItem(matching: [other]), peer.isOnDevice,
+                let peer = catalog.firstDownload(matching: [other]),
                 let peerURL = peer.assetURL, peerURL.scheme == "ipod-library" else { return false }
             return Self.revisionID(source: peer.id, url: peerURL, rate: rate,
                                    frames: frames) == saved

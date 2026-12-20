@@ -563,11 +563,18 @@ func nativeWaveformPausesBetweenChunksAndCanResumeOrCancel(cancel: Bool) async t
     let rate = opening.analysis.sampleRate, frames = opening.analysis.frameCount
     let revision = NativePlaybackOpening.revisionID(source: second.id, url: try #require(second.assetURL),
         rate: rate, frames: frames)
-    func matches(_ candidate: Track) -> Bool {
+    func matches(_ candidate: Track, in catalog: MusicLibraryCatalog = catalog) -> Bool {
         NativePlaybackOpening.matchesLinkedRevision(track: candidate, item: second, catalog: catalog,
             rate: rate, frames: frames, fingerprint: opening.audioFingerprint, revision: revision)
     }
     #expect(matches(track))
+    let remote = MusicLibraryItem(source: first.source, title: first.title, artist: first.artist,
+                                  assetURL: nil, availability: .notDownloaded)
+    let duplicate = MusicLibraryCatalog(items: [remote, first, second], playlists: [])
+    #expect(matches(track, in: duplicate))
+    let reopened = try JSONDecoder().decode(MusicLibraryCatalog.self, from: JSONEncoder().encode(duplicate))
+    #expect(matches(track, in: reopened))
+    #expect(!matches(track, in: .init(items: [remote, second], playlists: [])))
     var changed = track
     changed.nativeAudioFingerprint = "other"
     #expect(!matches(changed))

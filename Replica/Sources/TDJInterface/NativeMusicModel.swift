@@ -651,9 +651,7 @@ extension ReplicaModel {
     func preparedNativeTrack(_ item: MusicLibraryItem) async -> Track? {
         let source = libraryReadSource()
         return await nativeMusic.projection.run {
-            source.withValue { snapshot in
-                snapshot.tracks.first { $0.musicLibrarySources?.contains(item.source) == true }
-            }
+            source.withValue { $0.track(for: item.source) }
         }
     }
 
@@ -868,7 +866,7 @@ extension ReplicaModel {
             let provider = musicLibraryProvider as? any ConcurrentMusicPlaybackSource
         {
             // Keep one task per selection so a replacement cancels both opening and adoption.
-            work = Task.detached(priority: .userInitiated) {
+            work = Task.detached(priority: recalling ? .utility : .userInitiated) {
                 let started = await NativeSourceOpening.start(selection, provider: provider)
                 await finish(started)
             }
@@ -913,7 +911,12 @@ extension ReplicaModel {
         _ track: Track, deck: DeckID, libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false
     ) -> Task<Void, Never>? {
         let sources = track.musicLibrarySources ?? []
-        let projection = nativeMusic.projection
+        let recalledTrackID = recalling ? track.id : nil
+        // Start a known download during the first layout, just like a selection from Music.
+        if let item = musicLibraryCatalog?.firstDownload(matching: sources) {
+            return beginNativeMusicLoad(
+                deck: deck, selection: item, libraryPresentation: libraryPresentation, recalledTrackID: recalledTrackID)
+        }
         let selection = sources.first.map {
             MusicLibraryItem(
                 source: $0, title: track.title, artist: track.artist, album: track.album ?? "",
@@ -921,20 +924,13 @@ extension ReplicaModel {
         }
         return beginNativeMusicLoad(
             deck: deck, selection: selection, libraryPresentation: libraryPresentation,
-            recalledTrackID: recalling ? track.id : nil
+            recalledTrackID: recalledTrackID
         ) {
-            let catalog = self.catalogReadSource()
-            let cached = await projection.run {
-                catalog?.withValue { $0.items.first { sources.contains($0.source) && $0.isOnDevice } }
-            }
-            if let cached { return cached }
+            if let item = self.musicLibraryCatalog?.firstDownload(matching: sources) { return item }
             guard recalling, !Task.isCancelled, let refresh = self.musicLibraryRefreshTask else { return nil }
             await refresh.value
             guard !Task.isCancelled else { return nil }
-            let refreshed = self.catalogReadSource()
-            return await projection.run {
-                refreshed?.withValue { $0.items.first { sources.contains($0.source) && $0.isOnDevice } }
-            }
+            return self.musicLibraryCatalog?.firstDownload(matching: sources)
         }
     }
 

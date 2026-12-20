@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**20 December, Mac replay.** [Queued Play feedback](r1157-play-feedback.md) now stays on the selected deck. [Saved tracks](r1158-saved-selection.md) can start opening during layout. The slowest scheduled cue took 30.49 ms to reach SwiftUI. Check the first layout delay. [Crate candidates](r1156-crate-candidates.md) still need current iPad identities.
+
 **20 December, local checks.** The [linked mix](r1151-linked-mix.md) keeps its opening preview. The [full waveform](r1152-waveform-read.md) now takes one read, with a median of 145 ms. The [saved catalogue replay](r1153-saved-aac.md) supplied exact private rhythm results for 1,572 of 1,574 registered misses. Check the remaining first layout delay, iPad adoption and live performance after the hold.
 
 **20 December, Brisbane.** Mac restarts resumed device work. The local recovery log records a 103-byte analysis request on the iPad at 17:11 and 17:23. The Mac now blocks automatic startup for `org.generikdj.resume.matched-analysis` and `org.generikdj.resume.cloud`. The workers remain suspended. After Erik returns, check the jobs before resuming transfers. Restore each launch agent with `launchctl enable` in the user GUI domain. Resume only confirmed suspended workers. If a restart removed a job, load its original property list instead.

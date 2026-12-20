@@ -126,11 +126,8 @@ extension ReplicaModel {
                     guard let self, self.loadIdentity(deck) == load else { return }
                     do {
                         if track.nativeLibraryOnly == true {
-                            let catalog = self.catalogReadSource()
                             let sources = track.musicLibrarySources ?? []
-                            let item = await self.nativeMusic.projection.run {
-                                catalog?.withValue { $0.items.first { sources.contains($0.source) && $0.isOnDevice } }
-                            }
+                            let item = self.musicLibraryCatalog?.firstDownload(matching: sources)
                             try Task.checkCancellation()
                             guard let item, self.loadIdentity(deck) == load else { return }
                             try WaveformWork.check(core)
