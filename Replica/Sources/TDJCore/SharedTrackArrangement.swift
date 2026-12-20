@@ -4,7 +4,7 @@ import zlib
 public struct SharedTrackArrangement: Codable, Sendable {
     public let version: Int
     public let audio: AnalysisAudioIdentity
-    public let arrangement: TrackArrangement
+    public private(set) var arrangement: TrackArrangement
 
     public init(analysis: AudioAnalysis, arrangement: TrackArrangement) {
         version = MusicalStructureAnalyzer.version
@@ -57,10 +57,32 @@ public struct SharedTrackArrangement: Codable, Sendable {
         try validate()
         let data = try JSONEncoder.sorted.encode(self)
         if data.count <= SharedAnalysisCatalogue.maximumBytes { return data }
-        let packed = try Packed(version: version, audio: audio, arrangement: .init(data))
-        let result = try JSONEncoder.sorted.encode(packed)
-        guard result.count <= SharedAnalysisCatalogue.maximumBytes else { throw Self.invalid }
+        if let result = try packed(data) { return result }
+
+        // Keep the original IDs in section order, then landmark order, inside the same zlib stream.
+        var copy = self
+        var ids = Data()
+        copy.visitIDs { id in
+            withUnsafeBytes(of: id.uuid) { ids.append(contentsOf: $0) }
+            id = Self.placeholder
+        }
+        var body = try JSONEncoder.sorted.encode(copy)
+        body.append(ids)
+        guard let result = try packed(body, uuidBytes: ids.count) else { throw Self.invalid }
         return result
+    }
+
+    private func packed(_ data: Data, uuidBytes: Int? = nil) throws -> Data? {
+        guard let body = try Packed.Body(data, uuidBytes: uuidBytes) else { return nil }
+        let result = try JSONEncoder.sorted.encode(Packed(version: version, audio: audio, arrangement: body))
+        return result.count <= SharedAnalysisCatalogue.maximumBytes ? result : nil
+    }
+
+    private static let placeholder = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+
+    private mutating func visitIDs(_ visit: (inout UUID) throws -> Void) rethrows {
+        for i in arrangement.sections.indices { try visit(&arrangement.sections[i].id) }
+        for i in arrangement.landmarks.indices { try visit(&arrangement.landmarks[i].id) }
     }
 
     public static func decode(_ data: Data) throws -> Self {
@@ -79,10 +101,12 @@ public struct SharedTrackArrangement: Codable, Sendable {
             static let maximum = 512 * 1024
             let bytes: Int
             let zlibV1: Data
+            let uuidBytes: Int?
 
-            init(_ data: Data) throws {
+            init?(_ data: Data, uuidBytes: Int?) throws {
                 guard data.count <= Self.maximum else { throw invalid }
                 bytes = data.count
+                self.uuidBytes = uuidBytes
                 var length = uLong(SharedAnalysisCatalogue.maximumBytes)
                 var buffer = Data(count: Int(length))
                 let status = buffer.withUnsafeMutableBytes { output in
@@ -91,6 +115,7 @@ public struct SharedTrackArrangement: Codable, Sendable {
                             input.bindMemory(to: Bytef.self).baseAddress, uLong(data.count), Z_BEST_COMPRESSION)
                     }
                 }
+                if status == Z_BUF_ERROR { return nil }
                 guard status == Z_OK else { throw invalid }
                 zlibV1 = buffer.prefix(Int(length))
             }
@@ -121,8 +146,27 @@ public struct SharedTrackArrangement: Codable, Sendable {
         guard packed.version == MusicalStructureAnalyzer.version,
             track.map({ packed.audio == AnalysisAudioIdentity($0.analysis) }) ?? true
         else { throw invalid }
-        let result = try decoder.decode(Self.self, from: packed.arrangement.expanded())
+        let expanded = try packed.arrangement.expanded()
+        let count = packed.arrangement.uuidBytes ?? 0
+        if packed.arrangement.uuidBytes != nil {
+            guard count > 0, count.isMultiple(of: 16), count < expanded.count - SharedAnalysisCatalogue.maximumBytes
+            else { throw invalid }
+        }
+        let boundary = expanded.count - count
+        var result = try decoder.decode(Self.self, from: expanded.prefix(boundary))
         guard result.version == packed.version, result.audio == packed.audio else { throw invalid }
+        if count > 0 {
+            let records = result.arrangement.sections.count + result.arrangement.landmarks.count
+            guard records == count / 16 else { throw invalid }
+            try expanded.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                var offset = boundary
+                try result.visitIDs { id in
+                    guard id == placeholder else { throw invalid }
+                    id = UUID(uuid: bytes.loadUnaligned(fromByteOffset: offset, as: uuid_t.self))
+                    offset += 16
+                }
+            }
+        }
         return result
     }
 

@@ -350,6 +350,45 @@ private func largeSharedArrangement() -> TrackArrangement {
     #expect(try small.encoded() == JSONEncoder.sorted.encode(small))
 }
 
+@Test func sharedArrangementPreservesDenseMarkerIDsWithinTheRecordLimit() throws {
+    let track = try sharedTrack(1)
+    var sections: [ArrangementSection] = []
+    var markers: [ArrangementLandmark] = []
+    for i in 0..<960 {
+        let frame = Double(i * 450)
+        sections.append(.init(start: frame, end: frame + 450, role: .verse))
+        markers.append(.init(frame: frame, name: "Vocal entry", kind: .vocal))
+    }
+    let original = TrackArrangement(sections: sections, landmarks: markers, musicalEnd: 441000, rhythmicEnd: nil)
+    let value = SharedTrackArrangement(analysis: track.analysis, arrangement: original)
+    let bytes = try value.encoded()
+    try #require(bytes.count <= SharedAnalysisCatalogue.maximumBytes)
+    let result = try SharedTrackArrangement.decode(bytes)
+    #expect(result.audio == value.audio && result.recordName == value.recordName)
+    #expect(result.arrangement == original)
+    #expect(try result.encoded() == bytes)
+    let fields = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+    var body = try #require(fields["arrangement"] as? [String: Any])
+    let size = try #require(body["uuidBytes"] as? Int)
+    #expect(size == 16 * (sections.count + markers.count))
+    for invalid in [0, -16, 1, size - 16, size + 16, Int.max, Int.min] {
+        body["uuidBytes"] = invalid
+        var record = fields
+        record["arrangement"] = body
+        let bad = try JSONSerialization.data(withJSONObject: record)
+        #expect(throws: (any Error).self) { try SharedTrackArrangement.decode(bad) }
+        #expect(SharedTrackArrangement.resolve([value.recordName: bad], for: track) == nil)
+    }
+    var duplicate = original
+    duplicate.landmarks[1].id = duplicate.landmarks[0].id
+    #expect(throws: (any Error).self) {
+        try SharedTrackArrangement(analysis: track.analysis, arrangement: duplicate).encoded()
+    }
+    let foreign = try sharedTrack(2)
+    let wrong = SharedTrackArrangement.recordName(for: foreign.analysis)
+    #expect(SharedTrackArrangement.resolve([wrong: bytes], for: foreign) == nil)
+}
+
 @Test func sharedArrangementRejectsInvalidCompressedRecords() throws {
     let track = try sharedTrack(1)
     let large = SharedTrackArrangement(analysis: track.analysis, arrangement: largeSharedArrangement())

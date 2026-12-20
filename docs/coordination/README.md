@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, long recordings.** [Retro Party now fits in 56,055 bytes](r1187-long-record-ids.md). The Mac reopened 47 of 48 historical arrangements. The private result requires an updated reader.
+
 **21 December, playback updates.** [The second playback update fell inside the longest later gap on all six first loads](r1186-playback-timing.md). The worst normal queue gap reached 20.79 ms. The app code stays unchanged.
 
 **21 December, first waveform read.** [All four single selections progressed from 50 opening bins to 388,443 bins](r1185-waveform-updates.md). The trial increased long queue gaps. Only the tests changed.

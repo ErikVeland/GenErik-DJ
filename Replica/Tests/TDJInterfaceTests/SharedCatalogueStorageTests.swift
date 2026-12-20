@@ -76,21 +76,18 @@
             if includesWaves { #expect(!issues.contains("waveform")) }
             let names = SharedTrackArrangement.lookupNames(for: after.analysis)
             if names.contains(where: { available.contains($0 + ".payload") }) {
-                if sectionsFirst || before.grid != after.grid
-                    || before.analysis.acceptedDeepBeatAnalysis != after.analysis.acceptedDeepBeatAnalysis {
-                    let saved = try JSONDecoder().decode(
-                        ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(after.id)))
-                    let usable = saved.isUsable(for: after.analysis, context: .init(track: after))
-                    var direct: [String: Data] = [:]
-                    for name in names { direct[name] = try reply(name) }
-                    let expected = try #require(SharedTrackArrangement.resolve(direct, for: after))
-                    #expect(saved.arrangement == expected.arrangement)
-                    #expect(saved.automaticCues == SectionCueAllocator.allocate(
-                        sections: expected.arrangement.sections, existing: [:], alreadyPrepared: false))
-                    print("Stored timing id=\(after.id) gridChanged=\(before.grid != after.grid) usable=\(usable) "
-                        + "sections=\(saved.arrangement.sections.count) cues=\(saved.automaticCues?.count ?? 0)")
-                    #expect(usable)
-                }
+                let saved = try JSONDecoder().decode(
+                    ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(after.id)))
+                let usable = saved.isUsable(for: after.analysis, context: .init(track: after))
+                var direct: [String: Data] = [:]
+                for name in names { direct[name] = try reply(name) }
+                let expected = try #require(SharedTrackArrangement.resolve(direct, for: after))
+                #expect(saved.arrangement == expected.arrangement)
+                #expect(saved.automaticCues == SectionCueAllocator.allocate(
+                    sections: expected.arrangement.sections, existing: [:], alreadyPrepared: false))
+                print("Stored timing id=\(after.id) gridChanged=\(before.grid != after.grid) usable=\(usable) "
+                    + "sections=\(saved.arrangement.sections.count) cues=\(saved.automaticCues?.count ?? 0)")
+                #expect(usable)
                 #expect(!issues.contains("structureOrCues"))
                 #expect(!issues.contains("noActionableCue"))
                 if !issues.contains("structureOrCues") { sections += 1 }

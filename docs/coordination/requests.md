@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1187 | Pool matching | Keep the complete Retro Party arrangement within the pool limit. | [The Mac recovered 650 sections and eight cue suggestions after restart](r1187-long-record-ids.md). Verify Hello Sailors and check the updated reader on the A10X after the hold. |
 | R1186 | UI response | Separate playback update time from layout during the first load. | [The Mac measured 10.86 ms of median layout CPU time on first loads and 2.72 ms on repeats](r1186-playback-timing.md). Isolate the views and verify both displays after the hold. |
 | R1185 | UI response | Check the first waveform read and delays during a load. | [The trial increased long queue gaps from five to ten in 128 Mac loads](r1185-waveform-updates.md). The app keeps the original code. Profile the first read and commit separately. |
 | R1184 | Pool matching | Verify split replies across the saved crates and historical tracks. | [The Mac restored 138 crate arrangements and 46 of 48 historical arrangements](r1184-identity-readback.md). Check the last two exports and verify adoption after the hold. |
