@@ -19,6 +19,9 @@ final class LibraryTrackLookup: Sendable {
 
     init(tracks: [Track]) { payload = BackgroundOwnedResource { Payload(tracks: tracks) } }
 
+    // A new handle tells the browser that the rows changed. The positions stay the same.
+    init(reusingPositionsOf other: LibraryTrackLookup) { payload = other.payload }
+
     func index(for id: String) -> Int? { payload.withResource { $0.indices[id] } }
     func index(for source: MusicLibrarySource) -> Int? { payload.withResource { $0.musicSources[source] } }
 }

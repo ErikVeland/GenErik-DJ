@@ -96,6 +96,38 @@ private func indexedFixture() throws -> LibrarySnapshot {
     #expect(original.track(id: raw.tracks[1].id)?.title == "Second")
 }
 
+@Test func preparedTrackLookupRetainsPositionsButSignalsEditedRows() throws {
+    let a = MusicLibrarySource(platform: .iosMusic, persistentID: "a")
+    let b = MusicLibrarySource(platform: .iosMusic, persistentID: "b")
+    var raw = try indexedFixture()
+    raw.tracks[0].musicLibrarySources = [a, b]
+    let base = raw.preparingTrackLookup()
+    var revised = base
+    var edit = base.tracks[0]
+    edit.title = "Revised"
+    revised.replaceTrack(at: 0, with: edit)
+    #expect(!base.sharesIndexedTracks(with: revised))
+    #expect(revised.sharesIndexedTracks(with: revised.preparingTrackLookup()))
+    #expect(base.track(for: a)?.title == "First")
+    #expect(revised.track(for: a)?.title == "Revised")
+    #expect(revised.track(for: b) == edit)
+    #expect(revised.track(id: edit.id) == edit)
+
+    var relinked = revised
+    edit.musicLibrarySources = [b]
+    relinked.replaceTrack(at: 0, with: edit)
+    #expect(!relinked.sharesIndexedTracks(with: relinked.preparingTrackLookup()))
+    #expect(relinked.track(for: a) == nil)
+    #expect(relinked.track(for: b) == edit)
+
+    var replacement = try indexedTrack(3, title: "Different recording")
+    replacement.musicLibrarySources = [a, b]
+    revised.replaceTrack(at: 0, with: replacement)
+    #expect(revised.track(id: edit.id) == nil)
+    #expect(revised.track(id: replacement.id) == replacement)
+    #expect(revised.track(for: a) == replacement)
+}
+
 @Test func preparedTrackLookupDoesNotChangeEqualityOrEncodedLibraryFields() throws {
     let raw = try indexedFixture()
     let prepared = raw.preparingTrackLookup()

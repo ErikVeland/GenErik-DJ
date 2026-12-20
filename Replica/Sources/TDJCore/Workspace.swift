@@ -445,7 +445,7 @@ public actor LibraryService {
                         current.analysis.frameCount, analysis.waveformDecodedFrames ?? analysis.frameCount))
             }
             var changed = library
-            changed.tracks[index] = current
+            changed.replaceTrack(at: index, with: current)
             changed.revision += 1
             return try acceptRegistration(changed, index: index, saveWithLoadHistory: saveWithLoadHistory)
         }
@@ -785,7 +785,7 @@ public actor LibraryService {
             }
             let track = try original.adoptingDeepAnalysis(result)
             if track != original {
-                changed.tracks[index] = track
+                changed.replaceTrack(at: index, with: track)
                 adopted = true
             }
         }
@@ -870,7 +870,7 @@ public actor LibraryService {
         preparation.importKey(hint.key, authority: .independent)
         track.applyPreparationRecordingKeyChange(preparation)
         var changed = library
-        changed.tracks[index] = track
+        changed.replaceTrack(at: index, with: track)
         changed.revision += 1
         return try persistPlaybackChanges(changed, registrations: stagedRegistrations + [(index, track)], event: nil)
     }
@@ -938,7 +938,7 @@ public actor LibraryService {
                 update.tracks = [registration.track]
                 let track = try store.metadataSnapshot(update).tracks[0]
                 compact.append(track)
-                changed.tracks[registration.index] = track
+                changed.replaceTrack(at: registration.index, with: track)
             }
             let base = library.revision - stagedRegistrations.count
             try store.persistPlaybackChanges(after: base, registrations: compact, event: event)

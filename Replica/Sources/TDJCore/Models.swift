@@ -368,7 +368,16 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
 
     public func track(id: String) -> Track? { trackIndex(id: id).map { tracks[$0] } }
 
-    // Any edit to tracks clears the shared lookup, including an edit to a nested field.
+    mutating func replaceTrack(at index: Int, with track: Track) {
+        if let lookup = trackLookup {
+            let old = backingTracks[index]
+            trackLookup = old.id == track.id && old.musicLibrarySources == track.musicLibrarySources
+                ? LibraryTrackLookup(reusingPositionsOf: lookup) : nil
+        }
+        backingTracks[index] = track
+    }
+
+    // Each track edit clears or replaces the handle, including edits to nested fields.
     package func sharesIndexedTracks(with other: Self) -> Bool {
         guard let trackLookup else { return false }
         return trackLookup === other.trackLookup
