@@ -64,6 +64,52 @@
         try check(Image(systemName: "plus"), x: 328, name: "Double loop length")
     }
 
+    @Test(arguments: [DeckID.a, .b]) @MainActor
+    func pendingDeckShowsOneArtistAndIdentifiesLongMixes(deck: DeckID) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+        let panels = DeckPanelPresentation()
+        panels.configure(width: 1004, portrait: false, handleExtent: 12)
+        func header(artist: String, duration: Double) throws -> NSBitmapImageRep {
+            model.pendingNativeSelection[deck] = .init(
+                source: .init(platform: .iosMusic, persistentID: "preview"), title: "Opening", artist: artist,
+                duration: duration, assetURL: nil, availability: .available)
+            let view = DeckView(model: model, deck: deck, panels: panels, sharedPreviewStripHeight: 36)
+                .frame(width: 1004, height: 344).environment(\.colorScheme, .dark)
+            let image = try #require(ImageRenderer(content: view).cgImage)
+            let bitmap = NSBitmapImageRep(cgImage: try #require(image.cropping(to: .init(x: 52, y: 4, width: 420, height: 44))))
+            if let output = ProcessInfo.processInfo.environment["DECK_RENDER_OUTPUT"] {
+                let folder = URL(fileURLWithPath: output)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try bitmap.representation(using: .png, properties: [:])?.write(
+                    to: folder.appendingPathComponent("pending-\(deck.rawValue)-\(artist)-\(Int(duration)).png"))
+            }
+            return bitmap
+        }
+        let short = try header(artist: "Music", duration: NativeAnalysisPlan.mixThresholdSeconds)
+        let other = try header(artist: "Sound", duration: NativeAnalysisPlan.mixThresholdSeconds)
+        let mix = try header(artist: "Music", duration: 3884)
+        var differences = [0, 0]
+        var badge = [0, 0]
+        for y in 0..<44 {
+            for x in 0..<420 {
+                if short.colorAt(x: x, y: y) != other.colorAt(x: x, y: y) { differences[y / 22] += 1 }
+                for (index, image) in [short, mix].enumerated() {
+                    if let p = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                        p.greenComponent > 0.75, p.blueComponent > p.redComponent + 0.25 {
+                        badge[index] += 1
+                    }
+                }
+            }
+        }
+        #expect(differences[0] > 0)
+        #expect(differences[1] == 0)
+        #expect(badge[0] == 0)
+        #expect(badge[1] > 20)
+        await model.finishForShutdown()
+    }
+
     @Test(arguments: [DeckID.a, .b], [false, true]) @MainActor
     func pendingWaveformKeepsHotcueHeight(deck: DeckID, pads: Bool) async throws {
         var base = URL(fileURLWithPath: #filePath)

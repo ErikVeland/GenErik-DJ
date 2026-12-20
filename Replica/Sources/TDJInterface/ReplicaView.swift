@@ -2007,6 +2007,9 @@ enum RecordingOutputIndicator {
     @AppStorage(DeckToolSettings.beatJump) private var beatJump = false
 
     var body: some View {
+        let selection = model.pendingNativeSelection[deck]
+        let track = selection == nil ? model.track(deck) : nil
+        let editing = selection == nil && model.editing.contains(deck)
         HStack(alignment: .center, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
                 if showsArtwork {
@@ -2025,12 +2028,12 @@ enum RecordingOutputIndicator {
                     GridEditBar(model: model, deck: deck).protectsFrontDeckSwipe()
                 } else if let focus {
                     Button(action: focus) {
-                        trackDetails.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        trackDetails(track, selection).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }.accessibilityHint("Give this deck more waveform space")
                         .accessibilityAddTraits(isFocused ? .isSelected : [])
                 } else {
-                    trackDetails
+                    trackDetails(track, selection)
                     Spacer()
                 }
                 if !editing {
@@ -2080,31 +2083,34 @@ enum RecordingOutputIndicator {
         }.padding(.horizontal, 8).padding(.vertical, dense ? 0 : 8)
 
     }
-    private var trackDetails: some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func trackDetails(_ track: Track?, _ selection: MusicLibraryItem?) -> some View {
+        let recall = selection == nil && track == nil ? model.pendingDeckRecall[deck] : nil
+        let artist = selection?.artist ?? track?.artist ?? recall?.artist
+        let duration = selection?.duration ?? track?.analysis.duration
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(selection?.title ?? track?.title ?? recall?.title ?? "Deck \(deck.rawValue.uppercased())").font(
                     .system(size: dense ? 16 : 19, weight: .semibold)
                 ).foregroundStyle(PerformancePalette.text).lineLimit(1)
                 if dense {
-                    Text(selection?.artist ?? track?.artist ?? recall?.artist ?? "").font(.system(size: 12)).foregroundStyle(
-                        PerformancePalette.secondaryText
-                    ).lineLimit(1)
+                    Text(artist ?? "").font(.system(size: 12)).foregroundStyle(PerformancePalette.secondaryText).lineLimit(1)
                 }
-                if NativeAnalysisPlan.isMix(duration: track?.analysis.duration) { MixBadge(size: 14) }
+                if NativeAnalysisPlan.isMix(duration: duration) { MixBadge(size: 14) }
             }
             HStack(spacing: 10) {
-                if !dense || track == nil {
-                    Text(selection?.artist ?? track?.artist ?? recall?.artist ?? "Swipe up to browse your collection").lineLimit(
-                        1)
+                if dense && (selection != nil || recall != nil) {
+                    Text("Preparing audio…").lineLimit(1)
+                } else if !dense || track == nil {
+                    Text(artist ?? "Swipe up to browse your collection").lineLimit(1)
                 }
-                if track != nil {
+                if let track {
+                    let key = track.key.map(keyNotation.format)
                     HStack(spacing: 3) {
                         Image(systemName: playback?.keylock == true ? "lock.fill" : "music.note").font(
                             .system(size: 11))
-                        Text(track?.key.map(keyNotation.format) ?? "—")
+                        Text(key ?? "—")
                     }.accessibilityLabel("Key. Keylock \(playback?.keylock == true ? "on" : "off")")
-                        .accessibilityValue(track?.key.map(keyNotation.format) ?? "No key")
+                        .accessibilityValue(key ?? "No key")
                     HStack(spacing: 3) {
                         Image(systemName: "waveform.path.ecg").font(.system(size: 11))
                         DeckTempoReadout(model: model, deck: deck)
@@ -2115,11 +2121,7 @@ enum RecordingOutputIndicator {
             }.font(.system(size: dense ? 12 : 15)).foregroundStyle(PerformancePalette.secondaryText)
         }
     }
-    private var recall: DeckRecall? { model.pendingDeckRecall[deck] }
-    private var selection: MusicLibraryItem? { model.pendingNativeSelection[deck] }
-    private var track: Track? { selection == nil ? model.track(deck) : nil }
     private var playback: DeckControlDisplay? { model.controlDisplay[deck] }
-    private var editing: Bool { selection == nil && model.editing.contains(deck) }
     private var preparing: Bool { model.isPreparingTrack(deck) }
     private var syncColour: Color {
         guard let playback, playback.synced else { return Color(white: 0.6) }

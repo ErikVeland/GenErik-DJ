@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1208 | UI response | Keep the mix badge and show the artist once when loading. | [Both decks passed the header check](r1208-pending-header.md). The Mac recorded 17 late cues and 65 long gaps in 192 loads. Check the first layout on A10X after the hold. |
 | R1207 | Pool matching | Reuse the saved arrangement when analysing the same audio again. | [The Mac accepted 12 of 12 repeated grids after the change and 10 before](r1207-repeatable-grid.md). Check the installed results on the iPad after the hold. |
 | R1206 | UI response | Stop active analysis sooner when a deck needs the worker. | [All 24 Mac cancellations stopped inside the first buffer](r1206-analysis-cancellation.md). Check display, touch and audio during a load on A10X after the hold. |
 | R1205 | UI response | Isolate highlight changes during the first layout. | [The trial reduced late cues from 20 to 12 but increased long gaps from 77 to 92](r1205-row-highlights.md). Keep the original browser and investigate analysis cancellation. |
