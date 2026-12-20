@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, Mac audio copies.** [All copies agreed for 107 more entries](r1163-mp3-copies.md). The private comparison found 980 Mac candidates for 1,120 entries without a saved iPad identity. Device adoption remains open.
+
 **21 December, library detail.** [The load slider checks the selected song at release](r1162-library-detail.md). The first layout improved on the Mac. The slowest scheduled cue still took 33.29 ms to reach SwiftUI. Physical response remains open.
 
 **21 December, Mac history and replay.** [The history write now reuses track positions](r1161-pool-write.md). All 20 loads during or after a pool write retained both the results and the load history. The separate Mac replay still took up to 32 ms to report a cue. Check the first layout and live performance after the hold.

@@ -97,6 +97,26 @@ func savedMP3RestoresOnlyAnExactSilentTailOnTheTaggedDecode(rate: Double) async 
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 6)
 }
 
+@Test(arguments: [44_100.0, 48_000.0])
+func savedMP3TrimsOnlyTheExactExtraEndingAt44100Hz(rate: Double) async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let saved = folder.appendingPathComponent("saved.caf")
+    try writePCM(to: saved, frames: 70_001, at: 0, rate: rate)
+    let expected = try await AnalysisWorker.shared.audioIdentity(url: saved)
+    for (extra, offset) in [(528, 0), (530, 0), (529, 1), (529, 0)] {
+        let decoded = folder.appendingPathComponent(UUID().uuidString + ".caf")
+        try writePCM(to: decoded, frames: 70_001 + extra, at: offset, rate: rate)
+        let original = try await AnalysisWorker.shared.audioIdentity(url: decoded)
+        let recovered = try await MusicLibraryAudio.recoverSavedMP3Interval(in: decoded, matching: expected)
+        let shouldMatch = rate == 44_100 && extra == 529 && offset == 0
+        #expect(recovered == shouldMatch)
+        #expect(try await AnalysisWorker.shared.audioIdentity(url: decoded) == (shouldMatch ? expected : original))
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 5)
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_SAVED_AAC_FIXTURE"] != nil))
 func savedAACMatchesTheCompleteLocalRecording() async throws {
     struct Inventory: Decodable {
@@ -276,16 +296,20 @@ func savedAACMatchesTheCompleteLocalRecording() async throws {
 
     let untagged = folder.appendingPathComponent("untagged.caf")
     try FileManager.default.removeItem(at: output)
-    for extraPackets in 1...3 {
+    let intervals = [
+        (extra: 1152, start: 0, matches: true), (2304, 0, true), (3456, 0, false),
+        (1608, 528, true), (4470, 528, true), (1608, 527, false), (4609, 528, false)
+    ]
+    for (extra, start, matches) in intervals {
         let shorter = AnalysisAudioIdentity(sha256: "", sampleRate: 44_100,
-                                             frameCount: Int64(70 - extraPackets) * 1152, channels: 2)
-        let result = try SavedMP3Audio.extract(raw, start: 0, expected: shorter, to: untagged,
+                                             frameCount: Int64(70 * 1152 - extra), channels: 2)
+        let result = try SavedMP3Audio.extract(raw, start: Int64(start), expected: shorter, to: untagged,
                                                maximumTail: 4608, check: {})
         try #require(result == .written)
         let original = try await AnalysisWorker.shared.audioIdentity(url: untagged)
         try FileManager.default.removeItem(at: untagged)
         let recovered = try await SavedMP3Audio.recover(source: packets, destination: output, matching: original)
-        #expect(recovered == (extraPackets <= 2))
+        #expect(recovered == matches)
         if recovered {
             #expect(try await AnalysisWorker.shared.audioIdentity(url: output) == original)
             try FileManager.default.removeItem(at: output)

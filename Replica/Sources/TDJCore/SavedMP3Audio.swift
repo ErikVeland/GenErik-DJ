@@ -39,7 +39,8 @@ extension MusicLibraryAudio {
             let input = try AVAudioFile(forReading: decoded)
             let extraFrames = input.length - expected.frameCount
             if mp3 {
-                guard extraFrames == -529 else { return false }
+                guard extraFrames == -529 || (extraFrames == 529 && expected.sampleRate == 44_100)
+                else { return false }
             } else if expected.sampleRate == 44_100 {
                 guard extraFrames == 64 else { return false }
             } else {
@@ -156,8 +157,13 @@ public enum SavedMP3Audio {
                     guard offset > 0 else { return nil }
                     staleDuration = table.mNumberValidFrames
                 }
+            } else if !hasTable, expected.sampleRate == 44_100, expected.channels == 2,
+                      framesPerPacket == 1152, extra % framesPerPacket != 0,
+                      (528...4 * framesPerPacket).contains(-extra) {
+                // Some Music copies lose the packet table. Try the priming interval from the tagged copy.
+                start = 528
             } else {
-                // Without priming data, try at most two extra packets. Verify the entire saved interval.
+                // For whole packets, keep the original start and allow up to two extra packets.
                 guard extra == -framesPerPacket || extra == -2 * framesPerPacket else { return nil }
                 start = 0
             }
