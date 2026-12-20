@@ -56,16 +56,16 @@ extension ReplicaModel {
     func applyAnalysisHintIfNeeded(trackID: String) async {
         guard !analysisHints.entries.isEmpty, let track = library.track(id: trackID), track.grid == nil,
             !track.preparation.gridIsManual,
-            let hint = (track.musicLibrarySources ?? []).lazy.compactMap({ self.analysisHints.entries[$0.id] }).first,
-            let bpm = hint.bpm, let anchor = hint.beatAnchorSeconds,
-            let grid = try? BeatGrid(
-                bpm: bpm, anchorFrame: anchor * track.analysis.sampleRate, sampleRate: track.analysis.sampleRate,
-                downbeatOffset: hint.downbeatOffset ?? 0)
+            let source = track.musicLibrarySources?.first(where: { analysisHints.entries[$0.id] != nil }),
+            let hint = analysisHints.entries[source.id]
         else { return }
-        var preparation = track.preparation
-        preparation.grid = grid
-        preparation.importKey(hint.key, authority: .independent)
-        do { adoptLibrary(try await service.updatePreparation(trackID: trackID, preparation: preparation)) } catch {
+        do {
+            if let updated = try await service.applyMixHint(hint, for: source, matching: track) {
+                adoptLibrary(updated)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
             logAnalysis("Could not apply mix grid: \(error.localizedDescription)")
         }
     }

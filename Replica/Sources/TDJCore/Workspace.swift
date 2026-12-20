@@ -58,8 +58,7 @@ public struct WorkspaceStore: Sendable {
         return try JSONDecoder().decode(PendingHistory.self, from: Data(contentsOf: historyURL))
     }
 
-    fileprivate func persistEvent(_ event: PerformanceEvent, after snapshot: LibrarySnapshot, registrations: [Track]) throws {
-        let base = snapshot.revision - registrations.count
+    fileprivate func persistPlaybackChanges(after base: Int, registrations: [Track], event: PerformanceEvent?) throws {
         var pending = try pendingHistory() ?? PendingHistory(baseRevision: base, events: [])
         if pending.baseRevision != base - pending.count {
             pending = PendingHistory(baseRevision: base, events: [])
@@ -70,7 +69,7 @@ public struct WorkspaceStore: Sendable {
                 pending.registrations?[base + offset + 1] = try JSONEncoder().encode(track)
             }
         }
-        pending.events.append(event)
+        if let event { pending.events.append(event) }
         try JSONEncoder().encode(pending).write(to: historyURL, options: .atomic)
     }
 
@@ -814,6 +813,33 @@ public actor LibraryService {
         return library
     }
 
+    package func applyMixHint(
+        _ hint: NativeAnalysisHint, for source: MusicLibrarySource, matching selected: Track
+    ) throws -> LibrarySnapshot? {
+        try Task.checkCancellation()
+        guard let index = library.trackIndex(for: source) else { return nil }
+        // Recheck the audio and the current preparation after the wait for the library.
+        var track = library.tracks[index]
+        guard track.id == selected.id, track.analysis.contentSHA256 == selected.analysis.contentSHA256,
+            track.nativePlaybackIdentity == selected.nativePlaybackIdentity,
+            track.nativeAudioFingerprint == selected.nativeAudioFingerprint,
+            track.nativeSourceNeedsAnalysis != true, track.grid == nil, !track.preparation.gridIsManual,
+            !track.preparation.gridLocked, track.preparation.gridWasEditedByUser != true,
+            let bpm = hint.bpm, let anchor = hint.beatAnchorSeconds,
+            let grid = try? BeatGrid(
+                bpm: bpm, anchorFrame: anchor * track.analysis.sampleRate, sampleRate: track.analysis.sampleRate,
+                downbeatOffset: hint.downbeatOffset ?? 0)
+        else { return nil }
+        var preparation = track.preparation
+        preparation.grid = grid
+        preparation.importKey(hint.key, authority: .independent)
+        track.applyPreparationRecordingKeyChange(preparation)
+        var changed = library
+        changed.tracks[index] = track
+        changed.revision += 1
+        return try persistPlaybackChanges(changed, registrations: stagedRegistrations + [(index, track)], event: nil)
+    }
+
     public func previewKeyImport(data: Data) throws -> KeyImportPlan {
         guard data.count <= 2 * 1024 * 1024 else {
             throw CoreError.invalidAudio("The key import exceeds the 2 MB limit.")
@@ -861,18 +887,26 @@ public actor LibraryService {
         changed.events.append(event)
         changed.revision += 1
         if let calibration = changed.calibration { try changed.adaptiveMemory.consume(event, calibration: calibration) }
+        return try persistPlaybackChanges(changed, registrations: stagedRegistrations, event: event)
+    }
+
+    private func persistPlaybackChanges(
+        _ snapshot: LibrarySnapshot, registrations: [(index: Int, track: Track)], event: PerformanceEvent?
+    ) throws -> LibrarySnapshot {
+        var changed = snapshot
         if !FileManager.default.fileExists(atPath: store.libraryURL.path) {
             library = try store.save(changed)
         } else {
             var compact: [Track] = []
-            for registration in stagedRegistrations {
+            for registration in registrations {
                 var update = LibrarySnapshot()
                 update.tracks = [registration.track]
                 let track = try store.metadataSnapshot(update).tracks[0]
                 compact.append(track)
                 changed.tracks[registration.index] = track
             }
-            try store.persistEvent(event, after: library, registrations: compact)
+            let base = library.revision - stagedRegistrations.count
+            try store.persistPlaybackChanges(after: base, registrations: compact, event: event)
             library = changed.preparingTrackLookup()
         }
         return library

@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1149 | Mix loading | Save automatic first-minute preparation without holding the library queue for a full save. | [First two waits for writes fell from 852 and 902 ms to 1.70 and 1.88 ms](r1149-mix-journal.md). All 120 cues reached SwiftUI before commit. Check the profiler pause, actual touches, visible updates and sound after the hold. |
 | R1148 | Mix loading | Remove the full-library search for a saved first-minute grid on the main actor. | [Median later interval fell from 16.18 to 11.43 ms](r1148-mix-hints.md). Check the separate write when a saved hint supplies a grid. Verify the result on the A10X after the hold. |
 | R1147 | Control response | Check a headphone cue on the playing deck while the other deck loads. | [All 40 cues reached SwiftUI in 25.02 ms or less](r1147-cue-response.md). A separate profiled load stalled for 1.73 s. Check the library scan, investigate the pause and repeat with physical touches after the hold. |
 | R1146 | Load response | Compare the live tablet panel policy with Mac panel animation and measure callback gaps across transport commit. | [In 240 Mac loads with the tablet policy, the worst gaps were 35.07 ms before commit and 23.90 ms across or after it](r1146-panel-replay.md). Trace the delay after first layout. Verify actual display and touch on the A10X after the hold. |

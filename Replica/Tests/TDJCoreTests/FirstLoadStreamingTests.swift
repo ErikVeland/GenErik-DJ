@@ -356,6 +356,85 @@ private func openingFixture() -> URL {
     #expect(try store.load(includeWaveforms: false) == saved)
 }
 
+@Test func mixHintJournalPreservesStagedTracksAndRetriesBeforeHistory() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    _ = try store.save(.init())
+    let original = try Data(contentsOf: store.libraryURL)
+    let service = try LibraryService(store: store)
+    let url = openingFixture()
+    for name in ["first", "second"] {
+        let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: name),
+            title: name, artist: "", assetURL: url, availability: .available)
+        let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
+        _ = try await service.registerNativeSelection(
+            analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+    }
+    let staged = await service.snapshot()
+    let track = try #require(staged.tracks.first)
+    let source = try #require(track.musicLibrarySources?.first)
+    let hint = NativeAnalysisHint(bpm: 122, beatAnchorSeconds: 0.5, downbeatOffset: 1,
+        key: .init(tonic: 1, mode: .major), isMix: true, analysedSeconds: 60, configurationID: "hint")
+    let journal = root.appendingPathComponent(".pending-history-v1.json")
+    try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
+    await #expect(throws: (any Error).self) { try await service.applyMixHint(hint, for: source, matching: track) }
+    #expect(await service.snapshot() == staged)
+    try FileManager.default.removeItem(at: journal)
+    let result = try await service.applyMixHint(hint, for: source, matching: track)
+    let updated = try #require(result)
+    #expect(updated.revision == 3 && updated.events.isEmpty)
+    #expect(updated.track(id: track.id)?.grid?.bpm == 122)
+    #expect(updated.track(id: track.id)?.preparation.correctedKey == hint.key)
+    #expect(try store.load(includeWaveforms: false) == updated)
+    #expect(try store.load().tracks.map(\.analysis.waveform) == staged.tracks.map(\.analysis.waveform))
+    let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: track.id)
+    let saved = try await service.record(event)
+    #expect(saved.revision == 4 && saved.events.map(\.id) == [event.id])
+    #expect(try store.load(includeWaveforms: false) == saved)
+    #expect(try Data(contentsOf: store.libraryURL) == original)
+    _ = try store.save(saved)
+    #expect(!FileManager.default.fileExists(atPath: journal.path))
+    #expect(try store.load(includeWaveforms: false) == saved)
+}
+
+@Test func mixHintJournalChecksCurrentAudioAndManualEditsBeforeSaving() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let service = try LibraryService(store: store)
+    let source = MusicLibrarySource(platform: .iosMusic, persistentID: "edited")
+    let item = MusicLibraryItem(source: source, title: "Test", artist: "",
+        assetURL: openingFixture(), availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: openingFixture(), sourceIdentity: item.id)
+    let snapshot = try await service.registerNativePlayback(
+        analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+    let selected = try #require(snapshot.track(for: source))
+    let hint = NativeAnalysisHint(bpm: 126, beatAnchorSeconds: 0, downbeatOffset: nil,
+        key: .init(tonic: 3, mode: .minor), isMix: true, analysedSeconds: 60, configurationID: "hint")
+    var stale = selected
+    stale.nativeAudioFingerprint = String(repeating: "a", count: 64)
+    #expect(try await service.applyMixHint(hint, for: source, matching: stale) == nil)
+    var edit = selected.preparation
+    edit.correctedKey = .init(tonic: 4, mode: .major)
+    edit.gridLocked = true
+    let locked = try await service.updatePreparation(trackID: selected.id, preparation: edit)
+    #expect(try await service.applyMixHint(hint, for: source, matching: selected) == nil)
+    #expect(await service.snapshot() == locked)
+    edit.gridLocked = false
+    edit.gridIsManual = true
+    edit.grid = try BeatGrid(bpm: 103, anchorFrame: 0, sampleRate: selected.analysis.sampleRate, downbeatOffset: 0)
+    let manual = try await service.updatePreparation(trackID: selected.id, preparation: edit)
+    #expect(try await service.applyMixHint(hint, for: source, matching: selected) == nil)
+    #expect(try store.load(includeWaveforms: false) == manual)
+    edit.gridIsManual = false
+    edit.grid = nil
+    _ = try await service.updatePreparation(trackID: selected.id, preparation: edit)
+    let applied = try await service.applyMixHint(hint, for: source, matching: selected)
+    #expect(applied?.track(id: selected.id)?.grid?.bpm == hint.bpm)
+    #expect(applied?.track(id: selected.id)?.preparation.correctedKey == edit.correctedKey)
+}
+
 @Test func nativeRegistrationJournalRetriesAfterAnInterruptedWrite() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
