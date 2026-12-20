@@ -30,6 +30,27 @@ private func indexedFixture() throws -> LibrarySnapshot {
     #expect(prepared.tracks == raw.tracks)
 }
 
+@Test func preparedTrackLookupFindsEachSourceAndDropsOldPositionsAfterEdits() throws {
+    var raw = try indexedFixture()
+    let first = MusicLibrarySource(platform: .iosMusic, persistentID: "first")
+    let alternate = MusicLibrarySource(platform: .iosMusic, persistentID: "alternate")
+    let other = MusicLibrarySource(platform: .macMusic, persistentID: "first")
+    raw.tracks[1].musicLibrarySources = [first, alternate]
+    let id = raw.tracks[1].id
+    for snapshot in [raw, raw.preparingTrackLookup()] {
+        #expect(snapshot.trackIndex(for: first) == 1)
+        #expect(snapshot.trackIndex(for: alternate) == snapshot.trackIndex(id: id))
+        #expect(snapshot.trackIndex(for: other) == nil)
+        var edited = snapshot
+        edited.tracks.swapAt(0, 1)
+        edited.tracks[0].musicLibrarySources = [alternate]
+        #expect(edited.trackIndex(for: alternate) == 0)
+        #expect(edited.trackIndex(for: first) == nil)
+        #expect(edited.trackIndex(id: id) == 0)
+        #expect(snapshot.trackIndex(for: first) == 1)
+    }
+}
+
 @Test func preparedTrackLookupInvalidatesOnNestedEditReorderRemovalAndAppend() throws {
     let raw = try indexedFixture()
     let original = raw.preparingTrackLookup()

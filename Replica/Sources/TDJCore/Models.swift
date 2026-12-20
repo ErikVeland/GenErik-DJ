@@ -334,13 +334,12 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public func track(id: String) -> Track? {
-        if let trackLookup {
-            guard let index = trackLookup.index(for: id) else { return nil }
-            return tracks[index]
-        }
-        return tracks.first { $0.id == id }
+    func trackIndex(id: String) -> Int? {
+        if let trackLookup { return trackLookup.index(for: id) }
+        return tracks.firstIndex { $0.id == id }
     }
+
+    public func track(id: String) -> Track? { trackIndex(id: id).map { tracks[$0] } }
 
     // Any edit to tracks clears the shared lookup, including an edit to a nested field.
     package func sharesIndexedTracks(with other: Self) -> Bool {
@@ -355,10 +354,12 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
         return prepared
     }
 
-    public func track(for source: MusicLibrarySource) -> Track? {
-        if let trackLookup { return trackLookup.index(for: source).map { tracks[$0] } }
-        return tracks.first { $0.musicLibrarySources?.contains(source) == true }
+    func trackIndex(for source: MusicLibrarySource) -> Int? {
+        if let trackLookup { return trackLookup.index(for: source) }
+        return tracks.firstIndex { $0.musicLibrarySources?.contains(source) == true }
     }
+
+    public func track(for source: MusicLibrarySource) -> Track? { trackIndex(for: source).map { tracks[$0] } }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.schemaVersion == rhs.schemaVersion && lhs.revision == rhs.revision && lhs.tracks == rhs.tracks

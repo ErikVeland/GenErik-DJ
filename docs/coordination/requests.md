@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1144 | Load response | Use the prepared Music and track indexes when registering playback. | [Median CPU time for a repeat registration fell from 13.11 ms to 0.07 ms](r1144-registration-lookup.md). Check waits on the library queue and verify timing on the A10X after the hold. |
 | R1143 | Load response | Keep a new registration and its history event durable without rewriting the full workspace during playback. | [First load fell from 7,268 ms to 190 and 185 ms in matched Mac runs](r1143-load-journal.md). A separate registration took 1,398 ms. Verify the storage change on the A10X after the hold. |
 | R1142 | Load response | Measure cold and repeat loads with the saved Music catalogue and workspace metadata. | [The first mix waited 7.08 s for the library actor. Waiting for the preceding save removed that wait](r1142-library-replay.md). Check registration persistence separately from physical display and touch. |
 | R1141 | Waveform display | Avoid unnecessary drawing while the opening waveform loads. | [Removed 18 empty drawings and 18 index requests in 20 Mac selections](r1141-empty-waveform.md). The worst main queue gap stayed near 21 ms. Verify display, control and sound on the A10X after the hold. |

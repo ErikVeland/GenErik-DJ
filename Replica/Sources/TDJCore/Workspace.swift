@@ -392,7 +392,7 @@ public actor LibraryService {
     ) throws
         -> LibrarySnapshot
     {
-        if let index = library.tracks.firstIndex(where: { $0.musicLibrarySources?.contains(metadata.source) == true }) {
+        if let index = library.trackIndex(for: metadata.source) {
             var current = library.tracks[index]
             // Older imports can retain a managed flag after their audio copy is removed.
             let missingCopy =
@@ -438,11 +438,9 @@ public actor LibraryService {
         track.nativeAudioFingerprint = audioFingerprint
         track.musicLibrarySources = [metadata.source]
         var changed = library
-        for index in changed.tracks.indices {
-            changed.tracks[index].musicLibrarySources?.removeAll { $0 == metadata.source }
-        }
+        // The source lookup above already excluded an existing owner.
         let position: Int
-        if let index = changed.tracks.firstIndex(where: { $0.id == track.id }) {
+        if let index = library.trackIndex(id: track.id) {
             position = index
             track.dateAdded = changed.tracks[index].dateAdded ?? metadata.dateAdded
             track.preparation = changed.tracks[index].preparation
