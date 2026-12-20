@@ -39,7 +39,14 @@ extension MusicLibraryAudio {
             let input = try AVAudioFile(forReading: decoded)
             let extraFrames = input.length - expected.frameCount
             if mp3 {
-                guard extraFrames == -529 || (extraFrames == 529 && expected.sampleRate == 44_100)
+                // Some Music exports end on a 4096-frame boundary. The decoder can finish
+                // the last MP3 packet and include another 529 frames.
+                let packetRemainder = input.length % 1152
+                let packetTail = expected.frameCount.isMultiple(of: 4096)
+                    && (1...4 * 1152).contains(extraFrames)
+                    && (packetRemainder == 0 || packetRemainder == 529)
+                guard extraFrames == -529 || (expected.sampleRate == 44_100 && (extraFrames == 529 || packetTail))
+                    || SavedMP3Audio.endsBeforeSavedBlock(input.length, expected: expected)
                 else { return false }
             } else if expected.sampleRate == 44_100 {
                 guard extraFrames == 64 else { return false }
@@ -203,6 +210,11 @@ public enum SavedMP3Audio {
 
     enum Extraction { case incompatible, shortTail, written }
 
+    fileprivate static func endsBeforeSavedBlock(_ frames: Int64, expected: AnalysisAudioIdentity) -> Bool {
+        expected.sampleRate == 44_100 && expected.channels == 2 && expected.frameCount.isMultiple(of: 4096)
+            && frames.isMultiple(of: 1152) && expected.frameCount - frames == 256
+    }
+
     static func extract(_ source: URL, start: Int64, expected: AnalysisAudioIdentity, to destination: URL,
                         maximumTail: Int64, restoreSilentTail: Bool = false,
                         check: @Sendable () throws -> Void) throws -> Extraction {
@@ -213,9 +225,9 @@ public enum SavedMP3Audio {
         let available = input.length - start
         let missing = expected.frameCount - available
         guard available - expected.frameCount <= maximumTail else { return .incompatible }
-        // The decoder can return the first 512 frames of a 529-frame silent ending.
-        let partialTail = missing == 17 && start == 1056 && expected.sampleRate == 44_100
-            && input.length % 1152 == 512
+        // Check 529 frames of silence before either partial ending.
+        let partialTail = (missing == 17 && start == 1056 && expected.sampleRate == 44_100
+            && input.length % 1152 == 512) || (start == 0 && endsBeforeSavedBlock(available, expected: expected))
         let silence = partialTail ? 529 : missing
         if missing > 0 {
             guard partialTail || missing == 529 || (missing == 512 && start == 0 && expected.sampleRate == 48_000)

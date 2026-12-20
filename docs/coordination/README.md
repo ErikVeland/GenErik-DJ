@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, historical Music identities.** [The original pool plan included 32 of 48 earlier iPad recordings](r1166-historical-audio.md). All 48 now have private Mac results. The iPad must confirm each current identity after the hold.
+
 **21 December, live library layout.** [Grouping the decks separately from the library reduced the median wait after layout](r1165-panel-layout.md). All 240 Mac cues reached SwiftUI before transport commit. The largest gap on each route included the first registration. Check both displays and physical input after the hold.
 
 **21 December, waveform and cue timing.** [The populated waveform first drew after SwiftUI reported the cue](r1164-cue-layout.md). Shorter paths reduced later drawing work. The longest interval still began at selection on 118 of 120 loads. Hardware checks remain open.
