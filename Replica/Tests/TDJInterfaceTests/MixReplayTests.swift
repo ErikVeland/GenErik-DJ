@@ -54,6 +54,40 @@ private func replayClockURL() -> URL {
     return base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
 }
 
+private func replayMixHint(bpm: Double) -> NativeAnalysisHint {
+    .init(bpm: bpm, beatAnchorSeconds: 0.25, downbeatOffset: 1, key: .init(tonic: 9, mode: .minor),
+          isMix: true, analysedSeconds: 60, configurationID: "replay")
+}
+
+@Test @MainActor func nativeMixHintChecksTheSourceAndKeepsAnExistingGrid() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true),
+                                 musicLibraryProvider: ReplayProvider())
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "mix"),
+        title: "Mix", artist: "", duration: 64 * 60, assetURL: replayClockURL(), availability: .available)
+    model.analysisHints.entries["other"] = replayMixHint(bpm: 116)
+    model.loadNativeMusic(item, deck: .a)
+    await model.flushWrites()
+    let loaded = try #require(model.library.track(for: item.source))
+    #expect(loaded.grid == nil)
+    let hint = replayMixHint(bpm: 124)
+    model.analysisHints.entries[item.id] = hint
+    await model.applyAnalysisHintIfNeeded(trackID: loaded.id)
+    let updated = try #require(model.library.track(id: loaded.id))
+    let grid = try #require(updated.grid)
+    #expect(grid.bpm == 124 && grid.anchorFrame == loaded.analysis.sampleRate / 4 && grid.downbeatOffset == 1)
+    #expect(updated.preparation.correctedKey == hint.key)
+    let revision = model.library.revision
+    model.analysisHints.entries[item.id] = replayMixHint(bpm: 128)
+    await model.applyAnalysisHintIfNeeded(trackID: loaded.id)
+    #expect(model.library.revision == revision)
+    let persisted = try WorkspaceStore(root: root).load(includeWaveforms: false)
+    #expect(persisted.track(id: loaded.id)?.grid == grid)
+    #expect(persisted.track(id: loaded.id)?.preparation.correctedKey == hint.key)
+    await model.finishForShutdown()
+}
+
 private extension LibraryService {
     func holdRegistration(entered: AsyncStream<Void>.Continuation, release: DispatchSemaphore) -> Bool {
         entered.finish()
@@ -370,6 +404,15 @@ private final class ReplayRead: @unchecked Sendable {
             }
         #endif
         let model = try ReplicaModel(root: root, playback: playback, musicLibraryProvider: provider)
+        #if os(macOS)
+            let withHints = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_HINTS"] == "1"
+            if withHints {
+                for index in mixes.indices {
+                    let source = MusicLibrarySource(platform: .iosMusic, persistentID: "mix-\(index)")
+                    model.analysisHints.entries[source.id] = replayMixHint(bpm: 124)
+                }
+            }
+        #endif
         let savedCount = model.library.tracks.count
         if !provider.savedCatalogue.items.isEmpty {
             try #require(savedCount > 0)
@@ -490,6 +533,7 @@ private final class ReplayRead: @unchecked Sendable {
             #if os(macOS)
                 monitor?.finish(from: start, commit: finish, writesFinished: writesFinished, load: ordinal)
                 try cue?.check(load: ordinal, start: start, commit: finish, actual: state.b.mixer.cue)
+                if withHints { #expect(model.library.track(for: item.source)?.grid?.bpm == 124) }
             #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
         }

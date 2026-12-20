@@ -54,7 +54,7 @@ extension ReplicaModel {
 
     /// A loaded mix has no full analysis. Apply its first-minute grid and key once.
     func applyAnalysisHintIfNeeded(trackID: String) async {
-        guard let track = library.tracks.first(where: { $0.id == trackID }), track.grid == nil,
+        guard !analysisHints.entries.isEmpty, let track = library.track(id: trackID), track.grid == nil,
             !track.preparation.gridIsManual,
             let hint = (track.musicLibrarySources ?? []).lazy.compactMap({ self.analysisHints.entries[$0.id] }).first,
             let bpm = hint.bpm, let anchor = hint.beatAnchorSeconds,
