@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, final mix.** [Hello Sailors reopened with 623 aligned sections and eight suggested cues](r1192-final-mix.md). Both reply orders restored all 48 simulated registrations. Every recording still had at least one audit flag.
+
 **21 December, early cues.** [The handler took at most 0.25 ms in six traced loads](r1191-early-cue.md). SwiftUI reported the change up to 7.34 ms after the handler returned. The binding trial increased slow responses.
 
 **21 December, cue timing.** [All 72 cues during the first three updates reached SwiftUI within 16.60 ms](r1190-cue-response.md). Five of the 24 earlier inputs exceeded 16.67 ms. The Mac test now measures both periods.
