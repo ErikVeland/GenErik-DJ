@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, first layout.** [The waveform trial saved three microseconds on the opening alone](r1211-selection-profile.md). The complete load had more long queue gaps in both run orders. The app keeps the original drawing code.
+
 **21 December, arrangement paths.** [The deck and pool use one filename function](r1210-arrangement-paths.md). All earlier paths matched. Of 42 long queue gaps in the Mac replay, 36 began at selection.
 
 **21 December, pool recovery.** [The reader can restore sections offline before deep rhythm arrives](r1209-pending-sections.md). The Mac recovered 280 interrupted copies in three temporary libraries. The failed request kept the page position.
