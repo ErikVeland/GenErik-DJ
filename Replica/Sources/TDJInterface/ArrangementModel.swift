@@ -16,7 +16,7 @@ struct ArrangementCache: Codable, Sendable {
     }
 
     func isUsable(for analysis: AudioAnalysis, context: MusicalStructureContext) -> Bool {
-        version == MusicalStructureAnalyzer.version && content == analysis.contentSHA256
+        !arrangement.sections.isEmpty && version == MusicalStructureAnalyzer.version && content == analysis.contentSHA256
             && configuration == analysis.configurationID && self.context == context
             && rhythmProfile == analysis.acceptedDeepBeatAnalysis?.profile.id
             && (migratedFromVersion == nil || (version == 8 && migratedFromVersion == 6))

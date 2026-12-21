@@ -189,6 +189,66 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [6, 8], [false, true]) @MainActor
+func sharedCatalogueRepairsEmptySectionsAndKeepsManualEdits(version: Int, empty: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    var analysis = AudioAnalysis(
+        implementation: "fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
+        sampleRate: 44100, frameCount: 441000, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    analysis.deepBeatAnalysis = .init(audio: .init(analysis), profile: .current,
+                                      coveredFrames: analysis.frameCount, windowCount: 1, candidate: nil)
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "7"),
+                                title: "Song", artist: "", assetURL: root, availability: .available)
+    var track = try Track(title: item.title, mediaFilename: "song.wav", analysis: analysis)
+    track.musicLibrarySources = [item.source]
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    model.musicLibraryCatalog = .init(items: [item], playlists: [.init(id: "set", name: "Set", itemIDs: [item.id])])
+    let file = model.arrangementURL(track.id)
+    let mark = ArrangementLandmark(frame: 22050, name: "Manual", state: .accepted, locked: true)
+    let manual = ArrangementSection(start: 0, end: 441000, name: "My section", locked: true)
+    let sections = empty ? [] : [manual]
+    let cache = ArrangementCache(
+        version: MusicalStructureAnalyzer.version, content: analysis.contentSHA256,
+        configuration: analysis.configurationID, context: .init(track: track),
+        arrangement: .init(sections: sections, landmarks: [mark], musicalEnd: 441000, rhythmicEnd: nil),
+        automaticCues: SectionCueAllocator.allocate(sections: sections, existing: [:], alreadyPrepared: false))
+    try cache.write(to: file)
+    let original = try Data(contentsOf: file)
+    #expect(await model.hasCurrentLibraryArrangement(track) == !empty)
+    let output = root.appendingPathComponent("audit")
+    try await DeviceAnalysisAudit.run(root: root, catalog: .init(items: [], playlists: []), output: output)
+    let issues = try JSONDecoder().decode([String: [String]].self,
+        from: Data(contentsOf: output.appendingPathComponent("stored.json")))
+    #expect(issues[track.id]?.contains("structureOrCues") == empty)
+
+    let incoming = SharedTrackArrangement(analysis: analysis, arrangement: .init(
+        sections: [.init(start: 0, end: 176400, role: .intro), .init(start: 176400, end: 441000, role: .verse)],
+        landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
+    let names = SharedTrackArrangement.lookupNames(for: analysis)
+    var requested = Set<String>()
+    try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { keys in
+        requested = Set(keys)
+        var fields = try #require(JSONSerialization.jsonObject(with: incoming.encoded()) as? [String: Any])
+        fields["version"] = version
+        return [names[version == 6 ? 1 : 0]: try JSONSerialization.data(withJSONObject: fields)]
+    }
+    await model.finishForShutdown()
+    #expect(requested == (empty ? Set(names) : []))
+    let bytes = try Data(contentsOf: file)
+    if !empty { #expect(bytes == original) }
+    let saved = try JSONDecoder().decode(ArrangementCache.self, from: bytes)
+    #expect(saved.arrangement.landmarks == [mark])
+    #expect(saved.arrangement.sections == (empty ? incoming.arrangement.sections : [manual]))
+    #expect(saved.migratedFromVersion == (empty && version == 6 ? 6 : nil))
+    if empty { #expect(saved.automaticCues?[1]?.frame == 176400) }
+}
+
 private enum SavedOpening {
     case original, missing, truncated, differentAudio
 }
