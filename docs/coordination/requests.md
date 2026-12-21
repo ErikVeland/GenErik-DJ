@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1260 | Reliability | Measure Mac memory and cue timing across sustained real mix loads with the peer loop. | [The 512-load replay](r1260-sustained-mac-replay.md) recorded zero audio read misses and seven late simulated cues. Physical footprint peaked at startup. The replay now reports the queue interval at each cue deadline. The sustained iPad set remains open. |
 | R1259 | UI response | Test a shared layout for the pending and loaded detail waveform. | [The paired Mac replay](r1259-waveform-layout-handoff.md) matched the isolated renders and recorded two late held-source cues on the trial. Keep the current layout. Check other graph work at the handoff. |
 | R1258 | UI response | Check whether a main-queue turn splits the gap across the held-source handoff. | [The paired replays and profiles](r1258-main-queue-handoff.md) keep the existing yield. They locate graph and layer work on both sides of the header update. The replay includes cues near source return. |
 | R1257 | UI response | Test the first transport handoff with the deck header independent of waveform cache updates. | [The paired Mac replay](r1257-deck-metadata-replay.md) recorded longer first waits with a held source in three of four pairs. Keep the current header and isolate the combined gap across the audio opening and header update. |

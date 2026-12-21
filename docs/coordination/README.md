@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, sustained replay.** [R1260](r1260-sustained-mac-replay.md) ran 512 real mix loads with zero audio read misses. The Mac footprint peaked at 662 MiB during startup. Seven simulated cues missed 16.67 ms. The replay now logs the timer interval at each cue deadline.
+
 **21 December, waveform layout.** [R1259](r1259-waveform-layout-handoff.md) tested a shared detail layout during the load. All 24 isolated renders matched. Held first gaps grew in three of four pairs, and the trial had another late cue.
 
 **21 December, load handoff.** [R1258](r1258-main-queue-handoff.md) recorded larger first queue gaps with a main-queue resume. All 61 first-load samples after the header update showed graph or layer work. The replay can now time cues near the held-source handoff.

@@ -469,7 +469,7 @@ private final class ReplayRead: @unchecked Sendable {
 
         func check(
             load: Int, start: Double, commit: Double, end: Double, refreshes: [ReplayRefresh], actual: Bool,
-            stages: [NativeLoadStage]
+            stages: [NativeLoadStage], queue: ReplayMainQueue?
         ) throws {
             let handled = try #require(handled)
             let returned = try #require(returned)
@@ -497,6 +497,7 @@ private final class ReplayRead: @unchecked Sendable {
             print("Mac cue load=\(load) dueMS=\((due - start) * 1000) "
                 + "handlingMS=\((handled - due) * 1000) responseMS=\((observed - due) * 1000) "
                 + "beforeCommit=\(observed <= commit)")
+            queue?.reportCueInterval(load: load, start: start, end: end, due: due, handled: handled)
         }
     }
 
@@ -570,6 +571,25 @@ private final class ReplayRead: @unchecked Sendable {
             return (worst.from, worst.gap, indices.count, worst.first, worst.last)
         }
 
+        static func interval(
+            containing timestamp: Double, ticks: [Double], start: Double, end: Double
+        ) -> (from: Double, to: Double)? {
+            guard start <= timestamp, timestamp < end else { return nil }
+            let from = ticks.last { start < $0 && $0 <= timestamp } ?? start
+            let to = ticks.first { timestamp < $0 && $0 < end } ?? end
+            return (from, to)
+        }
+
+        /**
+         * Reports the timer interval at the cue deadline, independent of the longest load gap.
+         */
+        func reportCueInterval(load: Int, start: Double, end: Double, due: Double, handled: Double) {
+            guard let interval = Self.interval(containing: due, ticks: ticks, start: start, end: end) else { return }
+            print("Mac cue queue interval load=\(load) atMS=\((interval.from - start) * 1000) "
+                + "gapMS=\((interval.to - interval.from) * 1000) "
+                + "handlerInInterval=\(handled < interval.to) fromSelection=\(interval.from == start) toWrites=\(interval.to == end)")
+        }
+
         /**
          * Reports queue intervals that end before the provider returns, with the unfinished interval separate.
          */
@@ -638,6 +658,17 @@ private final class ReplayRead: @unchecked Sendable {
         #expect(final.firstTick == nil && final.lastTick == nil)
         let tail = ReplayMainQueue.longestInterval(ticks: ticks, start: 14, end: 49, endingAfter: 14)
         #expect(tail.firstTick == 4 && tail.lastTick == nil && tail.gap == 21)
+    }
+
+    @Test @MainActor func replayCueUsesItsOwnQueueInterval() throws {
+        let ticks = [1.0, 14, 19, 27, 28, 50]
+        let cue = try #require(ReplayMainQueue.interval(containing: 24, ticks: ticks, start: 4, end: 32))
+        #expect(cue.from == 19 && cue.to == 27)
+        let first = try #require(ReplayMainQueue.interval(containing: 4, ticks: ticks, start: 4, end: 32))
+        #expect(first.from == 4 && first.to == 14)
+        let last = try #require(ReplayMainQueue.interval(containing: 28, ticks: ticks, start: 4, end: 32))
+        #expect(last.from == 28 && last.to == 32)
+        #expect(ReplayMainQueue.interval(containing: 32, ticks: ticks, start: 4, end: 32) == nil)
     }
 
     @MainActor private func makeReplayWindow(
@@ -1065,7 +1096,7 @@ private enum ReplayBrowserStart: String {
                 }
                 try cue?.check(
                     load: ordinal, start: start, commit: finish, end: writesFinished,
-                    refreshes: refreshes, actual: state.b.mixer.cue, stages: report.stages)
+                    refreshes: refreshes, actual: state.b.mixer.cue, stages: report.stages, queue: monitor)
                 if withHints { #expect(model.library.track(for: item.source)?.grid?.bpm == 124) }
             #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
