@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1270 | UI and audio response | Replay cold overview jumps in the retained mix while the peer loops. | [Six Mac jumps](r1270-retained-cold-stripe-replay.md) kept the requested source bars and matched the peer master output. Verify physical touch and output on the A10X after the hold. |
 | R1269 | UI and audio response | Measure first headphone output when Play waits for the retained mix. | [Eight Mac replays](r1269-first-mix-output.md) reached the headphone bus and matched the peer master sample for sample. Physical touch and output timing remain open. |
 | R1268 | Pool matching | Compare the original Mac and iPad identities for paired source paths. | [The audit checked 1,627 paths](r1268-paired-pool-identities.md) and reproduced both identities for four MP3s. The AAC waveform still needs the saved iPad identity. |
 | R1267 | UI response | Locate the watchdog observation cleanup stack in verified mix loads. | [Both saved A10X profiles](r1267-observation-stack-audit.md) showed set copies in the wait for transport. The matching Mac windows had none. Identify the owner in a device trace after the hold. |

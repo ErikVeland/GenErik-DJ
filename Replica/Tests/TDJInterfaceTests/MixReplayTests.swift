@@ -777,14 +777,14 @@ private enum ReplayBrowserStart: String {
         let frames = 512
         let blockTime = Duration.seconds(Double(frames) / trial.playback.core.sampleRate)
         var peerSignal = false
-        func renderPair() throws -> Int? {
-            let actual = trial.playback.core.renderBusesOffline(frames: frames)
-            let expected = control.playback.core.renderBusesOffline(frames: frames)
+        func renderPair(_ count: Int) throws -> Int? {
+            let actual = trial.playback.core.renderBusesOffline(frames: count)
+            let expected = control.playback.core.renderBusesOffline(frames: count)
             try #require(actual.left == expected.left && actual.right == expected.right, "Peer master output differs.")
             if !peerSignal { peerSignal = expected.left.contains { $0 != 0 } || expected.right.contains { $0 != 0 } }
             return actual.cueLeft.indices.first { max(abs(actual.cueLeft[$0]), abs(actual.cueRight[$0])) >= 0.0001 }
         }
-        for _ in 0..<32 { try #require(try renderPair() == nil) }
+        for _ in 0..<32 { try #require(try renderPair(frames) == nil) }
         try #require(peerSignal)
         trial.refreshPlayback()
         let initial = try #require(trial.playback.core.snapshot()?.b)
@@ -798,7 +798,7 @@ private enum ReplayBrowserStart: String {
             if browser == .closed { trial.browserVisible = false }
             var lastAudiblePrerollBlock: Int?
             for block in 0..<32 {
-                if try renderPair() != nil { lastAudiblePrerollBlock = block }
+                if try renderPair(frames) != nil { lastAudiblePrerollBlock = block }
                 try await clock.sleep(for: blockTime)
             }
             // The warm pass can start with the previous deck's stop fade.
@@ -819,7 +819,7 @@ private enum ReplayBrowserStart: String {
             let deadline = nextBlock + .seconds(3)
             while clock.now < deadline, firstAudio == nil {
                 let time = ProcessInfo.processInfo.systemUptime
-                if let frame = try renderPair() { firstAudio = (time, renderedFrames + frame) }
+                if let frame = try renderPair(frames) { firstAudio = (time, renderedFrames + frame) }
                 renderedFrames += frames
                 nextBlock += blockTime
                 if firstAudio == nil { try await clock.sleep(until: nextBlock) }
@@ -837,12 +837,15 @@ private enum ReplayBrowserStart: String {
             let resolved = try #require(trace.stages.first { $0.name == "sourceResolved" }?.uptimeSeconds)
             try #require(output.time >= committed && committed >= play)
             if delay > 0 { try #require(play <= resolved) }
-            for _ in 0..<32 { _ = try renderPair() }
+            for _ in 0..<32 { _ = try renderPair(frames) }
             print("First mix output browser=\(browser.rawValue) delayMS=\(delay) pass=\(pass) "
                 + "selectionToCommitMS=\((committed - selected) * 1000) playToHeadphonesMS=\((output.time - play) * 1000) "
                 + "commitToHeadphonesMS=\((output.time - committed) * 1000) cueFrame=\(output.frame) "
                 + "identicalMasterFrames=\(renderedFrames + 32 * frames) "
                 + "lastAudiblePrerollBlock=\(lastAudiblePrerollBlock.map(String.init) ?? "none")")
+            if pass == 1, environment["TDJ_MIX_REPLAY_COLD_STRIPES"] == "1" {
+                try await replayColdStripeJumps(trial, blockFrames: frames, compareMasterAndReadCue: renderPair)
+            }
             trial.pressPlay(deck: .a)
             await trial.flushTransportRequests()
         }
@@ -852,6 +855,122 @@ private enum ReplayBrowserStart: String {
         }
         await trial.finishForShutdown()
         await control.finishForShutdown()
+    }
+
+    /// Replays an overview preview and detail tap without stopping the peer renderer during preparation.
+    @MainActor private func replayColdStripeJumps(
+        _ model: ReplicaModel, blockFrames: Int, compareMasterAndReadCue: (Int) throws -> Int?
+    ) async throws {
+        let playback = model.playback
+        let core = playback.core
+        let track = try #require(model.track(.a))
+        let clock = ContinuousClock()
+        let blockTime = Duration.seconds(Double(blockFrames) / core.sampleRate)
+        model.performance.quantize = 4
+
+        for (fraction, nearBar) in [(0.25, false), (0.82, false), (0.5, true)] {
+            let start = try #require(core.snapshot())
+            let startBar = ceil(start.masterBeat / 4) * 4
+            let untilBar = (startBar - start.masterBeat) * core.sampleRate * 60 / start.masterBPM
+            // Leave room for rounding while starting the late case within the final render block of the bar.
+            let advance = nearBar ? max(0, Int(untilBar.rounded(.down)) - 32)
+                : (untilBar < Double(blockFrames * 24) ? blockFrames * 24 : 0)
+            for frame in stride(from: 0, to: advance, by: blockFrames) {
+                _ = try compareMasterAndReadCue(min(blockFrames, advance - frame))
+            }
+            model.refreshPlayback()
+            let before = try #require(core.snapshot())
+            try #require(before.a.phase == .playing && before.a.synced && before.b.loopEnabled)
+            let timing = try #require(before.a.timing)
+            let asset = try #require(core.asset(generation: before.a.generation))
+            try #require(asset.isStreamed)
+
+            let stripe = StripeGestureSession()
+            let point = SurfacePoint(id: 1, x: fraction, y: 0.5)
+            for phase: SurfaceEvent.Phase in [.began, .ended] {
+                stripe.handle(.init(phase: phase, points: [point], ending: phase == .ended ? [1] : []),
+                              model: model, deck: .a, visibleSeconds: 2, width: 400, height: 40) { _ in }
+            }
+            try #require(model.canReturnFromStripePreview(.a))
+            let preview = try #require(model.viewport[.a])
+            let downbeat = Double(timing.downbeatOffset)
+            let sourceBar = floor((timing.beat(atFrame: preview) - downbeat) / 4) * 4 + downbeat
+            let destination = timing.frame(atBeat: sourceBar)
+            let referenceBar = ceil(before.masterBeat / 4) * 4
+            if nearBar {
+                try #require(referenceBar == startBar && before.masterBeat < referenceBar)
+                let framesBeforeBar = (referenceBar - before.masterBeat) * core.sampleRate * 60 / before.masterBPM
+                try #require(framesBeforeBar < Double(blockFrames))
+            }
+
+            var telemetry = tdj_stream_telemetry()
+            tdj_asset_stream_telemetry(asset.pointer, &telemetry)
+            let priorBytes = telemetry.bytes_read
+            let requested = clock.now
+            var prepared: (time: ContinuousClock.Instant, beat: Double)?
+            playback.sourcePreparedCheckpoint = { command in
+                if case .stripePreviewJump(_, .a, _, _, _) = command, let snapshot = core.snapshot() {
+                    prepared = (clock.now, snapshot.masterBeat)
+                }
+            }
+            defer { playback.sourcePreparedCheckpoint = nil }
+            let detail = WaveformGestureSession()
+            let tap = SurfacePoint(id: 2, x: 0.5, y: 0.5)
+            let span = 2 * track.analysis.sampleRate
+            detail.handle(.init(phase: .began, points: [tap], ending: []), model: model, deck: .a, span: span)
+            detail.handle(.init(phase: .ended, points: [tap], ending: [2]), model: model, deck: .a, span: span)
+
+            var queued = false
+            var blocks = 0
+            var quietBlocks = 0
+            var nextBlock = requested
+            var previousBeat = before.masterBeat
+            var landed: ContinuousClock.Instant?
+            let deadline = requested + .seconds(4)
+            while clock.now < deadline, landed == nil {
+                let renderStarted = clock.now
+                if try compareMasterAndReadCue(blockFrames) == nil { quietBlocks += 1 }
+                blocks += 1
+                let current = try #require(core.snapshot())
+                try #require(current.a.generation == before.a.generation && current.a.phase == .playing)
+                if current.a.jumpPending {
+                    try #require(abs(current.a.pendingJumpFrame - destination) < 0.01)
+                    try #require(abs(current.a.pendingJumpBeat - referenceBar) < 0.0001)
+                    queued = true
+                } else if abs(current.a.sourceFrame - destination) <= Double(blockFrames) * current.a.speed + 1 {
+                    let readiness = try #require(prepared)
+                    if nearBar {
+                        try #require(queued == false && readiness.beat >= referenceBar)
+                        try #require(abs(previousBeat - readiness.beat) < 0.0001)
+                    } else {
+                        try #require(queued && readiness.beat < referenceBar)
+                        try #require(previousBeat <= referenceBar + 0.0001 && current.masterBeat >= referenceBar - 0.0001)
+                    }
+                    try #require(current.b.generation == before.b.generation && current.b.phase == .playing && current.b.loopEnabled
+                                 && current.b.loopStart == before.b.loopStart && current.b.loopEnd == before.b.loopEnd)
+                    landed = renderStarted
+                }
+                previousBeat = current.masterBeat
+                if blocks.isMultiple(of: 3) { model.refreshPlayback() }
+                nextBlock += blockTime
+                if landed == nil { try await clock.sleep(until: nextBlock) }
+            }
+            let completed = try #require(landed, "The mix did not reach the selected bar.")
+            let preparation = try #require(prepared, "The jump did not run a cold source preparation.")
+            for _ in 0..<8 { if try compareMasterAndReadCue(blockFrames) == nil { quietBlocks += 1 } }
+            model.refreshPlayback()
+            try #require(!model.previewing.contains(.a))
+            let displayed = try #require(model.playbackSnapshot?.a.sourceFrame)
+            try #require(model.viewport[.a] == displayed)
+            tdj_asset_stream_telemetry(asset.pointer, &telemetry)
+            try #require(telemetry.bytes_read > priorBytes)
+            print("Cold stripe fraction=\(fraction) destinationSeconds=\(destination / track.analysis.sampleRate) "
+                + "referenceBeat=\(referenceBar) preparedBeat=\(preparation.beat) queued=\(queued) "
+                + "preparation=\(requested.duration(to: preparation.time)) "
+                + "landing=\(requested.duration(to: completed)) sourceBytes=\(telemetry.bytes_read - priorBytes) "
+                + "identicalMasterFrames=\((blocks + 8) * blockFrames) quietCueBlocks=\(quietBlocks)")
+            #expect(quietBlocks == 0)
+        }
     }
 #endif
 
