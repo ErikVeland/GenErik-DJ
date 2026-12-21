@@ -275,6 +275,7 @@ enum GridWaveformTap {
     private var lastAction: SuperSlicerAction?
     private var activeTrack: String?
     private var activeLoad: UUID?
+    private var activeSelection: UUID?
     private var editingAtStart = false
     private var frozenAtStart = false
     private var superSlicerEnabledAtStart = true
@@ -444,6 +445,7 @@ enum GridWaveformTap {
     }
     private func validMotion(model: ReplicaModel, deck: DeckID) -> Bool {
         activeTrack == model.loaded[deck] && activeLoad == model.loadIdentity(deck)
+            && activeSelection == model.nativeMusic.lastSelection[deck]
             && !model.editing.contains(deck) && !model.frozen.contains(deck) && inputGate?.isEnabled != false
             && model.previewing.contains(deck)
             && (beganStopped || model.playback.hasPendingTouch(deck)
@@ -544,6 +546,17 @@ enum GridWaveformTap {
             if event.remaining.isEmpty { ignoringContacts = false }
             return
         }
+        // A cancelled Music selection can leave the original track and load ID in place.
+        let selection = model.nativeMusic.lastSelection[deck]
+        if initial.isEmpty {
+            if model.pendingNativeSelection[deck] != nil || model.pendingNativeWaveforms[deck] != nil {
+                ignoringContacts = !event.remaining.isEmpty
+                return
+            }
+        } else if activeSelection != selection {
+            cancel(model: model, deck: deck, onZoom: onZoom, untilRelease: !event.remaining.isEmpty)
+            return
+        }
         if audition && frozenAtStart && model.slicerWaveformContacts[deck]?.owner != ObjectIdentifier(self) {
             let owner = ObjectIdentifier(self)
             if model.hotcuePreviewContacts[deck]?.freezeWaveform == owner,
@@ -594,6 +607,7 @@ enum GridWaveformTap {
             }
             activeTrack = model.loaded[deck]
             activeLoad = model.loadIdentity(deck)
+            activeSelection = selection
             editingAtStart = model.editing.contains(deck)
             if editingAtStart {
                 model.stopGridInspectionMotion(deck: deck)

@@ -405,6 +405,53 @@ func pendingMusicOverviewRejectsOutgoingTouches(held: Bool, moved: Bool) async t
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true], [false, true]) @MainActor
+func pendingMusicDetailRejectsOutgoingTouches(held: Bool, moved: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let load = try #require(model.loadIdentity(.a))
+    let center = model.viewport[.a]
+    let session = WaveformGestureSession()
+    let rate = track.analysis.sampleRate
+    func send(_ phase: SurfaceEvent.Phase, _ x: Double) {
+        let point = SurfacePoint(id: 1, x: x, y: 0.5)
+        session.handle(.init(phase: phase, points: [point], ending: phase == .ended ? [1] : []),
+            model: model, deck: .a, span: 4 * rate)
+    }
+    func select(_ deck: DeckID) {
+        model.loadNativeMusic(.init(
+            source: .init(platform: .iosMusic, persistentID: "new"), title: "New selection", artist: "",
+            assetURL: model.store.mediaDirectory.appendingPathComponent(track.mediaFilename),
+            availability: .available), deck: deck)
+    }
+
+    if held { send(.began, 0.75) }
+    select(.a)
+    try #require(model.pendingNativeSelection[.a] != nil)
+    if !held { send(.began, 0.75) }
+    model.cancelNativeMusicLoad(deck: .a)
+    try #require(model.loadIdentity(.a) == load && model.pendingNativeSelection[.a] == nil)
+    if moved {
+        send(.moved, 0.5)
+        #expect(model.viewport[.a] == center && !model.previewing.contains(.a))
+    }
+    send(.ended, moved ? 0.5 : 0.75)
+    await model.playback.flushSourcePreparations()
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == 0)
+    #expect(model.viewport[.a] == center && model.waveformDragOwners[.a] == nil)
+
+    send(.began, 0.75)
+    select(.b)
+    try #require(model.pendingNativeSelection[.b] != nil)
+    send(.ended, 0.75)
+    model.cancelNativeMusicLoad(deck: .b)
+    await model.playback.flushSourcePreparations()
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == rate)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func stripeHeldContactCannotMoveAReloadedTrack() async throws {
     let (model, root, track) = try await loadPlayheadFixture()
     defer { try? FileManager.default.removeItem(at: root) }
