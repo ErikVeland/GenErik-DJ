@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1286 | Load response and audio continuity | Allocate the native playback buffer while publishing the deck. | [The private Mac comparison](r1286-native-asset-overlap.md) shortened the worst held first commit by 7.25 ms. The worst held first queue gap grew by 4.15 ms. The app keeps the existing path. A10X acceptance remains open. |
 | R1285 | Load response and audio continuity | Reuse the local file reader that supplies the audio format and frame count. | [The Mac replay](r1285-local-decoder-reader.md) matched all 768 openings and reduced median first mix decoder time from 4.079 to 3.846 ms. The worst held first queue gap increased. A10X acceptance remains open. |
 | R1284 | Load response | Cancel superseded Music lookups before they run on the serial queue. | [The Mac replay](r1284-queued-music-lookups.md) skipped all 32 obsolete lookups under an imposed queue delay and matched 438,784 stereo master frames to the peer loop references. The iPad Music service and the reported screen freeze remain open. |
 | R1283 | UI workload and waveform clarity | Reuse the downbeat lookup for adjacent sections that share a boundary. | [The Mac comparison](r1283-section-boundaries.md) matched 1,874 alignment cases. The test grid with adaptive timing used less CPU. Held-source queue gaps remain open. |
