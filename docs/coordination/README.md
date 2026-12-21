@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, replay sizing.** [R1252](r1252-replay-host-sizing.md) still found hundreds of AppKit layout calls with content-derived constraints disabled. The replay keeps its default sizing.
+
 **21 December, held-source profile.** [R1251](r1251-held-source-profile.md) found graph flushes before the pending mount and layer commits after it. The worst first callback took 20.47 ms during a repeat. Later samples mainly came through AppKit window layout.
 
 **21 December, source wait.** [R1250](r1250-source-wait-replay.md) recorded gaps over 16.67 ms in 21 of 28 Mac repeats while the provider held its reply. Each gap began at selection. The pending deck and simulated cue still updated before the source arrived.
