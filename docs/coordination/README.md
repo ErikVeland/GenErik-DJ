@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, cue save.** [R1243](r1243-cue-save-path.md) removed a main-thread file lookup in the trial. The first gap grew in six of eight Mac pairs. The app keeps the existing cue saver.
+
 **21 December, first-load profile.** [R1242](r1242-first-gap-profile.md) found view updates and layer commits in 66 of 67 main-thread samples during the first gap. One sample showed a file metadata lookup during cue save.
 
 **21 December, section drawing.** [R1241](r1241-empty-waveform-paths.md) kept the same pixels when it skipped empty paths. The first queue gap grew in three of four pairs. The app keeps its original drawing code.
