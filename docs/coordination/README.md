@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, held-pad touch surfaces.** [R1310](r1310-held-pad-surface-cost.md) kept the visible row and compared eight, one and zero surfaces. All four first cues stayed late with zero surfaces. Both held-source profiles still found layer commits and host layout during the handler wait.
+
 **22 December, stable hotcue slots.** [R1309](r1309-stable-hotcue-pad-layout.md) kept the label layout when saved cues arrived. The eight Mac pad renders matched. Both worst pre-commit gaps grew. The app keeps the original pad controls.
 
 **22 December, pending hotcue mount.** [R1308](r1308-pending-hotcue-mount.md) mounted the hidden row earlier. All eight held controls still appeared near the cue deadline. The first pre-commit gap grew in every pair. The app keeps the existing mounting path.
