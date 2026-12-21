@@ -1263,7 +1263,9 @@ struct WaveformView: View, Equatable {
                     BandWaveformColumns(band, left: left, span: span, pixelWidth: columns, height: size.height),
                     in: &context, size: size, scale: scale, regions: regions)
             } else if !a.waveform.isEmpty {
-                let index = WaveformIndexes.visible(a, prepared: request == nil ? nil : prepared, snapshots: snapshotIndexes)
+                let index = WaveformIndexes.visible(
+                    a, prepared: request == nil ? nil : prepared, snapshots: snapshotIndexes,
+                    readyIndexes: request == nil ? nil : .shared)
                 WaveformView.draw(
                     WaveformLayers(
                         index: index, framesPerBin: a.waveformFramesPerBin, left: left, span: span, width: columns,

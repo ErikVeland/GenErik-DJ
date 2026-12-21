@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import TDJCore
+import os
 
 private struct SnapshotWaveformIndexes: EnvironmentKey {
     static let defaultValue: [WaveformIndexKey: WaveformRangeIndex] = [:]
@@ -47,20 +48,41 @@ actor WaveformIndexes {
 
     nonisolated static func visible(
         _ analysis: AudioAnalysis, prepared: (WaveformIndexKey, WaveformRangeIndex)?,
-        snapshots: [WaveformIndexKey: WaveformRangeIndex] = [:]
+        snapshots: [WaveformIndexKey: WaveformRangeIndex] = [:], readyIndexes: WaveformIndexes? = nil
     ) -> WaveformRangeIndex {
         let key = WaveformIndexKey(analysis)
         if let index = snapshots[key] { return index }
-        if let prepared, prepared.0.hasSameSource(as: key) { return prepared.1 }
+        if let prepared, prepared.0 == key {
+            return prepared.1
+        }
+        if let index = readyIndexes?.readyIndex(for: key) {
+            return index
+        }
+        if let prepared, prepared.0.hasSameSource(as: key) {
+            return prepared.1
+        }
         // Keep an opening visible while the full index prepares off the UI thread.
         return WaveformRangeIndex(Array(analysis.waveform.prefix(openingBins)))
     }
     private let worker: DispatchQueue
-    private var cache: [WaveformIndexKey: WaveformRangeIndex] = [:]
-    private var order: [WaveformIndexKey] = []
+    private struct Cache {
+        var indexes: [WaveformIndexKey: WaveformRangeIndex] = [:]
+        var order: [WaveformIndexKey] = []
+        var bytes = 0
+
+        mutating func insert(_ index: WaveformRangeIndex, for key: WaveformIndexKey, budget: Int) {
+            while bytes + index.storageBytes > budget || order.count >= 8 {
+                bytes -= indexes.removeValue(forKey: order.removeFirst())?.storageBytes ?? 0
+            }
+            indexes[key] = index
+            order.append(key)
+            bytes += index.storageBytes
+        }
+    }
+    private let cache = OSAllocatedUnfairLock(initialState: Cache())
     private var pending: [WaveformIndexKey: Task<WaveformRangeIndex, Never>] = [:]
     private var cacheGeneration: UInt64 = 0
-    private(set) var cachedBytes = 0
+    var cachedBytes: Int { cache.withLock { $0.bytes } }
     var pendingCount: Int { pending.count }
     private let budget = 16 * 1024 * 1024
     init(worker: DispatchQueue = DispatchQueue(label: "dj.waveform-index", qos: .background)) {
@@ -68,14 +90,21 @@ actor WaveformIndexes {
     }
     func trimCache() {
         cacheGeneration &+= 1
-        cache.removeAll()
-        order.removeAll()
-        cachedBytes = 0
+        cache.withLock { $0 = Cache() }
+    }
+
+    /// Reads a matching index without waiting for the cache.
+    nonisolated func readyIndex(for key: WaveformIndexKey) -> WaveformRangeIndex? {
+        cache.withLockIfAvailable { $0.indexes[key] } ?? nil
     }
     func load(_ analysis: AudioAnalysis) async -> WaveformRangeIndex {
         let key = WaveformIndexKey(analysis)
-        if let result = cache[key] { return result }
-        if let task = pending[key] { return await task.value }
+        if let result = cache.withLock({ $0.indexes[key] }) {
+            return result
+        }
+        if let task = pending[key] {
+            return await task.value
+        }
         let generation = cacheGeneration
         let bins = analysis.waveform
         let task = Task { [worker] in
@@ -89,13 +118,7 @@ actor WaveformIndexes {
         let result = await task.value
         pending[key] = nil
         if generation == cacheGeneration, result.storageBytes <= budget {
-            while cachedBytes + result.storageBytes > budget || order.count >= 8 {
-                let oldest = order.removeFirst()
-                cachedBytes -= cache.removeValue(forKey: oldest)?.storageBytes ?? 0
-            }
-            cache[key] = result
-            order.append(key)
-            cachedBytes += result.storageBytes
+            cache.withLock { [budget] in $0.insert(result, for: key, budget: budget) }
         }
         return result
     }

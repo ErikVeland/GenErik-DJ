@@ -495,6 +495,25 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     #expect(WaveformIndexes.visible(differentLength, prepared: prepared).count == 128)
 }
 
+@Test func waveformDrawingUsesAnExactReadyIndexOnItsFirstDraw() async {
+    let indexes = WaveformIndexes()
+    let opening = displayAnalysis(count: 400)
+    let prepared = (WaveformIndexKey(opening), WaveformRangeIndex(opening.waveform))
+    let full = displayAnalysis(count: 800, level: 0.8)
+    let original = await indexes.load(full)
+    let firstDraw = WaveformIndexes.visible(full, prepared: prepared, readyIndexes: indexes)
+    #expect(firstDraw.count == 800)
+    #expect(firstDraw.extent(from: 395, to: 800) == original.extent(from: 395, to: 800))
+
+    let replacement = displayAnalysis(count: 800, content: "another-recording", level: 0.2)
+    let fallback = WaveformIndexes.visible(replacement, prepared: prepared, readyIndexes: indexes)
+    #expect(fallback.count == 128 && fallback.extent(from: 0, to: 128).maximum == 0.2)
+
+    await indexes.trimCache()
+    #expect(WaveformIndexes.visible(full, prepared: prepared, readyIndexes: indexes).count == 400)
+    #expect(firstDraw.count == 800)
+}
+
 @Test func waveformIndexTrimKeepsTheDrawingWithoutRefillingTheCache() async throws {
     let queue = DispatchQueue(label: "test.waveform-index")
     let indexes = WaveformIndexes(worker: queue)

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, waveform handoff.** [R1325](r1325-waveform-index-handoff.md) lets the first draw use a full waveform index that is ready. The private comparison removed 14 opening redraws. First-cue and queue timings still varied.
+
 **22 December, waveform worker.** [R1324](r1324-abandoned-waveform-indexes.md) skipped abandoned index builds in the real 388,443-bin waveform check. The trial added a late first cue in the held-source replay. The comparison rules out this version.
 
 **22 December, audio callback timing.** [R1323](r1323-late-callback-timing.md) keeps the largest later sample-clock gap and deadline overrun after the first 64 fault slots fill. Both events retain their exact callback times.
