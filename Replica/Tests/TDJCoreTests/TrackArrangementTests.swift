@@ -131,6 +131,21 @@ final class TrackArrangementTests: XCTestCase {
         XCTAssertEqual(colours.first?.end, colours.last?.start)
         XCTAssertNotEqual(colours.first?.colourHex, colours.last?.colourHex)
     }
+    func testSectionColoursRetainGapsAndReuseCollapsedBoundaries() throws {
+        let timing = BeatTiming(fixed: try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate))
+        let saved = TrackArrangement(sections: [
+            .init(start: 0, end: 3_900, role: .intro),
+            .init(start: 6_200, end: 7_850, role: .verse, locked: true),
+            .init(start: 7_850, end: 8_100, role: .bridge),
+            .init(start: 8_100, end: 10_012, role: .chorus),
+        ], landmarks: [], musicalEnd: 12_000, rhythmicEnd: nil)
+
+        let colours = try XCTUnwrap(saved.barAlignedPresentation(on: timing, fileEnd: 12_000)).sections
+        XCTAssertEqual(colours.map(\.start), [0, 6_000, 8_000])
+        XCTAssertEqual(colours.map(\.end), [4_000, 8_000, 10_000])
+        XCTAssertEqual(colours.map(\.id), [saved.sections[0].id, saved.sections[1].id, saved.sections[3].id])
+        XCTAssertTrue(colours[1].locked)
+    }
     func testNoSilentBreakdownIsMistakenForTrackEnding() {
         let bins = (0..<100).map { i in WaveformBin(minimum: -0.5, maximum: 0.5, rms: i > 30 && i < 60 ? 0 : 0.3) }
         let analysis = AudioAnalysis(

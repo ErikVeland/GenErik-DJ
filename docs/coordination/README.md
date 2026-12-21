@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, section alignment.** [R1283](r1283-section-boundaries.md) reuses a shared section boundary. The private mix kept identical sections, landmarks and cue slots. Median adaptive alignment CPU fell from 46.52 to 34.05 µs. Held-source load gaps remain open.
+
 **22 December, long registration wait.** [R1282](r1282-long-registration-replay.md) held the first registration for about 13.24 seconds. The worst held main queue gap was 17.71 ms. The private Mac replay matched 2,914,304 stereo master frames against the peer loop control.
 
 **22 December, pending waveform drawing.** [R1281](r1281-pending-waveform-drawing.md) found one pending detail view evaluation per load in both modes. The trial increased first queue gaps in all six main replay pairs. The app uses the R1280 drawing path.

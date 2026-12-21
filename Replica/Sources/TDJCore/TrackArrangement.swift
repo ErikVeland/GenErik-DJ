@@ -307,10 +307,16 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
             if frame >= fileEnd { return fileEnd }
             return timing.nearestDownbeatFrame(to: frame, within: bounds) ?? frame
         }
+        var previousEnd: (frame: Double, aligned: Double)?
         sections = sections.compactMap { section in
             var aligned = section
-            aligned.start = boundary(section.start)
+            if let previousEnd, previousEnd.frame == section.start {
+                aligned.start = previousEnd.aligned
+            } else {
+                aligned.start = boundary(section.start)
+            }
             aligned.end = boundary(section.end)
+            previousEnd = (section.end, aligned.end)
             return aligned.start < aligned.end ? aligned : nil
         }
     }
