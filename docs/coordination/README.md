@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, section drawing.** [R1241](r1241-empty-waveform-paths.md) kept the same pixels when it skipped empty paths. The first queue gap grew in three of four pairs. The app keeps its original drawing code.
+
 **21 December, first-load trace.** [R1240](r1240-first-load-trace.md) puts the first gap after commit around the section update. The full waveform arrives later.
 
 **21 December, browser layout trial.** [R1239](r1239-stationary-decks.md) found mixed times when the deck pair stayed in place during dismissal. The app keeps the current layout.

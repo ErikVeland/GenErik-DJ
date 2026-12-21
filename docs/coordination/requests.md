@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1241 | UI response | Test whether skipping empty section paths shortens the first queue gap after commit. | [Three of four pairs had a longer first gap](r1241-empty-waveform-paths.md). Keep the current drawing and sample the main thread during the gap. |
 | R1240 | UI response | Locate the retained mix's first queue gap after transport commit. | [The Mac trace](r1240-first-load-trace.md) places section publication inside the gap and full waveform publication later. Isolate the following graphics work. |
 | R1239 | UI response | Test whether keeping the decks in place reduces browser dismissal work. | [The two orders disagreed](r1239-stationary-decks.md). Keep the current layout and trace the first-load gap after commit. |
 | R1238 | Pool matching | Explain the decoder boundaries for the seven retained MP3s. | [All 14 identities reproduced](r1238-mp3-boundaries.md). Verify other pairs and check adoption and full preparation separately. |
