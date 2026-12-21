@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, long-set resource history.** [R1322](r1322-hourly-resource-history.md) retains up to 24 sampled hours of memory and thermal summaries. The simulated eight-hour test kept the early resource readings after the detailed history wrapped. The Mac also checked 42 saved A10X samples.
+
 **22 December, stream allocation.** [R1321](r1321-stream-pool-first-write.md) lets the read-ahead worker fill PCM blocks before publication. The Mac probe cut median stream open from 4.35 to 2.09 ms and added footprint from 33.36 to 1.31 MiB. The first cue delays remain open.
 
 **22 December, main actor pause.** [R1320](r1320-main-pause-replay.md) paused the Mac main actor for 13.23 seconds during eight real mix loads. The separate worker matched all 5,083,136 peer frames during the pauses. Each first supplied display callback read the current peer playhead.

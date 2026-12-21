@@ -4,6 +4,8 @@ import Foundation
 import TDJCore
 
 struct PerformanceHealthReport: Encodable, Sendable {
+    private static let resourceHourLimit = 24
+
     struct NativeLoad: Encodable, Sendable {
         let owner: UUID
         let deck: DeckID
@@ -102,6 +104,34 @@ struct PerformanceHealthReport: Encodable, Sendable {
         var displayByWaveforms: ScrollingWaveformTiming? = nil
         var displayPlaybackPhases: [PlaybackDisplayPhaseTiming]? = nil
     }
+    struct ResourceHour: Encodable, Sendable {
+        let startElapsedSeconds: Double
+        let firstSampleElapsedSeconds: Double
+        private(set) var lastSampleElapsedSeconds: Double
+        private(set) var sampleCount = 0
+        private(set) var footprintSampleCount = 0
+        private(set) var minimumFootprintBytes: UInt64?
+        private(set) var peakFootprintBytes: UInt64?
+        private(set) var worstThermalState = 0
+
+        init(startElapsedSeconds: Double, sample: Sample) {
+            self.startElapsedSeconds = startElapsedSeconds
+            firstSampleElapsedSeconds = sample.elapsedSeconds
+            lastSampleElapsedSeconds = sample.elapsedSeconds
+            record(sample)
+        }
+
+        mutating func record(_ sample: Sample) {
+            lastSampleElapsedSeconds = sample.elapsedSeconds
+            sampleCount += 1
+            worstThermalState = max(worstThermalState, sample.thermalState)
+            if let bytes = sample.footprintBytes {
+                footprintSampleCount += 1
+                minimumFootprintBytes = min(minimumFootprintBytes ?? bytes, bytes)
+                peakFootprintBytes = max(peakFootprintBytes ?? bytes, bytes)
+            }
+        }
+    }
     let format = "generik-dj.performance-health/v1"
     let id: String
     let build: String
@@ -115,7 +145,23 @@ struct PerformanceHealthReport: Encodable, Sendable {
     var audioTiming: AudioTiming?
     var firstSample: Sample?
     var samples: [Sample] = []
+    private(set) var hourlyResources: [ResourceHour] = []
     var musicCueTimings: [MusicCueTiming] = []
+
+    /**
+     * Keeps resource ranges by elapsed hour as the sample buffer wraps.
+     */
+    mutating func recordHourlyResources(_ sample: Sample) {
+        let elapsed = sample.elapsedSeconds
+        guard elapsed.isFinite, elapsed >= (hourlyResources.last?.lastSampleElapsedSeconds ?? 0) else { return }
+        let start = (elapsed / 3600).rounded(.down) * 3600
+        if hourlyResources.last?.startElapsedSeconds == start {
+            hourlyResources[hourlyResources.count - 1].record(sample)
+        } else {
+            if hourlyResources.count == Self.resourceHourLimit { hourlyResources.removeFirst() }
+            hourlyResources.append(.init(startElapsedSeconds: start, sample: sample))
+        }
+    }
 
     func write(to url: URL) throws {
         var ordered = self
@@ -347,6 +393,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
         if report.firstSample == nil { report.firstSample = sample }
         if let bytes = sample.footprintBytes { report.peakFootprintBytes = max(report.peakFootprintBytes ?? 0, bytes) }
         report.worstThermalState = max(report.worstThermalState, sample.thermalState)
+        report.recordHourlyResources(sample)
         if report.samples.count < sampleLimit {
             report.samples.append(sample)
         } else {

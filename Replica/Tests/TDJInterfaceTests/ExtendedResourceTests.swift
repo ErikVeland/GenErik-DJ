@@ -78,8 +78,9 @@ import Testing
     defer { try? FileManager.default.removeItem(at: root) }
     let url = root.appendingPathComponent("report.json")
     for tick in 0...960 {
+        let bytes: UInt64? = tick == 2 ? nil : tick == 1 ? 9_000 : UInt64(100 + tick)
         _ = health.observe(at: Double(tick * 30)) { elapsed, audio in
-            .init(elapsedSeconds: elapsed, footprintBytes: nil, thermalState: 0, sampleRate: 48000,
+            .init(elapsedSeconds: elapsed, footprintBytes: bytes, thermalState: tick == 1 ? 3 : 0, sampleRate: 48000,
                   audio: audio, streaming: .init(), recordingCapturedFrames: 0, recordingDroppedFrames: 0,
                   recording: false, output: "test", controllers: [])
         }
@@ -89,7 +90,49 @@ import Testing
         let samples = try #require(object["samples"] as? [[String: Any]])
         #expect(object["totalSamples"] as? Int == tick + 1)
         #expect(samples.compactMap { $0["elapsedSeconds"] as? Int } == (max(0, tick - 719)...tick).map { $0 * 30 })
+        if tick == 960 {
+            let hours = try #require(object["hourlyResources"] as? [[String: Any]])
+            #expect(hours.compactMap { $0["startElapsedSeconds"] as? Int } == (0...8).map { $0 * 3600 })
+            #expect(hours.compactMap { $0["sampleCount"] as? Int } == Array(repeating: 120, count: 8) + [1])
+            let early = try #require(hours.first)
+            #expect(early["firstSampleElapsedSeconds"] as? Int == 0)
+            #expect(early["lastSampleElapsedSeconds"] as? Int == 3570)
+            #expect(early["footprintSampleCount"] as? Int == 119)
+            #expect(early["minimumFootprintBytes"] as? Int == 100)
+            #expect(early["peakFootprintBytes"] as? Int == 9_000)
+            #expect(early["worstThermalState"] as? Int == 3)
+            #expect(samples.allSatisfy { ($0["footprintBytes"] as? Int ?? 0) < 9_000 })
+        }
     }
+}
+
+@Test @MainActor func hourlyResourcesCountForcedSamplesAndSkipUnobservedHours() throws {
+    let health = PerformanceHealthRecorder(sampleLimit: 2)
+    func sample(_ elapsed: Double, bytes: UInt64? = nil, thermal: Int = 0) {
+        _ = health.observe(at: elapsed, force: true) { time, audio in
+            .init(elapsedSeconds: time, footprintBytes: bytes, thermalState: thermal, sampleRate: 48000,
+                  audio: audio, streaming: .init(), recordingCapturedFrames: 0, recordingDroppedFrames: 0,
+                  recording: false, output: "test", controllers: [])
+        }
+    }
+    sample(0, thermal: 3)
+    sample(1, bytes: 256)
+    sample(2)
+    sample(10800)
+
+    let first = try #require(health.report.hourlyResources.first)
+    let next = try #require(health.report.hourlyResources.last)
+    #expect(health.report.samples.count == 2 && health.report.totalSamples == 4)
+    #expect(health.report.hourlyResources.map(\.startElapsedSeconds) == [0, 10800])
+    #expect(first.sampleCount == 3 && first.footprintSampleCount == 1)
+    #expect(first.minimumFootprintBytes == 256 && first.peakFootprintBytes == 256)
+    #expect(first.lastSampleElapsedSeconds == 2 && first.worstThermalState == 3)
+    #expect(next.sampleCount == 1 && next.footprintSampleCount == 0)
+    #expect(next.minimumFootprintBytes == nil && next.peakFootprintBytes == nil)
+
+    for hour in 4...26 { sample(Double(hour) * 3600) }
+    #expect(health.report.hourlyResources.map(\.startElapsedSeconds) == (3...26).map { Double($0) * 3600 })
+    #expect(health.report.worstThermalState == 3 && health.report.peakFootprintBytes == 256)
 }
 
 @Test @MainActor func performanceReportKeepsOneBoundedAudioTimelineAcrossBufferWraps() throws {
