@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, pool cancellation.** [The file queue now stops between tracks when playback starts](r1217-pool-cancellation.md). The ordinary Mac load still had a 22.84 ms queue gap.
+
 **21 December, saved originals.** [The pool reader now checks the contents of a saved section reply](r1216-check-saved-sections.md). It recovered all 280 damaged copies in temporary Mac libraries.
 
 **21 December, selection layout.** [The pending deck skips a duplicate waveform drawing](r1215-selection-layout.md). Long queue gaps fell from 142 to 127 per 312 Mac loads. The worst early cue took 1.28 ms longer.

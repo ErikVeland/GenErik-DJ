@@ -22,9 +22,9 @@ public enum SharedAnalysisCatalogue {
     /// Keep both kinds of lookup in the same bounded request. Resume at the first track that did not fit.
     package static func page(
         tracks: [Track], catalog: MusicLibraryCatalog, excluding: Set<String>, start: Int,
-        includeOtherDownloads: Bool = false,
+        includeOtherDownloads: Bool = false, checkWorkAllowed: (() throws -> Void)? = nil,
         structureStatus: (Track) -> StructureStatus
-    ) -> Page {
+    ) rethrows -> Page {
         var page = Page()
         guard includeOtherDownloads ? catalog.onDeviceItemCount > 0 : !catalog.playlists.isEmpty else { return page }
         func eligible(_ source: MusicLibrarySource) -> Bool {
@@ -33,6 +33,7 @@ public enum SharedAnalysisCatalogue {
         let first = tracks.indices.contains(start) ? start : 0
         var inspected = 0
         for index in first..<tracks.count {
+            try checkWorkAllowed?()
             let track = tracks[index]
             guard !excluding.contains(track.id), CloudPreparationArchive.hasAudioIdentity(track),
                 track.musicLibrarySources?.contains(where: eligible) == true

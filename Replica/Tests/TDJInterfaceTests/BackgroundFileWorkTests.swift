@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import Testing
 
+@testable import TDJCore
 @testable import TDJInterface
 
 private final class WorkObservations: @unchecked Sendable {
@@ -47,6 +48,58 @@ private final class WorkGate: @unchecked Sendable {
     func waitUntilPaused() async { for await _ in entered.stream { return } }
     func release() { permit.signal() }
     var timedOut: Bool { lock.withLock { expired } }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func sharedCatalogueStopsReadingAtTheNextTrack(cancelTask: Bool) async throws {
+    let observations = WorkObservations()
+    let gate = WorkGate()
+    let playback = PerformanceWorkGate()
+    let worker = BackgroundFileWork(label: "org.generikdj.tests.pool-read")
+    let items = (1...SharedAnalysisCatalogue.batchSize).map { number in
+        MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: String(number)),
+            title: "Song", artist: "", assetURL: URL(fileURLWithPath: "/fixture.caf"), availability: .available)
+    }
+    let catalog = MusicLibraryCatalog(items: items,
+        playlists: [.init(id: "set", name: "Set", itemIDs: items.map(\.id))])
+    let tracks = try items.enumerated().map { index, item in
+        let analysis = AudioAnalysis(
+            implementation: "fixture", configurationID: "fixture", contentSHA256: String(format: "%064x", index + 1),
+            sampleRate: 44100, frameCount: 441000, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+            bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        var track = try Track(title: "Song", mediaFilename: "\(index).caf", analysis: analysis)
+        track.musicLibrarySources = [item.source]
+        return track
+    }
+    let task = Task {
+        try await worker.readSharedAnalysis(whileIdle: playback) { check in
+            try SharedAnalysisCatalogue.page(
+                tracks: tracks, catalog: catalog, excluding: [], start: 0, checkWorkAllowed: check
+            ) { track in
+                observations.record(1)
+                if track.id == tracks[0].id { gate.pause() }
+                return .current
+            }
+        }
+    }
+    await gate.waitUntilPaused()
+    if cancelTask { task.cancel() } else { playback.setProtected(true) }
+    gate.release()
+    do {
+        _ = try await task.value
+        Issue.record("The interrupted lookup returned a page.")
+    } catch is CancellationError {}
+    #expect(!gate.timedOut)
+    #expect(observations.allBackground)
+    #expect(observations.values.count == 1)
+    playback.setProtected(false)
+    let retry = try await worker.readSharedAnalysis(whileIdle: playback) { check in
+        try SharedAnalysisCatalogue.page(
+            tracks: tracks, catalog: catalog, excluding: [], start: 0, checkWorkAllowed: check
+        ) { _ in .current }
+    }
+    #expect(retry.names.count == tracks.count)
+    #expect(retry.nextIndex == 0)
 }
 
 @Test @MainActor func enforcedFileWorkStaysBackgroundUnderHighPriorityMainActorAwait() async {

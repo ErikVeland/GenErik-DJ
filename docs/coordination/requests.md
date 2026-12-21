@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1217 | UI and pool | Stop scanning between tracks when playback starts. | [All 12 interrupted Mac reads kept their page position](r1217-pool-cancellation.md). The separate load replay had 35 long gaps in 96 loads. Check the iPad after the hold. |
 | R1216 | Pool matching | Request another copy when the original arrangement reply is invalid. | [All 280 damaged replies triggered a replacement request with rhythm](r1216-check-saved-sections.md). Verify adoption on the iPad after the hold. |
 | R1215 | UI response | Skip the outgoing waveform when SwiftUI mounts the pending preview. | [The Mac removed the duplicate drawing on all 45 repeats](r1215-selection-layout.md). Across 312 loads the worst cue still took 20.53 ms. Check both screens and touch on A10X after the hold. |
 | R1214 | UI response | Check for observer growth in the repeated mix replay. | [One check per run kept the count at 312 from load 4 to 48](r1214-load-observers.md). The Mac still had nine late cues and 62 loads with long gaps. Check the device separately after the hold. |

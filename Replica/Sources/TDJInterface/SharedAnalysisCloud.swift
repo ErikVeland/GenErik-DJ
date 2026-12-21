@@ -3,6 +3,32 @@ import Foundation
 import TDJCore
 import os
 
+extension BackgroundFileWork {
+    // The dispatch queue cannot see cancellation of the task that submitted a read.
+    func readSharedAnalysis<Value: Sendable>(
+        whileIdle gate: PerformanceWorkGate,
+        _ read: @escaping @Sendable (@escaping @Sendable () throws -> Void) throws -> Value
+    ) async throws -> Value {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await run {
+                Result {
+                    let check: @Sendable () throws -> Void = {
+                        if cancelled.withLock({ $0 }) || gate.isProtected { throw CancellationError() }
+                    }
+                    try check()
+                    let result = try read(check)
+                    try check()
+                    return result
+                }
+            }.get()
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+    }
+}
+
 enum SharedAnalysisCloud {
     static let recordType = "SharedAnalysisV1"
     static let field = "analysis"
@@ -282,11 +308,12 @@ extension ReplicaModel {
         let root = store.root
         let cursor = root.appendingPathComponent(allDownloads
             ? ".shared-analysis-downloads-offset-v1.json" : ".shared-analysis-offset-v1.json")
-        let page = await cloudFiles.run {
+        let workGate = playback.core.performanceWorkGate
+        let page = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
             let start = (try? JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))) ?? 0
-            return SharedAnalysisCatalogue.page(
+            return try SharedAnalysisCatalogue.page(
                 tracks: tracks, catalog: catalog, excluding: excluding, start: start,
-                includeOtherDownloads: allDownloads
+                includeOtherDownloads: allDownloads, checkWorkAllowed: check
             ) { track in
                 let url = CloudPreparationVault.arrangementURL(root: root, trackID: track.id)
                 guard let data = try? Data(contentsOf: url),
@@ -321,11 +348,14 @@ extension ReplicaModel {
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-        let matches: [String: DeepBeatAnalysis] = payloads.isEmpty ? [:] : await cloudFiles.run {
+        let matches: [String: DeepBeatAnalysis] = payloads.isEmpty ? [:] : try await cloudFiles.readSharedAnalysis(
+            whileIdle: workGate
+        ) { check in
             var results: [String: DeepBeatAnalysis] = [:]
             for (name, targets) in page.rhythm {
                 guard let payload = payloads[name] else { continue }
                 for track in targets {
+                    try check()
                     results[track.id] = SharedAnalysisCatalogue.decode(payload, matching: track)
                 }
             }
@@ -337,7 +367,7 @@ extension ReplicaModel {
             let protected = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
             let oldRevision = library.revision
             adoptLibrary(try await service.adoptDeepAnalyses(
-                matches, protectedTracks: protected, onlyMissing: true, workGate: playback.core.performanceWorkGate))
+                matches, protectedTracks: protected, onlyMissing: true, workGate: workGate))
             if library.revision != oldRevision { logAnalysis("Shared catalogue saved deep analysis for playlist tracks.") }
         }
 
