@@ -31,12 +31,16 @@ public struct SharedTrackArrangement: Codable, Sendable {
         package let source: Data
     }
 
+    package static func validatedSource(_ data: Data, named name: String, for track: Track) -> Self? {
+        guard let value = try? unpack(data, matching: track), value.recordName == name, value.matches(track),
+            (try? value.validate(allowPublishedV6: true)) != nil else { return nil }
+        return value
+    }
+
     package static func resolve(_ replies: [String: Data], for track: Track) -> Resolution? {
         guard CloudPreparationArchive.hasAudioIdentity(track) else { return nil }
         for name in lookupNames(for: track.analysis) {
-            guard let data = replies[name], let value = try? unpack(data, matching: track),
-                value.recordName == name, value.matches(track),
-                (try? value.validate(allowPublishedV6: true)) != nil else { continue }
+            guard let data = replies[name], let value = validatedSource(data, named: name, for: track) else { continue }
             var result = value.arrangement
             result.alignGeneratedSectionsAndMarkers(analysis: track.analysis, context: .init(track: track))
             guard !result.sections.isEmpty, result.isValid(fileEnd: Double(track.analysis.frameCount)) else { continue }

@@ -127,7 +127,10 @@ private struct PendingSharedArrangement: Sendable {
         let names = cache.migratedFromVersion == nil
             ? [SharedTrackArrangement.recordName(for: track.analysis)]
             : SharedTrackArrangement.lookupNames(for: track.analysis)
-        return !names.contains { FileManager.default.fileExists(atPath: file($0).path) }
+        return !names.contains { name in
+            guard let data = try? Data(contentsOf: file(name), options: .mappedIfSafe) else { return false }
+            return SharedTrackArrangement.validatedSource(data, named: name, for: track) != nil
+        }
     }
 
     func retain(_ result: SharedTrackArrangement.Resolution) throws {

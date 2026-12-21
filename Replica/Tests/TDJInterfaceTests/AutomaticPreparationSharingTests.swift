@@ -189,19 +189,28 @@ import Testing
     await model.finishForShutdown()
 }
 
+private enum SavedOpening {
+    case original, missing, truncated, differentAudio
+}
+
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRestoresAnOpeningAfterRhythmArrivesLater(version: Int, earlierApp: Bool) async throws {
-    try await checkLateRhythm(version: version, earlierApp: earlierApp, missingWaveform: false)
+    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original, missingWaveform: false)
+}
+
+@Test(arguments: [6, 8], [false, true]) @MainActor
+func sharedCatalogueRequestsAnotherOpeningWhenTheSavedReplyIsInvalid(version: Int, differentAudio: Bool) async throws {
+    try await checkLateRhythm(version: version, saved: differentAudio ? .differentAudio : .truncated, missingWaveform: false)
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRetriesAnOpeningAfterWaveformRepair(version: Int, earlierApp: Bool) async throws {
-    try await checkLateRhythm(version: version, earlierApp: earlierApp, missingWaveform: true)
+    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original, missingWaveform: true)
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Bool) async throws {
-    try await checkLateRhythm(version: version, earlierApp: earlierApp, missingWaveform: true, offline: true)
+    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original, missingWaveform: true, offline: true)
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
@@ -275,11 +284,11 @@ func sharedCatalogueRecoversSectionsAfterTheDeckWriteFails(version: Int, offline
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offline: Bool) async throws {
     try await checkLateRhythm(
-        version: version, earlierApp: false, missingWaveform: false, offline: offline, interrupted: true)
+        version: version, saved: .original, missingWaveform: false, offline: offline, interrupted: true)
 }
 
 @MainActor private func checkLateRhythm(
-    version: Int, earlierApp: Bool, missingWaveform: Bool, offline: Bool = false, interrupted: Bool = false
+    version: Int, saved: SavedOpening, missingWaveform: Bool, offline: Bool = false, interrupted: Bool = false
 ) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -320,10 +329,19 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
     #expect(initial.arrangement.sections.count == 1)
     await first.finishForShutdown()
     let pending = root.appendingPathComponent(".shared-analysis-pending")
-    if earlierApp {
-        for url in try FileManager.default.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil) {
-            try FileManager.default.removeItem(at: url)
-        }
+    let originals = try FileManager.default.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil)
+    try #require(originals.count == 1)
+    let sourceFile = try #require(originals.first)
+    switch saved {
+    case .original: break
+    case .missing: try FileManager.default.removeItem(at: sourceFile)
+    case .truncated: try Data(contentsOf: sourceFile).prefix(12).write(to: sourceFile)
+    case .differentAudio:
+        var copy = fields
+        var other = try #require(fields["audio"] as? [String: Any])
+        other["sha256"] = String(repeating: "c", count: 64)
+        copy["audio"] = other
+        try JSONSerialization.data(withJSONObject: copy).write(to: sourceFile)
     }
 
     let deep = DeepBeatAnalysis(audio: .init(analysis), profile: .current,
@@ -395,7 +413,7 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
     let second = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     second.musicLibraryCatalog = catalog
     try await second.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
-        #expect(names.contains(rhythm) && names.contains(name) == earlierApp)
+        #expect(names.contains(rhythm) && names.contains(name) == (saved != .original))
         var replies = [rhythm: try JSONEncoder().encode(deep)]
         if names.contains(name) { replies[name] = sections[name] }
         return replies
