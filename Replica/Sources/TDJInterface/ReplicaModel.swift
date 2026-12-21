@@ -29,6 +29,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var deckArrangementReads: [DeckID: DeckArrangementRead] = [:]
     @ObservationIgnored var arrangementTasks: [String: Task<ArrangementPreparationResult, Never>] = [:]
     @ObservationIgnored var arrangementWriters: [String: CoalescingFileWriter<ArrangementCache>] = [:]
+    @ObservationIgnored private var validatedTraktorCueStates: [DeckID: TraktorLoadCueState] = [:]
     @ObservationIgnored private(set) var localCueInputGeneration: UInt64 = 0
     public var performance = PerformancePreparation() {
         didSet {
@@ -1931,6 +1932,47 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     atPath: store.mediaDirectory.appendingPathComponent(track.mediaFilename).path))
     }
 
+    private struct TraktorLoadCueState: Equatable {
+        let trackID: String
+        let reference: NormalizedTraktorPreparation
+        let audio: AnalysisAudioIdentity
+        let nativeIdentity: String?
+        let preparation: Preparation
+        let cues: [Int: PerformanceCue]?
+        let history: TraktorPreparationImportHistory?
+        let gridCuePrepared: Bool
+
+        init(track: Track, reference: NormalizedTraktorPreparation, performance: PerformancePreparation) {
+            trackID = track.id
+            self.reference = reference
+            audio = AnalysisAudioIdentity(track.analysis)
+            nativeIdentity = track.nativePlaybackIdentity
+            preparation = track.preparation
+            cues = performance.cues[track.id]
+            history = performance.traktorCueHistory?[track.id]
+            gridCuePrepared = performance.gridCueTracks?.contains(track.id) == true
+        }
+    }
+
+    private func restoreTraktorCues(for track: Track, deck: DeckID, nativeLoadOwner: UUID?) throws {
+        guard let reference = track.traktorPreparation?.normalized else {
+            validatedTraktorCueStates[deck] = nil
+            return
+        }
+        let state = TraktorLoadCueState(track: track, reference: reference, performance: performance)
+        if validatedTraktorCueStates[deck] == state {
+            if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "traktorCueStateReused") }
+            return
+        }
+        if let plan = try performance.planTraktorCueChanges(for: track) {
+            performance.applyTraktorCueChanges(plan, trackID: track.id)
+            savePerformance(warmingCuePositionsFor: track.id)
+            validatedTraktorCueStates[deck] = .init(track: track, reference: reference, performance: performance)
+        } else {
+            validatedTraktorCueStates[deck] = state
+        }
+    }
+
     @discardableResult func loadPreparedTrack(
         trackID: String, deck: DeckID, sourceURL: URL?, nativeMetadata: MusicLibraryImportMetadata?,
         nativeLoadOwner: UUID?, preparedAsset: PCMAsset? = nil, opening: NativePlaybackOpening? = nil,
@@ -1975,10 +2017,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if deck == .b { performanceHealth.cancelMusicCueLoad() }
         }
         do {
-            if let plan = try performance.planTraktorCueChanges(for: track) {
-                performance.applyTraktorCueChanges(plan, trackID: trackID)
-                savePerformance()
-            }
+            try restoreTraktorCues(for: track, deck: deck, nativeLoadOwner: nativeLoadOwner)
         } catch {
             status = error.localizedDescription
             onFailure?(error)

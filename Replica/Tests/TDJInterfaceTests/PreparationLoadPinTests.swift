@@ -60,7 +60,7 @@ private func pinTestWAV(_ file: URL, sample: UInt8, frameCount: Int) throws {
 }
 
 @MainActor private func pinTestFixture(
-    frameCount: Int = 48_000,
+    frameCount: Int = 48_000, streaming: Bool = false,
     prepareA: (inout Track) throws -> Void = { _ in }
 ) throws -> (model: ReplicaModel, root: URL, a: Track, b: Track) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -84,7 +84,7 @@ private func pinTestWAV(_ file: URL, sample: UInt8, frameCount: Int) throws {
     var library = LibrarySnapshot()
     library.tracks = [a, b]
     _ = try store.save(library)
-    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true, streamingPlayback: streaming))
     return (model, root, a, b)
 }
 
@@ -525,6 +525,65 @@ func preparationPinReloadDoesNotPublishUnchangedCues(withTraktor: Bool) async th
     #expect(f.model.loadIdentity(.a) != firstLoad)
     #expect(f.model.localCueInputGeneration == generation)
     await f.model.playbackLoads?.value
+    #expect(f.model.performance.cues[f.a.id] == cues)
+    await f.model.finishForShutdown()
+}
+
+@Test @MainActor func preparationPinTraktorImportDoesNotWarmThePlayingPeer() async throws {
+    let f = try pinTestFixture(streaming: true)
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    try await pinTestCatalogue(f.model)
+    f.model.adoptLibrary(try await f.model.service.reuseTraktorPreparationForExistingTracks())
+    await pinTestLoad(f.model, f.b, .b)
+    f.model.performance.cues[f.b.id] = [0: .init(frame: 1000)]
+    f.model.pressPlay(deck: .b)
+    _ = f.model.playback.core.renderOffline(frames: 512)
+    try #require(f.model.playback.core.snapshot()?.b.phase == .playing)
+    let peer = try #require(f.model.playback.generations[.b].flatMap(f.model.playback.core.asset(generation:)))
+    try #require(peer.isStreamed)
+    let beforeWarming = peer.nextSourceRequest
+    f.model.warmCuePositions(deck: .b)
+    let warmed = peer.nextSourceRequest
+    try #require(warmed == beforeWarming + 1)
+
+    await pinTestLoad(f.model, f.a)
+    #expect(f.model.performance.cues[f.a.id]?[2]?.frame == 24_000)
+    #expect(peer.nextSourceRequest == warmed)
+    #expect(f.model.playback.core.snapshot()?.b.phase == .playing)
+    await f.model.finishForShutdown()
+}
+
+@Test @MainActor func preparationPinTraktorReloadRejectsAChangedInvalidReference() async throws {
+    let f = try pinTestFixture()
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    try await pinTestCatalogue(f.model)
+    f.model.adoptLibrary(try await f.model.service.reuseTraktorPreparationForExistingTracks())
+    await pinTestLoad(f.model, f.a)
+    let token = try #require(f.model.loadIdentity(.a))
+    let committed = try #require(f.model.playback.generations[.a])
+    let cues = try #require(f.model.performance.cues[f.a.id])
+    var library = f.model.library
+    let index = try #require(library.tracks.firstIndex { $0.id == f.a.id })
+    let reference = try #require(library.tracks[index].traktorPreparation)
+    let value = reference.normalized
+    let invalid = NormalizedTraktorPreparation(
+        collectionSHA256: value.collectionSHA256, entryIndex: value.entryIndex, contentSHA256: value.contentSHA256,
+        sampleRate: value.sampleRate, frameCount: value.frameCount + 1, grid: value.grid, key: value.key,
+        cues: value.cues)
+    library.tracks[index].traktorPreparation = .init(
+        collection: reference.collection, record: reference.record, matchedSource: reference.matchedSource,
+        normalized: invalid, mappingProfile: reference.mappingProfile)
+    f.model.adoptLibrary(library)
+
+    var failure: CoreError?
+    let rejected = f.model.loadPreparedTrack(
+        trackID: f.a.id, deck: .a, sourceURL: nil, nativeMetadata: nil, nativeLoadOwner: nil,
+        onFailure: { failure = $0 as? CoreError })
+    #expect(rejected == nil)
+    #expect(failure == .invalidWorkspace(
+        "The preparation reference does not match this track or contains unsupported positions."))
+    #expect(f.model.loadIdentity(.a) == token)
+    #expect(f.model.playback.generations[.a] == committed)
     #expect(f.model.performance.cues[f.a.id] == cues)
     await f.model.finishForShutdown()
 }
