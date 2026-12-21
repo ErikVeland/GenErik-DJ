@@ -85,6 +85,7 @@ struct DeckPlaybackButton: View {
 
     @Bindable var model: ReplicaModel
     let deck: DeckID
+    var usesDockLoadingRing = false
     @AppStorage(DeckToolSettings.vinylStop) private var vinylStop = false
 
     private var usesIPadPlayIndicator: Bool {
@@ -117,15 +118,21 @@ struct DeckPlaybackButton: View {
 
     var body: some View {
         let presentation = presentation
+        let preparing = model.isPreparingTrack(deck)
         Button {
             model.pressPlay(deck: deck, vinylStop: vinylStop)
         } label: {
             ZStack {
                 Image(systemName: presentation.symbol(usesIPadPlayIndicator: usesIPadPlayIndicator)).foregroundStyle(
                     presentation.highlighted ? PerformancePalette.syncGreen : Color(white: 0.65))
-                if model.isPreparingTrack(deck) { ProgressView().controlSize(.small) }
+                if usesDockLoadingRing {
+                    ProgressView().controlSize(.small).progressViewStyle(DockLoadProgressStyle(isLoading: preparing))
+                        .accessibilityHidden(!preparing)
+                } else if preparing {
+                    ProgressView().controlSize(.small)
+                }
             }
-        }.disabled(model.track(deck) == nil && !model.isPreparingTrack(deck)).accessibilityLabel(
+        }.disabled(model.track(deck) == nil && !preparing).accessibilityLabel(
             "\(presentation.action.rawValue) deck \(deck.rawValue.uppercased())"
         )
     }

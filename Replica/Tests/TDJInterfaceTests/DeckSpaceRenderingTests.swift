@@ -1,6 +1,7 @@
 #if os(macOS)
     import Vision
     import AppKit
+    import QuartzCore
     import SwiftUI
     import Testing
     import TDJCore
@@ -64,6 +65,25 @@
         try check(Image(systemName: "plus"), x: 328, name: "Double loop length")
     }
 
+    @Test @MainActor func dockLoadingRotationHonoursReduceMotion() throws {
+        let size = CGSize(width: DockLoadRing.diameter, height: DockLoadRing.diameter)
+        let rotating = DockLoadRing(rotates: true)
+        let layer = rotating.makeCoordinator()
+        let arc = try #require(layer.path)
+        #expect(layer.bounds.size == size)
+        #expect(abs(arc.currentPoint.x - size.width / 2) < 0.01 && abs(arc.currentPoint.y - (size.height - 1)) < 0.01)
+        let key = DockLoadRing.rotationKey
+        rotating.update(layer, displayScale: 2)
+        let rotation = try #require(layer.animation(forKey: key) as? CABasicAnimation)
+        #expect(rotation.fromValue as? Double == 0 && rotation.toValue as? Double == -2 * .pi)
+        #expect(rotation.duration == 1 && rotation.repeatCount == .greatestFiniteMagnitude)
+
+        DockLoadRing(rotates: false).update(layer, displayScale: 2)
+        #expect(layer.animation(forKey: key) == nil && CATransform3DIsIdentity(layer.transform))
+        rotating.update(layer, displayScale: 2)
+        #expect(layer.animationKeys() == [key])
+    }
+
     @Test @MainActor func dockShowsLoadingAroundPlayOnThePreparingDeckOnly() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -78,8 +98,20 @@
                               backing: .buffered, defer: false)
         window.contentView = host
         defer { window.contentView = nil }
+        func ringLayers(in view: NSView) -> [CAShapeLayer] {
+            if let ring = view.layer as? CAShapeLayer { return [ring] }
+            return view.subviews.flatMap { ringLayers(in: $0) }
+        }
+        host.layoutSubtreeIfNeeded()
+        let idleLayers = Set(ringLayers(in: host).map(ObjectIdentifier.init))
+        try #require(idleLayers.count == 2)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         func check(_ preparing: Set<DeckID>) throws {
             host.layoutSubtreeIfNeeded()
+            let rings = ringLayers(in: host)
+            #expect(Set(rings.map(ObjectIdentifier.init)) == idleLayers)
+            let rotating = rings.filter { $0.animation(forKey: DockLoadRing.rotationKey) != nil }
+            #expect(rotating.count == (reduceMotion ? 0 : preparing.count))
             let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
             if let output = ProcessInfo.processInfo.environment["DECK_RENDER_OUTPUT"] {

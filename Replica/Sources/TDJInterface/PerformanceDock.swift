@@ -1,5 +1,11 @@
+import QuartzCore
 import SwiftUI
 import TDJCore
+#if os(macOS)
+    import AppKit
+#else
+    import UIKit
+#endif
 
 @MainActor struct PerformanceDock: View {
     @Bindable var model: ReplicaModel
@@ -55,8 +61,7 @@ import TDJCore
                     ? PerformancePalette.syncGreen : PerformancePalette.text
             ).disabled(model.track(deck) == nil).accessibilityLabel("Loop on deck \(deck.rawValue.uppercased())")
                 .dockTarget(buttons[2], originX: geometry.workArea.width)
-            DeckPlaybackButton(model: model, deck: deck)
-                .progressViewStyle(DockLoadProgressStyle())
+            DeckPlaybackButton(model: model, deck: deck, usesDockLoadingRing: true)
                 .dockTarget(buttons[3], originX: geometry.workArea.width)
         }.font(.system(size: 22, weight: .heavy)).buttonStyle(DeckRailButtonStyle(grouped: grouped))
     }
@@ -84,30 +89,103 @@ import TDJCore
     private func localX(_ rectangle: CGRect) -> CGFloat { rectangle.midX - geometry.workArea.width }
 }
 
-private struct DockLoadProgressStyle: ProgressViewStyle {
+struct DockLoadProgressStyle: ProgressViewStyle {
+    let isLoading: Bool
+
     func makeBody(configuration: Configuration) -> some View {
-        Ring().allowsHitTesting(false)
+        Ring(isLoading: isLoading).opacity(isLoading ? 1 : 0).allowsHitTesting(false)
     }
 
     private struct Ring: View {
+        let isLoading: Bool
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @State private var spinning = false
 
         var body: some View {
-            Circle().trim(from: 0, to: 0.75)
-                .stroke(PerformancePalette.cyan, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .frame(width: 36, height: 36)
-                .rotationEffect(.degrees(spinning ? 360 : 0))
-                .onChange(of: reduceMotion, initial: true) { _, reduce in
-                    if reduce {
-                        spinning = false
-                    } else {
-                        withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { spinning = true }
-                    }
-                }
+            DockLoadRing(rotates: isLoading && !reduceMotion)
+                .frame(width: DockLoadRing.diameter, height: DockLoadRing.diameter)
         }
     }
 }
+
+@MainActor struct DockLoadRing {
+    static let diameter: CGFloat = 38
+    static let rotationKey = "transform.rotation.z"
+    #if os(macOS)
+        private static let clockwiseTurn = -2 * Double.pi
+    #else
+        private static let clockwiseTurn = 2 * Double.pi
+    #endif
+    let rotates: Bool
+    @Environment(\.displayScale) private var displayScale
+
+    func makeCoordinator() -> CAShapeLayer {
+        let ring = CAShapeLayer()
+        ring.frame = CGRect(x: 0, y: 0, width: Self.diameter, height: Self.diameter)
+        let arc = Circle().trim(from: 0, to: 0.75).path(in: ring.bounds.insetBy(dx: 1, dy: 1))
+        ring.fillColor = nil
+        #if os(macOS)
+            let flip = CGAffineTransform(translationX: 0, y: Self.diameter).scaledBy(x: 1, y: -1)
+            ring.path = arc.applying(flip).cgPath
+            ring.strokeColor = NSColor(PerformancePalette.cyan).cgColor
+        #else
+            ring.path = arc.cgPath
+            ring.strokeColor = UIColor(PerformancePalette.cyan).cgColor
+        #endif
+        ring.lineWidth = 2
+        ring.lineCap = .round
+        return ring
+    }
+
+    /**
+     * Keeps the ring rotation on its layer across repeated view updates.
+     */
+    func update(_ ring: CAShapeLayer, displayScale: CGFloat) {
+        if ring.contentsScale != displayScale { ring.contentsScale = displayScale }
+        let key = Self.rotationKey
+        guard rotates else {
+            ring.removeAnimation(forKey: key)
+            return
+        }
+        guard ring.animation(forKey: key) == nil else { return }
+        let rotation = CABasicAnimation(keyPath: key)
+        rotation.fromValue = 0.0
+        rotation.toValue = Self.clockwiseTurn
+        rotation.duration = 1
+        rotation.timingFunction = CAMediaTimingFunction(name: .linear)
+        rotation.repeatCount = .greatestFiniteMagnitude
+        ring.add(rotation, forKey: key)
+    }
+}
+
+#if os(macOS)
+    extension DockLoadRing: NSViewRepresentable {
+        func makeNSView(context: Context) -> NSView {
+            let view = NSView(frame: context.coordinator.frame)
+            view.layer = context.coordinator
+            view.wantsLayer = true
+            return view
+        }
+
+        func updateNSView(_ view: NSView, context: Context) { update(context.coordinator, displayScale: displayScale) }
+        static func dismantleNSView(_ view: NSView, coordinator: CAShapeLayer) {
+            coordinator.removeAnimation(forKey: rotationKey)
+        }
+    }
+#else
+    extension DockLoadRing: UIViewRepresentable {
+        func makeUIView(context: Context) -> UIView {
+            let view = UIView(frame: context.coordinator.frame)
+            view.isUserInteractionEnabled = false
+            view.layer.addSublayer(context.coordinator)
+            return view
+        }
+
+        func updateUIView(_ view: UIView, context: Context) { update(context.coordinator, displayScale: displayScale) }
+        static func dismantleUIView(_ view: UIView, coordinator: CAShapeLayer) {
+            coordinator.removeAnimation(forKey: rotationKey)
+        }
+    }
+#endif
 
 extension View {
     fileprivate func dockTarget(_ rectangle: CGRect, originX: CGFloat) -> some View {
