@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1266 | UI response | Observe each headphone badge by recording during deck loads. | [The trial removed unrelated badge updates](r1266-headphone-badge-observation.md). Immediate repeat gaps increased and held repeats reported cues later. The app keeps the current badge. |
 | R1265 | Pool matching | Rebuild missing waveforms from verified local audio in the private transfer. | [The Mac reopened 135 full waveforms](r1265-private-waveform-replay.md), including 35 new caches. One AAC file still needs an exact decoded match. Verify device adoption after the hold. |
 | R1264 | UI response | Isolate the detail waveform cursor from the peer deck's playback updates. | [The paired Mac replay](r1264-detail-waveform-observation.md) matched the renders. Queue gaps increased in both source conditions. The app keeps the current detail cursor. The extra work before the first callback remains open. |
 | R1263 | UI response | Keep each overview marker independent of the other deck's playback and viewport. | [The focused checks and 128 Mac loads](r1263-stripe-observation.md) verified the observation change and cue timing. One revised first queue gap after commit took 24.08 ms. Physical display and touch acceptance remain open. |
