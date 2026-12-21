@@ -392,12 +392,12 @@ private final class ReplayRead: @unchecked Sendable {
 
     private enum ReplayCueTiming: String {
         case fixed = "1"
-        case phases, registration
+        case phases, registration, heldHandoff
         case firstRefresh, secondRefresh, thirdRefresh
 
         var refreshNumber: Int? {
             switch self {
-            case .fixed, .phases, .registration: nil
+            case .fixed, .phases, .registration, .heldHandoff: nil
             case .firstRefresh: 1
             case .secondRefresh: 2
             case .thirdRefresh: 3
@@ -409,6 +409,7 @@ private final class ReplayRead: @unchecked Sendable {
             case .fixed: 4
             case .registration: 28
             case .phases: 4 + 8 * (pass % 4)
+            case .heldHandoff: 106 + 3 * (pass % 4)
             case .firstRefresh, .secondRefresh, .thirdRefresh: 1
             }
         }
@@ -418,6 +419,8 @@ private final class ReplayRead: @unchecked Sendable {
         #expect((0..<8).map { ReplayCueTiming.phases.milliseconds(pass: $0) } == [4, 12, 20, 28, 4, 12, 20, 28])
         #expect((0..<4).map { ReplayCueTiming.fixed.milliseconds(pass: $0) } == [4, 4, 4, 4])
         #expect((0..<4).map { ReplayCueTiming.registration.milliseconds(pass: $0) } == [28, 28, 28, 28])
+        let handoff = (0..<8).map { ReplayCueTiming.heldHandoff.milliseconds(pass: $0) }
+        #expect(handoff == [106, 109, 112, 115, 106, 109, 112, 115])
         #expect(ReplayCueTiming.registration.refreshNumber == nil)
     }
 
@@ -863,6 +866,7 @@ private enum ReplayBrowserStart: String {
             let cue = timing.map { ReplayCueProbe(timing: $0) }
             try #require(cue == nil || windowed)
             try #require(timing?.refreshNumber == nil || refreshDuringLoad)
+            try #require(timing != .heldHandoff || sourceWaitMS == 100)
             let withPads = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_HOTCUES"] == "1"
             if withPads {
                 try #require(windowed)

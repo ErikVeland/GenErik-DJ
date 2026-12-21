@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1258 | UI response | Check whether a main-queue turn splits the gap across the held-source handoff. | [The paired replays and profiles](r1258-main-queue-handoff.md) keep the existing yield. They locate graph and layer work on both sides of the header update. The replay includes cues near source return. |
 | R1257 | UI response | Test the first transport handoff with the deck header independent of waveform cache updates. | [The paired Mac replay](r1257-deck-metadata-replay.md) recorded longer first waits with a held source in three of four pairs. Keep the current header and isolate the combined gap across the audio opening and header update. |
 | R1256 | Pool matching | Measure exact rhythm, grids, waveforms, arrangements and usable cues in the private transfer. | [The saved catalogue replay](r1256-offline-preparation-coverage.md) applied 1,522 exact rhythm replies. Check missing source files, offline playback and device adoption after the hold. |
 | R1255 | UI response | Locate the remaining first-load queue gaps on the mounted-ring revision. | [Eight Mac profiles](r1255-cold-handoff-profile.md) show a wait after the header update and a separate gap after commit. Isolate those UI updates and verify physical response after the hold. |
