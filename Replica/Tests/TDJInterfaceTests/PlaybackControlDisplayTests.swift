@@ -192,6 +192,51 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     #expect(display.time(in: scale) == .init(elapsed: 1, remaining: 1))
 }
 
+@Test(arguments: DeckID.allCases) @MainActor
+func sectionHeaderFollowsOnlyItsOwnPlayheadAndViewport(deck: DeckID) async throws {
+    let (model, root, _) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 96000), sampleRate: 48000)
+    let generation = try core.load(asset, deck: deck, grid: nil, synced: false)
+    try #require(core.processControlsWhileIdle())
+    try core.play(deck: deck, generation: generation)
+    _ = core.renderOffline(frames: 128)
+    let initial = try #require(core.snapshot())
+    model.playbackSnapshot = initial
+
+    func observe(_ id: DeckID) -> DisplayChangeCounter {
+        let changes = DisplayChangeCounter()
+        withObservationTracking { _ = model.sectionHeaderPosition(id) } onChange: { changes.changed() }
+        return changes
+    }
+    let other = observe(deck.opposite)
+    let preview = observe(deck)
+    model.viewport[deck] = 4210.5
+    #expect(preview.value == 1)
+    let position = model.sectionHeaderPosition(deck)
+    #expect(position.viewport == 4210.5 && position.playhead == initial[deck].sourceFrame)
+
+    let clock = observe(deck)
+    model.playbackSnapshot = initial
+    model.viewport[deck] = 4210.5
+    #expect(clock.value == 0)
+    _ = core.renderOffline(frames: 128)
+    let advanced = try #require(core.snapshot())
+    try #require(advanced[deck].sourceFrame > initial[deck].sourceFrame)
+    model.playbackSnapshot = advanced
+    #expect(clock.value == 1 && other.value == 0)
+    let playing = model.sectionHeaderPosition(deck)
+    #expect(playing.playhead == advanced[deck].sourceFrame && playing.viewport == 4210.5)
+
+    model.viewport = [:]
+    #expect(model.sectionHeaderPosition(deck).viewport == 0)
+    #expect(model.sectionHeaderPosition(deck).playhead == advanced[deck].sourceFrame)
+    model.playbackSnapshot = nil
+    #expect(model.sectionHeaderPosition(deck).playhead == 0)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func arrangementReadoutsIgnoreUnchangedCountdownAndMarkerGeometry() {
     let display = DeckControlDisplay()
     let arrangement = TrackArrangement(sections: [], landmarks: [], musicalEnd: 192_000, rhythmicEnd: nil)

@@ -36,14 +36,15 @@ struct ArrangementColourRegion {
         Canvas { context, size in
             guard model.pendingNativeSelection[deck] == nil, let track = model.track(deck) else { return }
             let sections = model.sectionColourRanges(deck: deck, track: track)
-            let frame = model.playbackSnapshot?[deck].sourceFrame ?? 0
-            if let current = sections.first(where: { $0.start <= frame && frame < $0.end }) {
+            guard !sections.isEmpty else { return }
+            let position = model.sectionHeaderPosition(deck)
+            if let current = sections.first(where: { $0.start <= position.playhead && position.playhead < $0.end }) {
                 context.fill(
                     Path(CGRect(origin: .zero, size: size)),
                     with: .color(Color(arrangementHex: current.colourHex).opacity(0.08)))
             }
             let span = max(1, visibleSeconds * track.analysis.sampleRate)
-            let left = (model.viewport[deck] ?? 0) - span / 2
+            let left = position.viewport - span / 2
             for region in ArrangementColourRegion.visible(
                 sections, left: left, span: span, width: waveform.width, height: size.height,
                 origin: waveform.minX)

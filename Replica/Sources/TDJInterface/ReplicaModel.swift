@@ -224,7 +224,20 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var gridDetectionTasks: [DeckID: Task<Void, Never>] = [:]
     /// CUE button points, per deck, in source frames.
     public internal(set) var cuePoints: [DeckID: Double] = [:]
-    public var viewport: [DeckID: Double] = [:]
+    // A preview can move the waveform while the playhead stays in the current section.
+    private let sectionViewports = DeckLoadValues<Double>(same: ==)
+    private let sectionPlayheads = DeckLoadValues<Double>(same: ==)
+    func sectionHeaderPosition(_ deck: DeckID) -> (playhead: Double, viewport: Double) {
+        (sectionPlayheads[deck] ?? 0, sectionViewports[deck] ?? 0)
+    }
+
+    public var viewport: [DeckID: Double] = [:] {
+        didSet {
+            for deck in DeckID.allCases where oldValue[deck] != viewport[deck] {
+                sectionViewports[deck] = viewport[deck]
+            }
+        }
+    }
     var waveformDragOwners: [DeckID: ObjectIdentifier] = [:]
     public private(set) var applyingGrids: Set<DeckID> = []
     var adaptiveUndo: [String: [Preparation]] = [:]
@@ -620,6 +633,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 playback.hasPendingTouch(deck) || playback.hasPendingTouchRelease(deck)
             }
             updateDeckReadouts(playbackSnapshot)
+            for deck in DeckID.allCases where oldValue?[deck].sourceFrame != playbackSnapshot?[deck].sourceFrame {
+                sectionPlayheads[deck] = playbackSnapshot?[deck].sourceFrame
+            }
             let wasPlaying = DeckID.allCases.contains {
                 oldValue?[$0].phase.active == true || oldValue?[$0].touchActive == true
             }
