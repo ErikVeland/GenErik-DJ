@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, cue refresh.** [R1317](r1317-cue-arrangement-refresh.md) moved the header to the next regular refresh. That refresh still published it before cue observation in all four first loads. Both held first cues took longer. The app keeps the complete refresh.
+
 **22 December, arrangement readouts.** [R1316](r1316-arrangement-readout-restore.md) published the header within 0.46 ms of the saved sections. The main cue handler waited longer in all four first-load pairs. The app keeps the existing readout timing.
 
 **22 December, overview section paint.** [R1315](r1315-overview-section-paint.md) used six masks for 168 sections. The grouped paint changed quiet waveform detail, used more CPU in the isolated render and left all first cues late. The app keeps the existing paint path.
