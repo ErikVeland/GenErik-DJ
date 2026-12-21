@@ -37,6 +37,14 @@ struct WaveformIndexKey: Hashable, Sendable {
 
 actor WaveformIndexes {
     static let shared = WaveformIndexes()
+    private static let openingBins = 128
+
+    nonisolated static func coversOpening(_ analysis: AudioAnalysis, visibleSeconds: Double) -> Bool {
+        // The playhead is at frame zero. Keep one extra bin for interpolation at the right edge.
+        let right = visibleSeconds * analysis.sampleRate / 2
+        return right <= Double(openingBins - 1) * Double(analysis.waveformFramesPerBin)
+    }
+
     nonisolated static func visible(
         _ analysis: AudioAnalysis, prepared: (WaveformIndexKey, WaveformRangeIndex)?,
         snapshots: [WaveformIndexKey: WaveformRangeIndex] = [:]
@@ -45,7 +53,7 @@ actor WaveformIndexes {
         if let index = snapshots[key] { return index }
         if let prepared, prepared.0.hasSameSource(as: key) { return prepared.1 }
         // Keep an opening visible while the full index prepares off the UI thread.
-        return WaveformRangeIndex(Array(analysis.waveform.prefix(128)))
+        return WaveformRangeIndex(Array(analysis.waveform.prefix(openingBins)))
     }
     private let worker: DispatchQueue
     private var cache: [WaveformIndexKey: WaveformRangeIndex] = [:]

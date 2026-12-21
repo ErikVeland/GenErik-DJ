@@ -425,6 +425,38 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
 }
 
 #if os(macOS)
+    @Test @MainActor func pendingOpeningUsesOnlyTheBinsNeededAtTheCurrentZoom() throws {
+        var bins = displayAnalysis(count: 400).waveform
+        for i in bins.indices {
+            let level = Float(i % 9) / 10
+            bins[i] = WaveformBin(minimum: -level, maximum: level, rms: level / 2)
+        }
+        let analysis = displayAnalysis(count: 0).replacingWaveform(bins)
+        let track = try Track(title: "Opening", mediaFilename: "mix.native", analysis: analysis)
+        func view(_ seconds: Double, center: Double = 0, pending: Bool = true) -> WaveformView {
+            WaveformView(track: track, grid: nil, centerFrame: center, visibleSeconds: seconds, pendingOpening: pending)
+        }
+        let full = WaveformRangeIndex(bins)
+        let opening = WaveformIndexes.visible(analysis, prepared: nil)
+        func columns(_ index: WaveformRangeIndex, _ seconds: Double, _ width: Int) -> WaveformLayers {
+            let span = seconds * analysis.sampleRate
+            return WaveformLayers(index: index, framesPerBin: analysis.waveformFramesPerBin,
+                                  left: -span / 2, span: span, width: width, height: 203)
+        }
+        for seconds in [0.5, 2.5, 2.54] {
+            #expect(view(seconds).indexRequest == nil)
+            for width in [61, 904, 1808, 2732] {
+                #expect(columns(opening, seconds, width) == columns(full, seconds, width))
+            }
+        }
+        let key = WaveformIndexKey(analysis)
+        #expect(columns(opening, 2.56, 1808) != columns(full, 2.56, 1808))
+        #expect(view(2.56).indexRequest == key)
+        #expect(view(2.5, center: 480).indexRequest == key)
+        #expect(view(2.5, pending: false).indexRequest == key)
+        #expect(view(2.5) != view(2.5, pending: false))
+    }
+
     @Test @MainActor func overviewKeepsOnlyMatchingWaveformAndSectionData() throws {
         func overview(_ analysis: AudioAnalysis, title: String = "Mix", sections: [ArrangementSection] = []) throws
             -> WaveformView

@@ -1162,6 +1162,7 @@ struct WaveformView: View, Equatable {
             && lhs.visibleSeconds == rhs.visibleSeconds && lhs.playheadFrame == rhs.playheadFrame
             && lhs.leadInFrame == rhs.leadInFrame && (lhs.band == nil) == (rhs.band == nil)
             && lhs.sections == rhs.sections && lhs.resolution == rhs.resolution
+            && lhs.pendingOpening == rhs.pendingOpening
     }
     /// Keep the three audio layers distinct within each section colour.
     static func draw(
@@ -1227,10 +1228,18 @@ struct WaveformView: View, Equatable {
     var band: BandWaveform? = nil
     var sections: [ArrangementSection] = []
     var resolution: WaveformDrawingResolution = .display
+    var pendingOpening = false
     @Environment(\.displayScale) private var displayScale
     @State private var prepared: (WaveformIndexKey, WaveformRangeIndex)?
     @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
+    var indexRequest: WaveformIndexKey? {
+        if pendingOpening, centerFrame == 0, WaveformIndexes.coversOpening(track.analysis, visibleSeconds: visibleSeconds) {
+            return nil
+        }
+        return WaveformIndexKey(track.analysis)
+    }
     var body: some View {
+        let request = indexRequest
         Canvas { context, size in
             let a = track.analysis
             let span = max(1, visibleSeconds * a.sampleRate)
@@ -1249,7 +1258,7 @@ struct WaveformView: View, Equatable {
                     BandWaveformColumns(band, left: left, span: span, pixelWidth: columns, height: size.height),
                     in: &context, size: size, scale: scale, regions: regions)
             } else if !a.waveform.isEmpty {
-                let index = WaveformIndexes.visible(a, prepared: prepared, snapshots: snapshotIndexes)
+                let index = WaveformIndexes.visible(a, prepared: request == nil ? nil : prepared, snapshots: snapshotIndexes)
                 WaveformView.draw(
                     WaveformLayers(
                         index: index, framesPerBin: a.waveformFramesPerBin, left: left, span: span, width: columns,
@@ -1273,12 +1282,11 @@ struct WaveformView: View, Equatable {
                     context.stroke(marker, with: .color(colour), lineWidth: width)
                 }
             }
-        }.clipped().task(id: WaveformIndexKey(track.analysis)) {
-            guard !track.analysis.waveform.isEmpty else {
+        }.clipped().task(id: request) {
+            guard let key = request, !track.analysis.waveform.isEmpty else {
                 if prepared != nil { prepared = nil }
                 return
             }
-            let key = WaveformIndexKey(track.analysis)
             let index = await WaveformIndexes.shared.load(track.analysis)
             guard !Task.isCancelled else { return }
             prepared = (key, index)
@@ -2149,7 +2157,7 @@ enum RecordingOutputIndicator {
                         WaveformView(
                             track: preview, grid: preview.grid, centerFrame: 0,
                             visibleSeconds: visibleSeconds, playheadFrame: 0,
-                            sections: model.sectionColourRanges(deck: deck, track: preview))
+                            sections: model.sectionColourRanges(deck: deck, track: preview), pendingOpening: true)
                     } else {
                         Color.black
                     }
