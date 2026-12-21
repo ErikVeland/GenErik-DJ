@@ -65,6 +65,13 @@ struct SectionColourCache {
     let aligned: TrackArrangement?
 }
 
+struct DeckArrangementRead {
+    let trackID: String
+    let load: UUID?
+    let audio: AnalysisAudioIdentity
+    let task: Task<ArrangementCache?, Never>
+}
+
 extension ReplicaModel {
     func sectionColourTiming(deck: DeckID, track: Track) -> BeatTiming? {
         guard pendingNativeSelection[deck] == nil else { return track.timing }
@@ -237,6 +244,10 @@ extension ReplicaModel {
     }
 
     func prepareArrangement(deck: DeckID) async {
+        await prepareArrangement(deck: deck, readCache: readArrangementCache)
+    }
+
+    func prepareArrangement(deck: DeckID, readCache: @escaping @MainActor (Track) async -> ArrangementCache?) async {
         guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck), let track = track(deck) else {
             return
         }
@@ -251,9 +262,22 @@ extension ReplicaModel {
             installSectionCues(value, track: canonical)
             return
         }
-        let old = await readArrangementCache(track: track)
+        let audio = AnalysisAudioIdentity(analysis)
+        let read: Task<ArrangementCache?, Never>
+        if let pending = deckArrangementReads[deck], pending.trackID == id, pending.load == token,
+            pending.audio == audio
+        {
+            read = pending.task
+        } else {
+            // A waveform update can cancel the view task while the file read waits.
+            read = Task { await readCache(track) }
+            deckArrangementReads[deck] = .init(trackID: id, load: token, audio: audio, task: read)
+        }
+        let old = await read.value
+        if deckArrangementReads[deck]?.task == read { deckArrangementReads[deck] = nil }
         guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck),
-            loaded[deck] == id, loadIdentity(deck) == token
+            loaded[deck] == id, loadIdentity(deck) == token,
+            self.track(deck).map({ AnalysisAudioIdentity($0.analysis) }) == audio
         else { return }
         if arrangements[id] == nil, let old {
             arrangements[id] = old.arrangement

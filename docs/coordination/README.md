@@ -2,7 +2,9 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
-**21 December, second Mac.** [R1235 handover](r1235-mix-handoff.md) covers the replay, pool matching and remaining A10X checks. The goal is paused.
+**21 December, Mac work resumed.** [R1236](r1236-arrangement-read.md) records the local replay inputs and the saved-cue read during waveform handoff. The iPad and campaign holds continue.
+
+**21 December, second Mac.** [R1235 handover](r1235-mix-handoff.md) covers the replay, pool matching and remaining A10X checks.
 
 **21 December, scrolling waveform.** [A late touch after selection moved the outgoing playhead by one second](r1234-waveform-contact.md). All 26 Mac cases passed with the selection check. Physical input remains open.
 

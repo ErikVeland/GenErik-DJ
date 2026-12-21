@@ -26,6 +26,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var arrangementOrigins: [String: Int] = [:]
     @ObservationIgnored var arrangementContexts: [String: MusicalStructureContext] = [:]
     @ObservationIgnored var arrangementTaskContexts: [String: MusicalStructureContext] = [:]
+    @ObservationIgnored var deckArrangementReads: [DeckID: DeckArrangementRead] = [:]
     @ObservationIgnored var arrangementTasks: [String: Task<ArrangementPreparationResult, Never>] = [:]
     @ObservationIgnored var arrangementWriters: [String: CoalescingFileWriter<ArrangementCache>] = [:]
     @ObservationIgnored private(set) var localCueInputGeneration: UInt64 = 0

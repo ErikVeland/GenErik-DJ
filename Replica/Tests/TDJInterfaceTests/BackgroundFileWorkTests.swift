@@ -139,6 +139,65 @@ func sharedCatalogueStopsReadingAtTheNextTrack(cancelTask: Bool) async throws {
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.loaded[.a] = track.id
+    let manual = PerformanceCue(frame: 1234)
+    model.performance.cues[track.id] = [3: manual]
+    let end = Double(track.analysis.frameCount)
+    let gate = WorkGate()
+    let observations = WorkObservations()
+    var reads = 0
+    let read: @MainActor (Track) async -> ArrangementCache? = { candidate in
+        reads += 1
+        let request = reads
+        let name = reload && request == 1 ? "Old break" : "Break"
+        let boundary = end * 0.75
+        let arrangement = TrackArrangement(sections: [
+            .init(start: 0, end: boundary, role: .instrumental, name: "Intro"),
+            .init(start: boundary, end: end, role: .instrumental, name: name),
+        ], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
+        return await model.nativeMusic.arrangementFiles.run {
+            observations.record(request)
+            if request == 1 { gate.pause() }
+            return ArrangementCache(
+                version: MusicalStructureAnalyzer.version, content: candidate.analysis.contentSHA256,
+                configuration: candidate.analysis.configurationID, context: .init(track: candidate),
+                arrangement: arrangement)
+        }
+    }
+    let first = Task { await model.prepareArrangement(deck: .a, readCache: read) }
+    await gate.waitUntilPaused()
+
+    if reload {
+        model.load(trackID: track.id, deck: .a)
+        await model.playbackLoads?.value
+        #expect(model.loadIdentity(.a) != nil)
+    } else {
+        model.nativeWaveformCacheReady[.a] = UUID()
+        first.cancel()
+    }
+    let restart = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let second = Task {
+        restart.continuation.finish()
+        await model.prepareArrangement(deck: .a, readCache: read)
+    }
+    for await _ in restart.stream {}
+    gate.release()
+    await first.value
+    await second.value
+
+    #expect(!gate.timedOut && observations.allBackground)
+    #expect(observations.values == (reload ? [1, 2] : [1]))
+    #expect(model.arrangements[track.id]?.sections.map(\.name) == ["Intro", "Break"])
+    let cues = model.performance.cues[track.id] ?? [:]
+    #expect(cues[3] == manual)
+    #expect(cues.values.contains { $0.sectionName == "Break" })
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func enforcedFileWorkStaysBackgroundUnderHighPriorityMainActorAwait() async {
     let observations = WorkObservations()
     let gate = WorkGate()
