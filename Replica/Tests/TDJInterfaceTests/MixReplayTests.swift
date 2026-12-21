@@ -770,6 +770,19 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
         #endif
         var peakBytes: UInt64 = 0
         var identities: [Int: String] = [:]
+        // The playing deck must stay unchanged. One observer covers every load.
+        let peerRead = ReplayRead()
+        withObservationTracking {
+            _ = model.track(.b)
+            _ = model.loadIdentity(.b)
+            _ = model.pendingNativeSelection[.b]
+            _ = model.isPreparingTrack(.b)
+            _ = model.hasPendingPlay(.b)
+            _ = model.nativeWaveformCacheReady[.b]
+            _ = model.trackLoadFailures[.b]
+            _ = model.waveformPreparation[.b]
+            _ = model.sectionColourRanges(deck: .b, track: track)
+        } onChange: { peerRead.record() }
         for ordinal in 0..<(repetitions * mixes.count) {
             let index = ordinal % mixes.count
             let pass = ordinal / mixes.count
@@ -785,18 +798,6 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
             let savedID = useSavedIDs && (pass > 0 || originalTrack != nil)
                 ? try #require(model.preparedTrack(for: item)?.id) : nil
             if pass == 0, savedID != nil { print("Replay first selection by saved ID") }
-            let peerRead = ReplayRead()
-            withObservationTracking {
-                _ = model.track(.b)
-                _ = model.loadIdentity(.b)
-                _ = model.pendingNativeSelection[.b]
-                _ = model.isPreparingTrack(.b)
-                _ = model.hasPendingPlay(.b)
-                _ = model.nativeWaveformCacheReady[.b]
-                _ = model.trackLoadFailures[.b]
-                _ = model.waveformPreparation[.b]
-                _ = model.sectionColourRanges(deck: .b, track: track)
-            } onChange: { peerRead.record() }
             model.showLibrary(fullyExpanded: true)
             let row = useDetail || highlight ? LibraryBrowserEntry(nativeItem: item, track: model.preparedTrack(for: item)) : nil
             let detail = useDetail ? row : nil

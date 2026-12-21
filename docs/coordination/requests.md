@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1214 | UI response | Check for observer growth in the repeated mix replay. | [One check per run kept the count at 312 from load 4 to 48](r1214-load-observers.md). The Mac still had nine late cues and 62 loads with long gaps. Check the device separately after the hold. |
 | R1213 | Pool matching | Keep a verified reply when rhythm saves but the deck file write fails. | [The Mac recovered all 338 forced failures](r1213-section-write-retry.md). The crate set kept 926 usable cues and 19 flagged recordings. Check the device after the hold. |
 | R1212 | UI response | Keep earlier waveform jobs from refilling caches after a memory warning. | [Both Mac tests retained zero bytes in the caches](r1212-waveform-pressure.md). Six cues and 35 queue gaps were late through commit. Check memory pressure and both screens on A10X after the hold. |
 | R1211 | UI response | Find the cost of waveform drawing in the first layout. | [The trial increased long queue gaps from 85 to 134](r1211-selection-profile.md). Keep the original drawing code and the new edge tests. Check the first layout on A10X after the hold. |
