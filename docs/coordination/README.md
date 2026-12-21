@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, overview waveform worker.** [R1306](r1306-overview-worker-window.md) used the worker’s exact paths in all four matched first draws. Canvas command time fell to 0.47 to 0.50 ms. The worst immediate first cue rose to 34.17 ms. The app keeps the current renderer.
+
 **22 December, overview contours.** [R1305](r1305-overview-contour-reuse.md) matched the waveform pixels and found one dense overview draw per first diagnostic load. Both draws missed the cache during the cue wait. The app keeps the current renderer.
 
 **22 December, commit-relative cue replay.** [R1304](r1304-commit-relative-cue-replay.md) aligned each cue deadline to the recorded transport commit. At 18 ms after commit, first cue responses exceeded 16.67 ms with immediate and held sources in the optimised Mac replay. The matched traces found main-thread graph, layer and layout work in both waits.
