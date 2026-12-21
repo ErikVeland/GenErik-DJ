@@ -317,15 +317,21 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     }
     defer { subscription.cancel() }
     model.showLibrary(fullyExpanded: true)
+    let selected = try #require(model.library.tracks.first?.id)
+    model.selectedTrackID = selected
     let old = model.currentLibraryLoadPresentation()
     model.showLibrary(fullyExpanded: true)
     model.revealDeck(for: old)
     #expect(panel.extent == panel.maximumExtent && dismissals.value == 0)
+    #expect(model.dismissedLibrarySelectionID == nil && model.selectedTrackID == selected)
     let current = model.currentLibraryLoadPresentation()
     model.revealDeck(for: current)
     #expect(!model.browserVisible && panel.extent == 0)
+    #expect(model.dismissedLibrarySelectionID == selected && model.selectedTrackID == nil)
     model.revealDeck(for: current)
     #expect(dismissals.value == 1)
+    model.showLibrary(fullyExpanded: true)
+    #expect(model.dismissedLibrarySelectionID == nil && model.selectedTrackID == nil)
     panel.setPresented(true)
     #expect(panel.extent == panel.maximumExtent)
     await model.finishForShutdown()

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, song details.** [R1276](r1276-retained-detail-metadata.md) keeps the song information in the clipped tablet browser during a live load. The worst Mac repeat gap before a held source replied fell from 24.34 to 23.06 ms. Physical response remains open.
+
 **21 December, song highlights.** [R1275](r1275-row-highlight-observation.md) removed ten row background updates per load in a trial. The same-binary replay still recorded more long repeats with a held source. The app keeps the shared selection ID.
 
 **21 December, browser dismissal.** [R1274](r1274-hidden-browser-display.md) keeps the current browser rendering. In a same-binary comparison, a song highlight raised early gaps over 16.67 ms from 20 to 25 per 30 repeats. The extra selection work remains open.

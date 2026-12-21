@@ -49,6 +49,7 @@ struct BrowserView: View {
     @Bindable var model: ReplicaModel
     var importAudio: () -> Void = {}
     var linkCollection: () -> Void = {}
+    var retainsClosedBrowser = false
     @State private var query = ""
     private var hasSearchQuery: Bool { query.contains { !$0.isWhitespace } }
     @State private var sort: CollectionSort? = .title
@@ -898,17 +899,20 @@ extension BrowserView {
     fileprivate func detailPane(width: Double, height: Double) -> some View {
         let header = BrowserDetailHeaderLayout(width: width, height: height)
         let entry = currentSelection
+        let metadata = entry ?? (retainsClosedBrowser ? selection(for: model.dismissedLibrarySelectionID) : nil)
         return VStack(alignment: .leading, spacing: 0) {
-            detailHeader(entry: entry, layout: header)
+            detailHeader(entry: entry, metadata: metadata, layout: header)
             LibraryPaneContent { detailRecommendations }
         }.background(PerformancePalette.panel).task(id: recommendationKey) { await refreshRecommendations() }
     }
 
-    private func detailHeader(entry: LibraryBrowserEntry?, layout: BrowserDetailHeaderLayout) -> some View {
+    private func detailHeader(
+        entry: LibraryBrowserEntry?, metadata: LibraryBrowserEntry?, layout: BrowserDetailHeaderLayout
+    ) -> some View {
         HStack(alignment: layout.tallLoader ? .top : .center, spacing: 14) {
             if layout.showsArtwork {
                 DeckArtwork(
-                    source: entry.flatMap {
+                    source: metadata.flatMap {
                         ArtworkSource.track($0.track, item: $0.nativeItem, media: model.store.mediaDirectory)
                     }, placeholderSize: 40
                 ).frame(width: BrowserDetailHeaderLayout.artworkWidth, height: BrowserDetailHeaderLayout.artworkWidth)
@@ -917,21 +921,21 @@ extension BrowserView {
             }
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
-                    Text(entry?.title ?? "Choose a song").font(.system(size: 18, weight: .bold)).lineLimit(1)
+                    Text(metadata?.title ?? "Choose a song").font(.system(size: 18, weight: .bold)).lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    if entry?.isMix == true { MixBadge(size: 14) }
+                    if metadata?.isMix == true { MixBadge(size: 14) }
                 }.foregroundStyle(PerformancePalette.text)
-                Text(entry?.artist ?? "").font(.system(size: 17)).foregroundStyle(PerformancePalette.secondaryText)
+                Text(metadata?.artist ?? "").font(.system(size: 17)).foregroundStyle(PerformancePalette.secondaryText)
                     .lineLimit(1)
                 if layout.tallLoader {
-                    let comment = [entry?.album, entry?.genre].compactMap { $0 }.filter { !$0.isEmpty }.joined(
+                    let comment = [metadata?.album, metadata?.genre].compactMap { $0 }.filter { !$0.isEmpty }.joined(
                         separator: " · ")
                     if !comment.isEmpty {
                         Text(comment).font(.system(size: 15)).foregroundStyle(
                             PerformancePalette.secondaryText.opacity(0.8)
                         ).lineLimit(1)
                     }
-                    if let duration = entry?.nativeItem?.duration ?? entry?.track?.analysis.duration {
+                    if let duration = metadata?.nativeItem?.duration ?? metadata?.track?.analysis.duration {
                         Text(String(format: "%d:%02d", Int(duration) / 60, Int(duration) % 60)).font(
                             .system(size: 15).monospacedDigit()
                         ).foregroundStyle(PerformancePalette.secondaryText)
@@ -1155,8 +1159,12 @@ extension BrowserView {
 
     /// The tapped row, or the model's selection when the browser opens with one already chosen.
     fileprivate var currentSelection: LibraryBrowserEntry? {
-        if let selectedEntry, selectedEntry.id == model.selectedTrackID { return selectedEntry }
-        guard let id = model.selectedTrackID else { return nil }
+        selection(for: model.selectedTrackID)
+    }
+
+    private func selection(for id: String?) -> LibraryBrowserEntry? {
+        guard let id else { return nil }
+        if let selectedEntry, selectedEntry.id == id { return selectedEntry }
         if let snapshotProjection {
             return snapshotProjection.tracks.first { $0.id == id }.map { LibraryBrowserEntry(track: $0) }
         }

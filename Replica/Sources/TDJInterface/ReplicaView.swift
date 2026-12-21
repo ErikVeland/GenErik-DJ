@@ -21,6 +21,7 @@ private let surface = PerformancePalette.panel
     let model: ReplicaModel
     let library: WorkspaceLibrary
     let isPhone: Bool
+    let retainsClosedBrowser: Bool
     @Binding var importPresented: Bool
     @Binding var traktorImportPresented: Bool
 
@@ -28,6 +29,7 @@ private let surface = PerformancePalette.panel
         BrowserView(
             model: model, importAudio: { importPresented = true },
             linkCollection: { traktorImportPresented = true },
+            retainsClosedBrowser: retainsClosedBrowser,
             beginHeaderPull: isPhone ? nil : {
                 guard !library.panel.isDragging else { return false }
                 library.panel.beginDrag()
@@ -407,6 +409,7 @@ private let surface = PerformancePalette.panel
                             }
                             WorkspaceBrowser(
                                 model: model, library: library, isPhone: isPhone,
+                                retainsClosedBrowser: retainBrowser,
                                 importPresented: $importPresented, traktorImportPresented: $traktorImportPresented
                             ).geometryGroup().environment(\.loadDeckTargets, .init(upper: upper, lower: lower))
                             .frame(height: isPhone ? library.panel.contentHeight : library.panel.tabletContentHeight, alignment: .top)

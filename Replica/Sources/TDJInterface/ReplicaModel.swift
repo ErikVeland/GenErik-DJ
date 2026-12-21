@@ -259,9 +259,15 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public var editing: Set<DeckID> = []
     @ObservationIgnored var playlistScrollHistory = PlaylistScrollHistory()
     public var browserVisible = false {
-        didSet { if oldValue != browserVisible { browserVisibilityID = UUID() } }
+        didSet {
+            if oldValue != browserVisible {
+                browserVisibilityID = UUID()
+                if browserVisible { dismissedLibrarySelectionID = nil }
+            }
+        }
     }
     @ObservationIgnored private var browserVisibilityID = UUID()
+    @ObservationIgnored private(set) var dismissedLibrarySelectionID: String?
     struct LibraryLoadPresentation: Equatable {
         let visibilityID: UUID
         let presentationID: UUID
@@ -271,6 +277,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     func revealDeck(for presentation: LibraryLoadPresentation?) {
         guard let presentation, presentation == currentLibraryLoadPresentation() else { return }
+        dismissedLibrarySelectionID = selectedTrackID
         browserVisible = false
         selectedTrackID = nil
         browserLoadDismissals.send()
