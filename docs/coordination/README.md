@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, waveform contours.** [R1301](r1301-waveform-contours.md) matched all 24 deck renders. The trial shortened first cues in the debug replay, but the longest held repeat queue gap reached 21.06 ms. The app keeps the current renderer.
+
 **22 December, post-commit cue profile.** [R1300](r1300-post-commit-profile.md) reproduced late first cues with immediate and held source replies. All 26 handler-wait samples in the two traces contained graph or layer work. Both traces included fallback waveform drawing.
 
 **22 December, retained song rows.** [R1299](r1299-retained-song-rows.md) removed 148 row builds during a closed-browser refresh. At the original scroll cadence the worst held first queue gap fell from 37.30 to 29.57 ms. The first cue delay and A10X freeze remain open.
