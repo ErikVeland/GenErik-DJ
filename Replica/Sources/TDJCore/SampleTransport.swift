@@ -1493,6 +1493,10 @@ public final class SampleTransport: @unchecked Sendable {
         var value = tdj_snapshot()
         return tdj_read_snapshot(pointer, &value) ? .init(value) : nil
     }
+    package var headphoneCueMask: UInt32? {
+        var mask: UInt32 = 0
+        return tdj_read_headphone_cues(pointer, &mask) ? mask : nil
+    }
     @discardableResult public func processControlsWhileIdle() -> Bool { tdj_render(pointer, 0, nil, nil) }
     /// Only call this on the render consumer. No Swift collections or ARC assets are accessed here.
     @discardableResult public func render(

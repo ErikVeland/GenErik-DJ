@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, headphone cue report.** [R1326](r1326-clocked-headphone-cue.md) reads the native cue state on the control tick. The worst first SwiftUI cue report fell from 49.34 to 25.10 ms. The first cue deadline and physical acceptance remain open.
+
 **22 December, waveform handoff.** [R1325](r1325-waveform-index-handoff.md) lets the first draw use a full waveform index that is ready. The private comparison removed 14 opening redraws. First-cue and queue timings still varied.
 
 **22 December, waveform worker.** [R1324](r1324-abandoned-waveform-indexes.md) skipped abandoned index builds in the real 388,443-bin waveform check. The trial added a late first cue in the held-source replay. The comparison rules out this version.

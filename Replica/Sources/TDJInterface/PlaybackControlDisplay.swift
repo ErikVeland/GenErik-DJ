@@ -50,12 +50,17 @@ struct DeckTimeValues: Equatable {
     private(set) var filterX: Double = 0
     private(set) var filterY: Double = 0
     private(set) var filterEnabled: Bool = false
+
+    func updateCue(_ active: Bool) {
+        if cue != active { cue = active }
+    }
+
     func update(_ state: DeckMixerSnapshot?) {
         if volume != (state?.volume ?? 1) { volume = state?.volume ?? 1 }
         if low != (state?.low ?? 1) { low = state?.low ?? 1 }
         if mid != (state?.mid ?? 1) { mid = state?.mid ?? 1 }
         if high != (state?.high ?? 1) { high = state?.high ?? 1 }
-        if cue != (state?.cue ?? false) { cue = state?.cue ?? false }
+        updateCue(state?.cue ?? false)
         if filterX != (state?.filterX ?? 0) { filterX = state?.filterX ?? 0 }
         if filterY != (state?.filterY ?? 0) { filterY = state?.filterY ?? 0 }
         if filterEnabled != (state?.filterEnabled ?? false) { filterEnabled = state?.filterEnabled ?? false }
@@ -213,6 +218,13 @@ extension ReplicaModel {
         case .d: d
         }
     }
+
+    func updateHeadphoneCues(_ mask: UInt32) {
+        for deck in DeckID.allCases {
+            self[deck].mixer.updateCue(mask & (1 << deck.transportIndex) != 0)
+        }
+    }
+
     func update(
         _ state: PlaybackSnapshot?, pendingPlay: Set<DeckID> = [], pendingTouch: (DeckID) -> Bool = { _ in false }
     ) {

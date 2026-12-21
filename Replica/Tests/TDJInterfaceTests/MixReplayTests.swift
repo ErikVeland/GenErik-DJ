@@ -555,6 +555,138 @@ private final class ReplayRead: @unchecked Sendable {
         case main, worker
     }
 
+    /**
+     * Schedules one offline consumer and checks the same peer loop through an independent transport.
+     */
+    private final class ClockedPeerReplay: Sendable {
+        struct Block: Sendable {
+            let start: Double
+            let end: Double
+            let frame: UInt64
+            let cueTarget: Bool
+            let firstAudible: Int?
+            let firstQuiet: Int?
+            let matchedCue: Bool
+            let silentCue: Bool
+        }
+
+        private struct State {
+            var stopping = false
+            var capture = false
+            var blocks: [Block] = []
+            var dropped = 0
+            var matchedFrames: UInt64 = 0
+            var longestGap = 0.0
+            var failureFrame: UInt64?
+        }
+
+        private let state = OSAllocatedUnfairLock(initialState: State())
+        private let finished = DispatchGroup()
+        private let queue = DispatchQueue(label: "local.generikdj.replay.render", qos: .userInitiated)
+
+        init(trial: SampleTransport, reference: SampleTransport) {
+            finished.enter()
+            queue.async {
+                defer { self.finished.leave() }
+                self.run(trial: trial, reference: reference)
+            }
+        }
+
+        func beginCue() {
+            state.withLock {
+                $0.capture = true
+                $0.blocks.removeAll(keepingCapacity: true)
+                $0.blocks.reserveCapacity(256)
+                $0.dropped = 0
+            }
+        }
+
+        func takeCue() throws -> [Block] {
+            let (blocks, dropped) = state.withLock {
+                $0.capture = false
+                return ($0.blocks, $0.dropped)
+            }
+            try #require(dropped == 0)
+            return blocks
+        }
+
+        func stop() {
+            state.withLock { $0.stopping = true }
+            finished.wait()
+        }
+
+        func report() throws {
+            let result = state.withLock { $0 }
+            try #require(result.failureFrame == nil, "The peer master changed during clocked rendering.")
+            try #require(result.matchedFrames > 0)
+            print("Clocked peer matchedFrames=\(result.matchedFrames) longestRenderGapMS=\(result.longestGap * 1000)")
+        }
+
+        private func run(trial: SampleTransport, reference: SampleTransport) {
+            let frames = 512
+            let period = Double(frames) / trial.sampleRate
+            let threshold: Float = 0.0001
+            var trialAudio = [Float](repeating: 0, count: frames * 4)
+            var referenceAudio = trialAudio
+            var deadline = ProcessInfo.processInfo.systemUptime
+            var previous = deadline
+            var frame = trial.renderedOutputFrame
+            trialAudio.withUnsafeMutableBufferPointer { trialBuffer in
+                referenceAudio.withUnsafeMutableBufferPointer { referenceBuffer in
+                    let actual = trialBuffer.baseAddress!
+                    let expected = referenceBuffer.baseAddress!
+                    func render(_ core: SampleTransport, _ buffer: UnsafeMutablePointer<Float>) -> Bool {
+                        core.renderBuses(count: UInt32(frames), left: buffer, right: buffer + frames,
+                            cueLeft: buffer + frames * 2, cueRight: buffer + frames * 3)
+                    }
+                    while !state.withLock({ $0.stopping }) {
+                        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+                        if remaining > 0 { Thread.sleep(forTimeInterval: remaining) }
+                        guard !state.withLock({ $0.stopping }) else { break }
+                        let start = ProcessInfo.processInfo.systemUptime
+                        let rendered = render(trial, actual)
+                        let end = ProcessInfo.processInfo.systemUptime
+                        guard rendered, render(reference, expected),
+                            (0..<(frames * 2)).allSatisfy({ actual[$0] == expected[$0] })
+                        else {
+                            state.withLock { [frame] in $0.failureFrame = frame }
+                            break
+                        }
+                        let gap = start - previous
+                        previous = start
+                        deadline = max(deadline + period, start + period / 2)
+                        let capture = state.withLock {
+                            $0.matchedFrames += UInt64(frames)
+                            $0.longestGap = max($0.longestGap, gap)
+                            return $0.capture
+                        }
+                        if capture, let cueTarget = trial.snapshot()?.b.mixer.cue {
+                            let actualCue = actual + frames * 2
+                            let referenceCue = expected + frames * 2
+                            let audible = (0..<frames).first {
+                                max(abs(referenceCue[$0]), abs(referenceCue[frames + $0])) >= threshold
+                                    && max(abs(actualCue[$0]), abs(actualCue[frames + $0])) >= threshold
+                            }
+                            let quiet = (0..<frames).first {
+                                max(abs(referenceCue[$0]), abs(referenceCue[frames + $0])) >= threshold
+                                    && max(abs(actualCue[$0]), abs(actualCue[frames + $0])) < threshold
+                            }
+                            let block = Block(start: start, end: end, frame: frame, cueTarget: cueTarget,
+                                firstAudible: audible, firstQuiet: quiet,
+                                matchedCue: (0..<(frames * 2)).allSatisfy { actualCue[$0] == referenceCue[$0] },
+                                silentCue: (0..<(frames * 2)).allSatisfy { actualCue[$0] == 0 })
+                            state.withLock {
+                                guard $0.capture else { return }
+                                if $0.blocks.count < 256 { $0.blocks.append(block) } else { $0.dropped += 1 }
+                            }
+                        }
+                        frame += UInt64(frames)
+                    }
+                }
+            }
+        }
+    }
+
     // Schedule one input per load. The observer reads the same value as the headphone button.
     @MainActor private final class ReplayCueProbe {
         private struct Submission {
@@ -568,6 +700,7 @@ private final class ReplayRead: @unchecked Sendable {
         private let firstCommitDeadlineMS: Int?
         private let dispatch: ReplayCueDispatch?
         private let worker: DispatchQueue?
+        private let audio: ClockedPeerReplay?
         private var due = 0.0
         private var expected = false
         private var handled: Double?
@@ -580,12 +713,14 @@ private final class ReplayRead: @unchecked Sendable {
         private var submission: Submission?
 
         init(
-            timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int?, dispatch: ReplayCueDispatch?
+            timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int?, dispatch: ReplayCueDispatch?,
+            audio: ClockedPeerReplay? = nil
         ) {
             self.timing = timing
             self.sourceDelayMS = sourceDelayMS
             self.firstCommitDeadlineMS = firstCommitDeadlineMS
             self.dispatch = dispatch
+            self.audio = audio
             worker = dispatch.map { _ in DispatchQueue(label: "local.generikdj.replay.cue", qos: .userInitiated) }
         }
 
@@ -613,6 +748,7 @@ private final class ReplayRead: @unchecked Sendable {
 
         private func reset(model: ReplicaModel) {
             expected = !model.controlDisplay[.b].mixer.cue
+            audio?.beginCue()
             handled = nil
             returned = nil
             firstRead = nil
@@ -677,6 +813,21 @@ private final class ReplayRead: @unchecked Sendable {
                 + "nativeAfterHandlerMS=\((accepted - handled) * 1000) "
                 + "observerAfterNativeMS=\((observed - accepted) * 1000) "
                 + "workerThread=\(worker.thread) handlerThread=\(submission.handler.thread) commandID=\(native.commandID)")
+            if let audio {
+                let blocks = try audio.takeCue()
+                try #require(blocks.contains { $0.start >= due - 0.08 && $0.end < accepted && $0.cueTarget != expected })
+                let rendered = try #require(blocks.first { $0.end >= accepted && $0.cueTarget == expected })
+                let output = try #require(blocks.first {
+                    $0.start >= rendered.start && (expected ? $0.firstAudible : $0.firstQuiet) != nil
+                })
+                let offset = try #require(expected ? output.firstAudible : output.firstQuiet)
+                try #require(blocks.contains { $0.start >= output.start && (expected ? $0.matchedCue : $0.silentCue) })
+                print("Clocked cue load=\(load) enabled=\(expected) nativeMS=\((accepted - due) * 1000) "
+                    + "renderStartMS=\((rendered.start - due) * 1000) renderEndMS=\((rendered.end - due) * 1000) "
+                    + "outputStartMS=\((output.start - due) * 1000) outputEndMS=\((output.end - due) * 1000) "
+                    + "outputFrame=\(output.frame + UInt64(offset)) blockOffset=\(offset) "
+                    + "readMS=\(((firstRead ?? observed) - due) * 1000) observerMS=\((observed - due) * 1000)")
+            }
         }
 
         func read(_ value: Bool) {
@@ -685,6 +836,16 @@ private final class ReplayRead: @unchecked Sendable {
 
         func changed(_ value: Bool) {
             if handled != nil, observed == nil, value == expected { observed = ProcessInfo.processInfo.systemUptime }
+        }
+
+        func waitForClockedCue() async throws {
+            guard audio != nil else { return }
+            let deadline = ContinuousClock.now + .seconds(2)
+            while observed == nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try #require(observed != nil)
+            try await Task.sleep(for: .milliseconds(90))
         }
 
         func check(
@@ -1030,7 +1191,7 @@ private final class ReplayRead: @unchecked Sendable {
             }
         #endif
 
-        func run(window: NSWindow, playback: PlaybackController) async throws {
+        func run(window: NSWindow, playback: PlaybackController, rendersOnMainActor: Bool = true) async throws {
             let host = try #require(window.contentView)
             let scroll = try await catalogueScroll(in: host)
             let clip = scroll.contentView
@@ -1053,7 +1214,7 @@ private final class ReplayRead: @unchecked Sendable {
                     scroll.reflectScrolledClipView(clip)
                 }
                 host.layoutSubtreeIfNeeded()
-                _ = playback.core.renderOffline(frames: 512)
+                if rendersOnMainActor { _ = playback.core.renderOffline(frames: 512) }
                 if let stepIntervalMS {
                     try await ContinuousClock().sleep(until: stepStart + .milliseconds(index * stepIntervalMS))
                 } else {
@@ -1667,6 +1828,32 @@ private enum ReplayBrowserStart: String {
     }
 }
 
+@Test @MainActor func headphoneReadbackUsesThePublishedCueTargets() throws {
+    let core = try SampleTransport(sampleRate: 48000)
+    let display = PlaybackControlDisplay()
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 1024), sampleRate: 48000)
+    try core.load(asset, deck: .d, grid: nil)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    try core.setMixer(.cue, value: 1, deck: .d)
+    #expect(core.headphoneCueMask == 0)
+    try #require(core.processControlsWhileIdle())
+    let mask = try #require(core.headphoneCueMask)
+    display.updateHeadphoneCues(mask)
+    #expect(display[.b].mixer.cue && display[.d].mixer.cue)
+    #expect(!display[.a].mixer.cue && !display[.c].mixer.cue)
+    let observed = ReplayRead()
+    withObservationTracking {
+        _ = display[.b].mixer.cue
+        _ = display[.d].mixer.volume
+    } onChange: { observed.record() }
+    try core.toggleHeadphoneCue(deck: .d)
+    #expect(core.headphoneCueMask == mask)
+    try #require(core.processControlsWhileIdle())
+    display.updateHeadphoneCues(try #require(core.headphoneCueMask))
+    #expect(display[.b].mixer.cue && !display[.d].mixer.cue)
+    #expect(!observed.invalidated)
+}
+
 /// Use local files only. Compare the asset reader with a saved device trace before the offline playback run.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIXTURE"] != nil))
 @MainActor func localMixWithLoopReplay() async throws {
@@ -1674,6 +1861,7 @@ private enum ReplayBrowserStart: String {
     let files = try JSONDecoder().decode([ReplaySource].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
     #if os(macOS)
         let windowed = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WINDOW"] == "1"
+        let rendersOnMainActor = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_CLOCKED_CUE"] != "1"
         let refreshDuringLoad = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_REFRESH"] == "1"
         let firstDelay = try #require(Int(ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIRST_REFRESH_MS"] ?? "33"))
         try #require((1...33).contains(firstDelay))
@@ -1691,6 +1879,7 @@ private enum ReplayBrowserStart: String {
         }
     #else
         let windowed = false
+        let rendersOnMainActor = true
     #endif
     let browserStart = try ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_BROWSER"].map { value in
         try #require(ReplayBrowserStart(rawValue: value))
@@ -1822,6 +2011,50 @@ private enum ReplayBrowserStart: String {
         let before = try #require(playback.core.snapshot()?.b)
         try #require(before.phase == .playing && before.loopEnabled)
         #if os(macOS)
+            var clockedAudio: ClockedPeerReplay?
+            var clockedReference: ReplicaModel?
+            defer {
+                if let clockedAudio {
+                    clockedAudio.stop()
+                    playback.setClockedReplayOutput(false)
+                    clockedReference?.playback.setClockedReplayOutput(false)
+                }
+            }
+            if !rendersOnMainActor {
+                try #require(windowed && registered != nil && refreshDuringLoad)
+                if environment["TDJ_MIX_REPLAY_DISABLE_CUE_READBACK"] == "1" {
+                    playback.headphoneCueReadback = nil
+                }
+                let referencePlayback = try PlaybackController(offline: true, sampleRate: playback.core.sampleRate)
+                let peerModel = try ReplicaModel(root: root.appendingPathComponent("clocked-reference"),
+                    playback: referencePlayback, musicLibraryProvider: ReplayProvider())
+                peerModel.loadNativeMusic(reference, deck: .b)
+                await peerModel.flushWrites()
+                let peerTrace = try #require(peerModel.performanceHealth.report.nativeLoads.last)
+                try #require(peerTrace.deck == .b && peerTrace.audioFingerprint == peer.fingerprint)
+                try referencePlayback.perform(.loop, deck: .b, value: 0, end: track.analysis.sampleRate * 4)
+                await referencePlayback.flushSourcePreparations()
+                peerModel.pressPlay(deck: .b)
+                await peerModel.flushTransportRequests()
+                _ = referencePlayback.core.renderOffline(frames: 512)
+                let peerState = try #require(referencePlayback.core.snapshot()?.b)
+                try #require(peerState.phase == .playing && peerState.loopEnabled && peerState.sourceFrame == before.sourceFrame)
+                try #require(referencePlayback.core.renderedOutputFrame == playback.core.renderedOutputFrame)
+                for core in [playback.core, referencePlayback.core] {
+                    try core.setMixer(.crossfader, value: 1)
+                    try core.setMixer(.monitor, value: 1)
+                    try core.setMixer(.cueBlend, value: 0)
+                    try core.setMixer(.cue, value: 0, deck: .a)
+                    try core.setMixer(.cue, value: core === referencePlayback.core ? 1 : 0, deck: .b)
+                    core.processControlsWhileIdle()
+                }
+                model.refreshPlayback()
+                playback.setClockedReplayOutput(true)
+                referencePlayback.setClockedReplayOutput(true)
+                clockedAudio = ClockedPeerReplay(trial: playback.core, reference: referencePlayback.core)
+                clockedReference = peerModel
+                playback.startControlMaintenance()
+            }
             let closedCatalogue = try ReplayClosedCatalogue(environment: ProcessInfo.processInfo.environment)
             if let closedCatalogue {
                 try #require(windowed && registered != nil && browserStart == .expanded && detailCommand
@@ -1863,10 +2096,11 @@ private enum ReplayBrowserStart: String {
                 try #require(cueAfterCommitMS != nil)
                 return try #require(ReplayCueDispatch(rawValue: value))
             }
+            try #require(clockedAudio == nil || (cueAfterCommitMS != nil && cueDispatch != nil))
             let cue = timing.map {
                 ReplayCueProbe(
                     timing: $0, sourceDelayMS: sourceWaitMS ?? 0, firstCommitDeadlineMS: firstCommitDeadlineMS,
-                    dispatch: cueDispatch)
+                    dispatch: cueDispatch, audio: clockedAudio)
             }
             try #require(cue == nil || windowed)
             try #require(timing?.refreshNumber == nil || refreshDuringLoad)
@@ -1900,7 +2134,7 @@ private enum ReplayBrowserStart: String {
                 var nextRefresh = start + .milliseconds(33)
                 var count = 0
                 while clock.now < end {
-                    _ = playback.core.renderOffline(frames: 512)
+                    if rendersOnMainActor { _ = playback.core.renderOffline(frames: 512) }
                     count += 1
                     if clock.now >= nextRefresh {
                         model.refreshPlayback()
@@ -1953,7 +2187,7 @@ private enum ReplayBrowserStart: String {
             let detail = useDetail ? row : nil
             #if os(macOS)
                 if ordinal == 0, let catalogueBrowse, let window {
-                    try await catalogueBrowse.run(window: window, playback: playback)
+                    try await catalogueBrowse.run(window: window, playback: playback, rendersOnMainActor: rendersOnMainActor)
                 }
             #endif
             if highlight { model.selectedTrackID = try #require(row?.id) }
@@ -2050,13 +2284,14 @@ private enum ReplayBrowserStart: String {
                 #if os(macOS)
                     if block == 0 { monitor?.renderStart = ReplayLayoutSample() }
                 #endif
-                _ = playback.core.renderOffline(frames: 512)
+                if rendersOnMainActor { _ = playback.core.renderOffline(frames: 512) }
                 #if os(macOS)
                     if block == 0 { monitor?.renderEnd = ReplayLayoutSample() }
                 #endif
                 try await Task.sleep(for: .milliseconds(3))
             }
             #if os(macOS)
+                try await cue?.waitForClockedCue()
                 if let libraryHold {
                     await model.flushNativeMusicLoads()
                     #expect(playback.core.snapshot()?.a.phase == .ready)
@@ -2194,6 +2429,19 @@ private enum ReplayBrowserStart: String {
             if preview != display.waveform.count { #expect(parked.invalidated) }
             print("Parked waveform initial=\(preview ?? 0) full=\(display.waveform.count) changed=\(parked.invalidated)")
         }
+        #if os(macOS)
+            if let audio = clockedAudio, let reference = clockedReference {
+                audio.stop()
+                playback.setClockedReplayOutput(false)
+                reference.playback.setClockedReplayOutput(false)
+                clockedAudio = nil
+                try audio.report()
+                let counts = reference.playback.core.streamingSummary()
+                #expect(counts.sourceReadMisses == 0 && counts.missingOutputFrames == 0 && counts.ioErrors == 0)
+                reference.stopAudio()
+                await reference.finishForShutdown()
+            }
+        #endif
         let summary = playback.core.streamingSummary()
         if !provider.savedCatalogue.items.isEmpty {
             #expect(model.musicLibraryCatalog?.items.count == provider.savedCatalogue.items.count)

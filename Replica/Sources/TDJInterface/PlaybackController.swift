@@ -132,8 +132,14 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private var preparingSliceSources: [DeckID: SliceSource] = [:]
     private var slicePreparationPlays: [DeckID: UInt64] = [:]
     public private(set) var outputActive = false
+    var headphoneCueReadback: ((UInt32) -> Void)?
     #if os(macOS)
         private var timingActivity: PlaybackTimingActivity?
+
+        func setClockedReplayOutput(_ active: Bool) {
+            precondition(offline && engine == nil && nativeSource == nil)
+            outputActive = active
+        }
     #endif
     public var playbackTimingActivityActive: Bool? {
         #if os(macOS)
@@ -1209,7 +1215,13 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     func startControlMaintenance() {
         guard controlMaintenanceTimer == nil else { return }
         controlMaintenanceTimer = ControlMaintenanceTimer { [weak self] in
-            MainActor.assumeIsolated { self?.maintainControlState() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.maintainControlState()
+                if self.outputActive, let readback = self.headphoneCueReadback, let mask = self.core.headphoneCueMask {
+                    readback(mask)
+                }
+            }
         }
     }
     private func appendMessage(_ message: TransportAcknowledgement) {

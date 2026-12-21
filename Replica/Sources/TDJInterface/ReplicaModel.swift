@@ -1354,6 +1354,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             analysisHints = (try? NativeAnalysisHints.load(from: hintsURL)) ?? .init()
         }
         self.playback = try playback ?? PlaybackController()
+        self.playback.headphoneCueReadback = { [weak self] mask in
+            self?.controlDisplay.updateHeadphoneCues(mask)
+        }
         if let startedAt = storeAccess.performanceSessionStart {
             let url = root.appendingPathComponent(PerformanceRecommendationHistory.filename)
             recommendationHistory = PerformanceRecommendationHistory.restore(try? Data(contentsOf: url), for: startedAt)

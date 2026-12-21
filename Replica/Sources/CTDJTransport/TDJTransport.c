@@ -10616,6 +10616,26 @@ uint64_t tdj_rendered_output_frame(const tdj_engine *e) {
     return atomic_load_explicit(&e->published_frame, memory_order_relaxed);
 }
 
+bool tdj_read_headphone_cues(const tdj_engine *e, uint32_t *deck_mask) {
+    if (!e || !deck_mask)
+        return false;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        uint64_t before = atomic_load(&e->snapshot_sequence);
+        if (before & 1)
+            continue;
+        int decks = atomic_load(&e->published_extra) ? TDJ_DECK_COUNT : 2;
+        uint32_t mask = 0;
+        for (int i = 0; i < decks; ++i)
+            if (atomic_load(&e->published[i].cue))
+                mask |= UINT32_C(1) << i;
+        if (before == atomic_load(&e->snapshot_sequence)) {
+            *deck_mask = mask;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, double *position, double *frames_per_second,
                                 uint64_t *jump_revision) {
     if (!e || deck < 0 || deck >= TDJ_DECK_COUNT || !position || !frames_per_second || !jump_revision)

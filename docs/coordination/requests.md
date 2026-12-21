@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1326 | Audio continuity and cue response | Measure the headphone signal on a clocked renderer and show its cue state sooner. | [The private Mac replay](r1326-clocked-headphone-cue.md) matched 8,515,584 stereo master frames and reduced late repeat cue reports from 8/12 to 1/12. The worst first headphone buffer took 22.09 ms. The first cue deadline and physical A10X acceptance remain open. |
 | R1325 | Waveform continuity and UI response | Use a ready full waveform index on the first draw after handoff. | [The private Mac comparison](r1325-waveform-index-handoff.md) removed 14 opening redraws. First cue deadlines and physical A10X acceptance remain open. |
 | R1324 | UI response and background work | Skip full waveform indexes after their last caller cancels. | [The Mac trial](r1324-abandoned-waveform-indexes.md) skipped the queued work and matched the real waveform ranges. Held first cues over 16.67 ms rose from one to two. [R1325](r1325-waveform-index-handoff.md) traced reuse across the Mac handoff. Physical A10X acceptance remains open. |
 | R1323 | Sustained audio performance | Preserve exact timing for severe faults after the callback list fills. | [The report](r1323-late-callback-timing.md) retains the largest additional sample-clock gap and deadline excess. Device overhead and eight-hour acceptance remain open. |
