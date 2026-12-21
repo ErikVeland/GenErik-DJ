@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, arrangement readouts.** [R1316](r1316-arrangement-readout-restore.md) published the header within 0.46 ms of the saved sections. The main cue handler waited longer in all four first-load pairs. The app keeps the existing readout timing.
+
 **22 December, overview section paint.** [R1315](r1315-overview-section-paint.md) used six masks for 168 sections. The grouped paint changed quiet waveform detail, used more CPU in the isolated render and left all first cues late. The app keeps the existing paint path.
 
 **22 December, cue timing.** [R1314](r1314-cue-deadline-witness.md) measured the first cue on a worker, the main queue and the native command queue. All eight first cues reached the native queue before 16.67 ms. All eight SwiftUI observations exceeded that limit.
