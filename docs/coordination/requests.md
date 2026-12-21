@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1288 | UI response and saved preparation | Read and publish the saved arrangement during native deck loading. | [The private Mac replay](r1288-saved-arrangement-at-load.md) restored sections and cues at commit in all eight first loads. First queue gaps grew in every pair and the worst reached 30.66 ms. The app keeps the existing restore path. A10X acceptance remains open. |
 | R1287 | UI response | Observe readiness and keylock in the deck header controls. | [The private Mac trial](r1287-deck-header-controls.md) reduced held repeat queue gaps over 16.67 ms from 15 to eight in the main comparison. A closed first cue took 25.29 ms in the repeat. The app keeps the current header. A10X acceptance remains open. |
 | R1286 | Load response and audio continuity | Allocate the native playback buffer while publishing the deck. | [The private Mac comparison](r1286-native-asset-overlap.md) shortened the worst held first commit by 7.25 ms. The worst held first queue gap grew by 4.15 ms. The app keeps the existing path. A10X acceptance remains open. |
 | R1285 | Load response and audio continuity | Reuse the local file reader that supplies the audio format and frame count. | [The Mac replay](r1285-local-decoder-reader.md) matched all 768 openings and reduced median first mix decoder time from 4.079 to 3.846 ms. The worst held first queue gap increased. A10X acceptance remains open. |
