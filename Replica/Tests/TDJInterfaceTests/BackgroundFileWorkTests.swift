@@ -370,3 +370,49 @@ private func artworkFixture() throws -> URL {
     #expect(observations.values.prefix(2) == [-1, -1])
     #expect(observations.allBackground)
 }
+
+@Test @MainActor func artworkSkipsAbandonedQueuedCoversAndRetriesARevisitedRow() async throws {
+    let observations = WorkObservations()
+    let gate = WorkGate()
+    let fixture: URL
+    if let path = ProcessInfo.processInfo.environment["TDJ_ARTWORK_CANCEL_SOURCE"] {
+        let cover = try #require(await ArtworkThumbnails.embeddedArtwork(URL(fileURLWithPath: path)))
+        fixture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try cover.write(to: fixture)
+        print("Queued artwork replay embedded bytes=\(cover.count)")
+    } else {
+        fixture = try artworkFixture()
+    }
+    defer { try? FileManager.default.removeItem(at: fixture) }
+    let abandoned = URL(fileURLWithPath: "/artwork/abandoned.png")
+    let revisited = URL(fileURLWithPath: "/artwork/revisited.png")
+    let cache = ArtworkThumbnails { url in
+        if url == fixture {
+            observations.record(1)
+            gate.pause()
+        } else {
+            observations.record(url == abandoned ? 2 : 3)
+        }
+        return ArtworkThumbnails.decodeThumbnail(fixture)
+    }
+    let active = Task { await cache.load(fixture) }
+    defer { gate.release() }
+    await gate.waitUntilPaused()
+    let left = Task { await cache.load(abandoned) }
+    let previous = Task { await cache.load(revisited) }
+    for _ in 0..<100 where await cache.pendingCount < 3 {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(await cache.pendingCount == 3)
+    left.cancel()
+    previous.cancel()
+    let again = Task { await cache.load(revisited) }
+    gate.release()
+    #expect(await active.value != nil)
+    #expect(await left.value == nil)
+    #expect(await previous.value == nil)
+    let image = try #require(await again.value?.image)
+    #expect(await cache.load(revisited)?.image === image)
+    #expect(observations.values == [1, 3])
+    #expect(observations.allBackground && !gate.timedOut)
+}

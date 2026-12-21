@@ -1,5 +1,6 @@
 import AVFoundation
 import ImageIO
+import os
 import SwiftUI
 import TDJCore
 
@@ -77,34 +78,63 @@ actor ArtworkThumbnails {
     }
     private var cache: [ArtworkSource: ArtworkThumbnail] = [:]
     private var order: [ArtworkSource] = []
-    private var pending: [ArtworkSource: Task<ArtworkThumbnail?, Never>] = [:]
+    private struct Read {
+        let demand: ReadDemand
+        let task: Task<ArtworkThumbnail?, Never>
+    }
+    private var pending: [ArtworkSource: Read] = [:]
+    var pendingCount: Int { pending.count }
+
+    /**
+     * Shares one queued read until its last caller leaves or the worker starts it.
+     */
+    private final class ReadDemand: Sendable {
+        private struct State {
+            var readers = 1
+            var started = false
+        }
+        private let state = OSAllocatedUnfairLock(initialState: State())
+
+        func join() -> Bool {
+            state.withLock {
+                guard $0.readers > 0 else { return false }
+                $0.readers += 1
+                return true
+            }
+        }
+
+        func leave() {
+            state.withLock {
+                if !$0.started { $0.readers -= 1 }
+            }
+        }
+
+        func start() -> Bool {
+            state.withLock {
+                guard $0.readers > 0 else { return false }
+                $0.started = true
+                return true
+            }
+        }
+    }
 
     func load(_ url: URL) async -> ArtworkThumbnail? { await load(ArtworkSource(file: url)) }
     func load(_ source: ArtworkSource) async -> ArtworkThumbnail? {
         if let cached = cache[source] { return cached }
-        if let task = pending[source] { return await task.value }
-        let worker = self.worker
-        let decode = self.decode
-        let task = Task.detached(priority: .background) { () -> ArtworkThumbnail? in
-            if let file = source.file, let decoded = await worker.run({ decode(file) }) {
-                return .init(source: source, image: decoded.image)
-            }
-            let native = await Self.nativeArtwork(source.native)
-            if let data = native.data,
-                let image = await worker.run({ Self.thumbnail(data) })
-            {
-                return .init(source: source, image: image)
-            }
-            let asset = native.asset ?? source.asset
-            for url in [asset, source.managedAsset].compactMap({ $0 }) {
-                if let data = await Self.embeddedArtwork(url), let image = await worker.run({ Self.thumbnail(data) }) {
-                    return .init(source: source, image: image)
-                }
-            }
-            return nil
+        guard !Task.isCancelled else { return nil }
+        let read: Read
+        if let existing = pending[source], existing.demand.join() {
+            read = existing
+        } else {
+            read = startRead(source)
+            pending[source] = read
         }
-        pending[source] = task
-        let result = await task.value
+        let result = await withTaskCancellationHandler {
+            await read.task.value
+        } onCancel: {
+            read.demand.leave()
+        }
+        guard pending[source]?.demand === read.demand else { return result }
         pending[source] = nil
         if let result {
             cache[source] = result
@@ -112,6 +142,30 @@ actor ArtworkThumbnails {
             if order.count > capacity { cache[order.removeFirst()] = nil }
         }
         return result
+    }
+
+    private func startRead(_ source: ArtworkSource) -> Read {
+        let demand = ReadDemand()
+        let worker = self.worker
+        let decode = self.decode
+        let task = Task.detached(priority: .background) { () -> ArtworkThumbnail? in
+            let initial: (image: CGImage?, asset: URL?)? = await worker.run {
+                guard demand.start() else { return nil }
+                if let file = source.file, let decoded = decode(file) { return (decoded.image, nil) }
+                let native = Self.nativeArtwork(source.native)
+                return (native.data.flatMap { Self.thumbnail($0) }, native.asset)
+            }
+            guard let initial else { return nil }
+            if let image = initial.image { return .init(source: source, image: image) }
+            let asset = initial.asset ?? source.asset
+            for url in [asset, source.managedAsset].compactMap({ $0 }) {
+                if let data = await Self.embeddedArtwork(url), let image = await worker.run({ Self.thumbnail(data) }) {
+                    return .init(source: source, image: image)
+                }
+            }
+            return nil
+        }
+        return Read(demand: demand, task: task)
     }
 
     // ImageIO source creation and decoding both stay inside the enforced queue block.
@@ -144,7 +198,7 @@ actor ArtworkThumbnails {
         for item in artwork { if let data = try? await item.load(.dataValue), !data.isEmpty { return data } }
         return nil
     }
-    static func nativeArtwork(_ source: MusicLibrarySource?) async -> (data: Data?, asset: URL?) {
+    static func nativeArtwork(_ source: MusicLibrarySource?) -> (data: Data?, asset: URL?) {
         #if os(iOS)
             guard let source, source.platform == .iosMusic, let id = UInt64(source.persistentID),
                 MPMediaLibrary.authorizationStatus() == .authorized
