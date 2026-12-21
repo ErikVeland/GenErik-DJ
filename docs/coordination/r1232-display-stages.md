@@ -41,7 +41,7 @@ The later waveform update also needs a check. On 418 three gaps of 59.90 to 70.7
 
 ## Separate registration from display work
 
-On 409 the longest transport delay was 16,401.79 ms on load 14. Registration started at 874.54 ms. The load request followed at 16,232.69 ms. The longest display gap on that load was 174.44 ms and ended at 169.88 ms.
+On 409 the longest transport delay was 16,401.79 ms on load 14. The app requested registration at 874.54 ms and requested the deck load at 16,232.69 ms. The report has no separate registration start or finish for that load. The longest display gap was 174.44 ms and ended at 169.88 ms.
 
 On 20 of 24 loads the longest gap crossed selection and ended at the first callback after mount. The other four crossed the load and transport requests. On 414 all 24 longest gaps crossed selection. All 24 ended before the Music request.
 

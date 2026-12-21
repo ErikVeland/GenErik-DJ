@@ -39,7 +39,7 @@ swift test --package-path Replica --no-parallel --jobs 2 --disable-automatic-res
 
 On the worst 418 load, main thread 259 published pending state at 0.36 ms. Mount followed at 48.86 and the next display callback at 101.15. Music received its request at 101.36. Worker 79875 started decoding at 129.85. Worker 84755 finished the preview at 170.01. The main thread mounted the waveform at 207.47 and committed transport at 282.49. A callback cannot establish when pixels appeared or sound began.
 
-Investigate browser dismissal, layout and display work first. Keep source opening and file work independent of UI updates. A separate 409 load took about 16.4 seconds to commit. Registration waited about 15.36 seconds for history writes while the worst display gap was about 174 ms. The reported 13-second screen freeze still lacks a matching trace. Keep stress cleanup outside the real selection interval.
+Investigate browser dismissal, layout and display work first. Keep source opening and file work independent of UI updates. A separate 409 load took about 16.4 seconds to commit. About 15.36 seconds elapsed from the registration request to the deck load request. The trace showed the library saving history during the replay. The worst display gap on that load was about 174 ms. The reported 13-second screen freeze still lacks a matching trace. Keep stress cleanup outside the real selection interval.
 
 ### What changed on the Mac
 

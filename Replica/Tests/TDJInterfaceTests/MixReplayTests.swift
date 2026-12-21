@@ -795,7 +795,9 @@ private enum ReplayBrowserStart: String {
             // Copy metadata to a disposable workspace. The provider opens only the local replay files.
             let directory = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_LIBRARY"]
             let registeredID = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_REGISTERED"]
+            let holdLibrary = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_HOLD_LIBRARY"] == "1"
             try #require(registeredID == nil || directory != nil)
+            try #require(!holdLibrary || (windowed && registeredID != nil))
             if let directory {
                 let saved = URL(fileURLWithPath: directory, isDirectory: true)
                 let workspace = try WorkspaceStore(root: root)
@@ -998,6 +1000,21 @@ private enum ReplayBrowserStart: String {
                         try #require(model.selectedTrackID == (highlight ? row?.id : nil))
                     }
                 }
+                var libraryRelease: DispatchSemaphore?
+                let libraryHold: Task<Bool, Never>?
+                if holdLibrary && ordinal == 0 {
+                    let service = try await model.service
+                    let entered = AsyncStream<Void>.makeStream()
+                    let release = DispatchSemaphore(value: 0)
+                    libraryRelease = release
+                    libraryHold = Task.detached {
+                        await service.holdRegistration(entered: entered.continuation, release: release)
+                    }
+                    for await _ in entered.stream {}
+                } else {
+                    libraryHold = nil
+                }
+                defer { libraryRelease?.signal() }
                 let monitor = windowed ? ReplayMainQueue(measureRefreshes: refreshDuringLoad) : nil
                 // Follow the playback monitor cadence while the other deck advances offline.
                 var refreshes: [ReplayRefresh] = []
@@ -1048,6 +1065,17 @@ private enum ReplayBrowserStart: String {
                 #endif
                 try await Task.sleep(for: .milliseconds(3))
             }
+            #if os(macOS)
+                if let libraryHold {
+                    await model.flushNativeMusicLoads()
+                    #expect(playback.core.snapshot()?.a.phase == .ready)
+                    libraryRelease?.signal()
+                    libraryRelease = nil
+                    let releasedByReplay = await libraryHold.value
+                    #expect(releasedByReplay)
+                    print("Replay retained load finished with library held=\(releasedByReplay)")
+                }
+            #endif
             let flushStarted = ProcessInfo.processInfo.systemUptime
             await model.flushWrites()
             let writesFinished = ProcessInfo.processInfo.systemUptime
