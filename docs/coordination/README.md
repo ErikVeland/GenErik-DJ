@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, detail waveform cursors.** [R1264](r1264-detail-waveform-observation.md) matched all 24 renders. Held repeat gaps over 16.67 ms rose from six to 19 per 28 loads. The app keeps the current detail cursor.
+
 **21 December, overview markers.** [R1263](r1263-stripe-observation.md) keeps the parked deck's marker quiet when the peer moves. All 64 revised simulated cues met 16.67 ms. A first queue gap after commit reached 24.08 ms.
 
 **21 December, archived sections.** [R1262](r1262-archived-arrangement-cache.md) restored sections and actionable cues for 57 exact recordings. Ten caches needed a distinct ID for a split section. The reopened copy has 1,896 usable arrangements.
