@@ -48,11 +48,12 @@ final class PCMStreamWorker: @unchecked Sendable {
     init(pointer: OpaquePointer, savedLoops: Bool = false) {
         state = State(pointer: pointer, savedLoops: savedLoops)
     }
-    func wake() {
+    func wake(afterService: (@Sendable () -> Void)? = nil) {
         let state = state
         state.queue.async(qos: .userInitiated, flags: .enforceQoS) {
             state.start()
             state.service()
+            afterService?()
         }
     }
     func dispose() {
@@ -169,7 +170,14 @@ extension PCMAsset {
         let ticket = try sourceRequest(targets, generation: generation, reserve: reserve)
         var delivered = false
         defer { if !delivered { tdj_asset_release_preparation(pointer, ticket) } }
-        worker.wake()
+        var waitingForFirstPass: AsyncStream<Void>?
+        if case .opening = reserve, nextSourceRequest == 1 {
+            let (stream, continuation) = AsyncStream<Void>.makeStream()
+            waitingForFirstPass = stream
+            worker.wake { continuation.finish() }
+        } else {
+            worker.wake()
+        }
         while true {
             try Task.checkCancellation()
             try whileWaiting()
@@ -179,7 +187,12 @@ extension PCMAsset {
                 delivered = true
                 return ticket
             }
-            try await Task.sleep(for: .milliseconds(5))
+            if let firstPass = waitingForFirstPass {
+                for await _ in firstPass {}
+                waitingForFirstPass = nil
+            } else {
+                try await Task.sleep(for: .milliseconds(5))
+            }
         }
     }
     @MainActor public func requestOptionalWarming(_ targets: [PCMSourceTarget], generation: UInt64) throws -> UInt64 {

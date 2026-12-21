@@ -10,11 +10,15 @@ import Testing
 
 private final class LiveSyncReadGate: @unchecked Sendable {
     private let decoder: DecodedAudioSource
+    private let pauseFrom: UInt64
     private let condition = NSCondition()
     private var paused = false
     private var waiting = false
 
-    init(decoder: DecodedAudioSource) { self.decoder = decoder }
+    init(decoder: DecodedAudioSource, pauseFrom: UInt64 = 3 * 44_100) {
+        self.decoder = decoder
+        self.pauseFrom = pauseFrom
+    }
 
     func makeAsset(frames: UInt64, rate: Double, outputRate: Double) throws -> PCMAsset {
         var config = tdj_stream_config(output_rate: outputRate, forward_seconds: 2, backward_seconds: 1,
@@ -53,13 +57,13 @@ private final class LiveSyncReadGate: @unchecked Sendable {
 
     func read(_ first: UInt64, count: UInt32, into stereo: UnsafeMutablePointer<Float>) -> Int32 {
         condition.lock()
-        if paused && first >= 3 * 44_100 {
+        if paused && first >= pauseFrom {
             waiting = true
             let deadline = Date().addingTimeInterval(5)
             while paused && condition.wait(until: deadline) {}
             waiting = false
         }
-        let expired = paused && first >= 3 * 44_100
+        let expired = paused && first >= pauseFrom
         condition.unlock()
         guard !expired else { return TDJ_STREAM_IO_ERROR.rawValue }
         do {
@@ -70,6 +74,39 @@ private final class LiveSyncReadGate: @unchecked Sendable {
 }
 
 @Suite(.serialized) struct StreamedPlaybackIntegrationTests {
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func openingReadAheadCancelsWhileTheFirstReadIsHeld() async throws {
+        let (streamed, reference, root, track, store) = try await fixture()
+        let url = store.mediaDirectory.appendingPathComponent(track.mediaFilename)
+        let gate = try LiveSyncReadGate(decoder: .file(url: url), pauseFrom: 0)
+        defer {
+            gate.setPaused(false)
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let rate = track.analysis.sampleRate
+        let asset = try gate.makeAsset(frames: UInt64(track.analysis.frameCount), rate: rate, outputRate: rate)
+        gate.setPaused(true)
+        let first = Task {
+            try await asset.prepareOpeningSource(.init(position: 0), generation: 1, decodedFrames: 22_050)
+        }
+        defer { first.cancel() }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !gate.hasWaitingRead && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try #require(gate.hasWaitingRead)
+        first.cancel()
+        await #expect(throws: CancellationError.self) { try await first.value }
+        #expect(gate.hasWaitingRead)
+
+        gate.setPaused(false)
+        let replacement = try await asset.prepareOpeningSource(.init(position: 0), generation: 2, decodedFrames: 22_050)
+        defer { asset.releaseSourcePreparation(replacement) }
+        #expect(tdj_asset_prepare_status(asset.pointer, replacement) == TDJ_STREAM_READY.rawValue)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor
     func traktorProSettingsReviewSavesAMemoryLoopForExactRecall() async throws {
         let (streamed, reference, root, track, store) = try await fixture()
