@@ -1,6 +1,7 @@
 import Foundation
 
 private final class LibraryBrowserStorage: Sendable {
+    let version = UUID()
     let entries: [LibraryBrowserEntry]
     let allEntries: [LibraryBrowserEntry]
     let rows: [String: Int]
@@ -47,6 +48,7 @@ private final class LibraryBrowserStorage: Sendable {
 
 public struct LibraryBrowserProjection: Sendable {
     private let storage: LibraryBrowserStorage
+    package var version: UUID { storage.version }
     public var entries: [LibraryBrowserEntry] { storage.entries }
     public var allEntries: [LibraryBrowserEntry] { storage.allEntries }
     public var groups: [CollectionGroup] { storage.groups }

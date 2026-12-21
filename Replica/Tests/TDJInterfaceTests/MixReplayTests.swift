@@ -822,12 +822,15 @@ private final class ReplayRead: @unchecked Sendable {
 
         @MainActor private final class ReplayCatalogueBrowse {
             enum Mode: String { case stationary, scroll }
+            enum RowRendering: String { case inline, retained }
 
             private let mode: Mode
             private let pages: Int
             private let stepIntervalMS: Int?
+            private let rowRendering: RowRendering?
             private var rows: Set<String> = []
             private var reads = 0
+            private var rowBuilds = 0
 
             init?(environment: [String: String]) throws {
                 guard let mode = environment["TDJ_MIX_REPLAY_BROWSE"] else { return nil }
@@ -841,12 +844,33 @@ private final class ReplayRead: @unchecked Sendable {
                 } else {
                     stepIntervalMS = nil
                 }
+                rowRendering = try environment["TDJ_MIX_REPLAY_ROW_RENDERING"].map {
+                    try #require(RowRendering(rawValue: $0))
+                }
             }
 
             func begin() {
                 LibraryRowBackground.replayRead = { [weak self] id in
                     self?.reads += 1
                     self?.rows.insert(id)
+                }
+                if let rowRendering {
+                    BrowserView.replayBuildsRowsInline = rowRendering == .inline
+                    BrowserView.replaySongRowRead = { [weak self] _ in self?.rowBuilds += 1 }
+                }
+            }
+
+            func end() {
+                LibraryRowBackground.replayRead = nil
+                BrowserView.replayBuildsRowsInline = false
+                BrowserView.replaySongRowRead = nil
+            }
+
+            func beginLoad() { rowBuilds = 0 }
+
+            func reportLoad(_ load: Int) {
+                if let rowRendering {
+                    print("Mac song row builds load=\(load) rendering=\(rowRendering.rawValue) count=\(rowBuilds)")
                 }
             }
 
@@ -1545,7 +1569,7 @@ private enum ReplayBrowserStart: String {
                     try #require(windowed && registered != nil && browserStart == .expanded && detailCommand && selection == true)
                     catalogueBrowse.begin()
                 }
-                defer { if catalogueBrowse != nil { LibraryRowBackground.replayRead = nil } }
+                defer { catalogueBrowse?.end() }
             #endif
             if ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WAIT_FOR_HISTORY"] == "1" {
                 let started = ProcessInfo.processInfo.systemUptime
@@ -1699,6 +1723,9 @@ private enum ReplayBrowserStart: String {
                 defer { refresh?.cancel() }
                 layoutProbe?.begin()
                 if timing?.refreshNumber == nil { cue?.schedule(model: model, pass: pass) }
+                #if DEBUG
+                    catalogueBrowse?.beginLoad()
+                #endif
                 let selection = windowed ? ReplayLayoutSample() : nil
                 monitor?.selection = selection
             #endif
@@ -1837,6 +1864,7 @@ private enum ReplayBrowserStart: String {
                 try layoutProbe?.report(from: start, through: writesFinished, load: ordinal)
                 #if DEBUG
                     if ordinal == 0 { catalogueBrowse?.report("load") }
+                    catalogueBrowse?.reportLoad(ordinal)
                     if let closedCatalogue, let catalogueRevision, let window {
                         try await settleWindow(milliseconds: 250)
                         try #require(!model.browserVisible)

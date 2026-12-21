@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, retained song rows.** [R1299](r1299-retained-song-rows.md) removed 148 row builds during a closed-browser refresh. At the original scroll cadence the worst held first queue gap fell from 37.30 to 29.57 ms. The first cue delay and A10X freeze remain open.
+
 **22 December, first selection profile.** [R1298](r1298-first-selection-profile.md) reproduced a 36.42 ms first queue gap after browsing and an injected catalogue refresh. The trace found clipped song rows building before pending mount and host layout after it.
 
 **22 December, closed browser.** [R1297](r1297-closed-catalogue-requests.md) defers song projection while the retained tablet browser is closed. The private Mac replay applies the new catalogue on reopen. The first selection interval and the A10X freeze remain open.

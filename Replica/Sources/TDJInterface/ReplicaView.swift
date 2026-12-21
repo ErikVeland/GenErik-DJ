@@ -1299,7 +1299,7 @@ struct WaveformView: View, Equatable {
     }
 }
 
-struct LoadDeckTargets {
+struct LoadDeckTargets: Equatable, Sendable {
     var upper = DeckID.a
     var lower = DeckID.b
 

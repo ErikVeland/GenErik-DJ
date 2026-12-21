@@ -39,6 +39,28 @@ private let selectedTeal = Color(red: 0.17, green: 0.45, blue: 0.5)
     }
 }
 
+private struct LibrarySongRowOptions: Equatable, Sendable {
+    let selectionMark: Bool?
+    let showsTempoAndKey: Bool
+    let keyNotation: KeyNotation
+    let loadTargets: LoadDeckTargets?
+}
+
+@MainActor private struct LibrarySongRow<Content: View>: View, Equatable {
+    let modelID: ObjectIdentifier
+    let projectionVersion: UUID
+    let entryID: String
+    let options: LibrarySongRowOptions
+    let render: (LibrarySongRowOptions) -> Content
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.modelID == rhs.modelID && lhs.projectionVersion == rhs.projectionVersion
+            && lhs.entryID == rhs.entryID && lhs.options == rhs.options
+    }
+
+    var body: some View { render(options) }
+}
+
 // Observe song requests here. A new registration can then start a refresh without rebuilding the browser.
 @MainActor struct LibrarySongRequest: ViewModifier {
     let request: () -> LibraryBrowserRequest?
@@ -58,6 +80,10 @@ private let selectedTeal = Color(red: 0.17, green: 0.45, blue: 0.5)
 }
 
 struct BrowserView: View {
+    #if os(macOS) && DEBUG
+        static var replayBuildsRowsInline = false
+        static var replaySongRowRead: ((String) -> Void)?
+    #endif
     @AppStorage(BrowserSettings.keyNotationKey) private var keyNotation = KeyNotation.openKey
     @Bindable var model: ReplicaModel
     var importAudio: () -> Void = {}
@@ -485,13 +511,22 @@ struct BrowserView: View {
         }
     #endif
 
-    private func songRow(_ entry: LibraryBrowserEntry) -> some View {
-        HStack(spacing: 12) {
-            if selecting {
+    private func songRowOptions(_ entry: LibraryBrowserEntry) -> LibrarySongRowOptions {
+        .init(selectionMark: selecting ? selection.contains(entry.membershipID) : nil,
+              showsTempoAndKey: layout.listShowsTempoAndKey, keyNotation: keyNotation,
+              loadTargets: displayedSection == .playlists && entry.canLoad && !selecting ? rowLoadTargets : nil)
+    }
+
+    private func songRow(_ entry: LibraryBrowserEntry, options: LibrarySongRowOptions) -> some View {
+        #if os(macOS) && DEBUG
+            Self.replaySongRowRead?(entry.id)
+        #endif
+        return HStack(spacing: 12) {
+            if let checked = options.selectionMark {
                 Button {
                     if !selection.insert(entry.membershipID).inserted { selection.remove(entry.membershipID) }
                 } label: {
-                    Image(systemName: selection.contains(entry.membershipID) ? "checkmark.circle.fill" : "circle")
+                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                 }.accessibilityLabel("Select \(entry.title)")
             }
             Button {
@@ -520,10 +555,10 @@ struct BrowserView: View {
                         }
                     }
                     Spacer(minLength: 4)
-                    if layout.listShowsTempoAndKey {
+                    if options.showsTempoAndKey {
                         HStack(spacing: 3) {
                             Image(systemName: "music.note")
-                            Text(entry.key.map(keyNotation.format) ?? "—")
+                            Text(entry.key.map(options.keyNotation.format) ?? "—")
                         }.foregroundStyle(KeyColour.colour(entry.key)).frame(width: 70, alignment: .leading)
                         HStack(spacing: 3) {
                             Image(systemName: "waveform.path.ecg")
@@ -531,20 +566,20 @@ struct BrowserView: View {
                         }.foregroundStyle(PerformancePalette.text).frame(width: 90, alignment: .leading)
                     } else {
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(entry.key.map(keyNotation.format) ?? "—").foregroundStyle(KeyColour.colour(entry.key))
+                            Text(entry.key.map(options.keyNotation.format) ?? "—").foregroundStyle(KeyColour.colour(entry.key))
                             Text(entry.bpm.map { String(format: "%.1f", $0) } ?? "—").foregroundStyle(
                                 PerformancePalette.secondaryText)
                         }.font(.system(size: 12).monospacedDigit())
                     }
                 }.contentShape(Rectangle())
             }
-            if displayedSection == .playlists && entry.canLoad && !selecting {
+            if let targets = options.loadTargets {
                 Menu {
-                    Button("Load to deck \(rowLoadTargets.upper.rawValue.uppercased())") {
-                        model.loadLibraryEntry(entry, deck: rowLoadTargets.upper)
+                    Button("Load to deck \(targets.upper.rawValue.uppercased())") {
+                        model.loadLibraryEntry(entry, deck: targets.upper)
                     }
-                    Button("Load to deck \(rowLoadTargets.lower.rawValue.uppercased())") {
-                        model.loadLibraryEntry(entry, deck: rowLoadTargets.lower)
+                    Button("Load to deck \(targets.lower.rawValue.uppercased())") {
+                        model.loadLibraryEntry(entry, deck: targets.lower)
                     }
                 } label: {
                     Image(systemName: "arrow.down.to.line").frame(width: 44, height: 44)
@@ -553,6 +588,25 @@ struct BrowserView: View {
         }.padding(.horizontal, 12).frame(height: 57).background(
             LibraryRowBackground(model: model, id: entry.id)
         ).overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.6)).frame(height: 1) }
+    }
+
+    @ViewBuilder private func projectedSongRow(_ entry: LibraryBrowserEntry, version: UUID) -> some View {
+        let options = songRowOptions(entry)
+        #if os(macOS) && DEBUG
+            if Self.replayBuildsRowsInline {
+                songRow(entry, options: options)
+            } else {
+                retainedSongRow(entry, version: version, options: options)
+            }
+        #else
+            retainedSongRow(entry, version: version, options: options)
+        #endif
+    }
+
+    private func retainedSongRow(_ entry: LibraryBrowserEntry, version: UUID, options: LibrarySongRowOptions) -> some View {
+        LibrarySongRow(modelID: ObjectIdentifier(model), projectionVersion: version, entryID: entry.id, options: options) {
+            songRow(entry, options: $0)
+        }.equatable()
     }
     private func select(_ entry: LibraryBrowserEntry) {
         model.selectedTrackID = entry.id
@@ -876,7 +930,7 @@ extension BrowserView {
         } else if snapshotProjection != nil {
             // ImageRenderer does not draw scroll views or lazy rows; snapshots list their few rows directly.
             VStack(spacing: 0) {
-                ForEach(visibleEntries(in: 0..<entryCount)) { songRow($0).padding(.bottom, 1) }
+                ForEach(visibleEntries(in: 0..<entryCount)) { songRow($0, options: songRowOptions($0)).padding(.bottom, 1) }
                 Spacer(minLength: 0)
             }
         } else {
@@ -887,8 +941,9 @@ extension BrowserView {
                     LazyVStack(spacing: 0) {
                         Color.clear.frame(height: 0).id("librarySongsTop").accessibilityHidden(true)
                         ForEach(LibraryBrowserRows(count: entryCount).indices, id: \.self) { index in
-                            if let entry = visibleEntries(in: index..<(index + 1)).first {
-                                songRow(entry).padding(.bottom, 1).id(entry.id)
+                            if let projection, projection.entries.indices.contains(index) {
+                                let entry = projection.entries[index]
+                                projectedSongRow(entry, version: projection.version).padding(.bottom, 1).id(entry.id)
                             } else {
                                 Color.clear.frame(height: LibraryBrowserRowWindow.rowHeight)
                             }
