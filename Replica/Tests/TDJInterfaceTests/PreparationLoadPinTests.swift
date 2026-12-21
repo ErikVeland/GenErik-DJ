@@ -505,6 +505,30 @@ func preparationPinObsoleteAcceptedLoadIsRestoredWhenLatestReplacementFails(free
     await f.model.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func preparationPinReloadDoesNotPublishUnchangedCues(withTraktor: Bool) async throws {
+    let f = try pinTestFixture()
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    if withTraktor {
+        try await pinTestCatalogue(f.model)
+        f.model.adoptLibrary(try await f.model.service.reuseTraktorPreparationForExistingTracks())
+    }
+    let stored = try #require(f.model.library.track(id: f.a.id))
+    try #require((stored.traktorPreparation != nil) == withTraktor)
+    await pinTestLoad(f.model, f.a)
+    let firstLoad = try #require(f.model.loadIdentity(.a))
+    let cues = f.model.performance.cues[f.a.id]
+    if withTraktor { try #require(cues?[2] != nil) }
+    let generation = f.model.localCueInputGeneration
+
+    f.model.load(trackID: f.a.id, deck: .a)
+    #expect(f.model.loadIdentity(.a) != firstLoad)
+    #expect(f.model.localCueInputGeneration == generation)
+    await f.model.playbackLoads?.value
+    #expect(f.model.performance.cues[f.a.id] == cues)
+    await f.model.finishForShutdown()
+}
+
 @Test @MainActor func preparationPinCancelledWaitStillPublishesTheLaterNativeAcceptance() async throws {
     let f = try pinTestFixture()
     defer { try? FileManager.default.removeItem(at: f.root) }

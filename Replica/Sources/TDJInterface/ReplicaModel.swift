@@ -1955,7 +1955,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             cancelNativeMusicLoad(deck: deck)
             if deck == .b { performanceHealth.cancelMusicCueLoad() }
         }
-        do { if try performance.installTraktorCues(for: track) { savePerformance() } } catch {
+        do {
+            if let plan = try performance.planTraktorCueChanges(for: track) {
+                performance.applyTraktorCueChanges(plan, trackID: trackID)
+                savePerformance()
+            }
+        } catch {
             status = error.localizedDescription
             onFailure?(error)
             return nil

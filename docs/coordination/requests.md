@@ -6,7 +6,8 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
-| R1247 | UI response | Sample the Mac queue between audio opening and the transport request with scheduled layout. | [Four traces](r1247-scheduled-load-profile.md) locate most first and repeat samples in view updates and layer commits. Check redundant publications around the handoff. |
+| R1248 | UI response | Publish Traktor cues only when the validated import changes the saved state. | [Both reload cases](r1248-unchanged-cue-import.md) kept the cue generation stable. The Mac replay timing stayed mixed. Verify physical response on the A10X after the hold. |
+| R1247 | UI response | Sample the Mac queue between audio opening and the transport request with scheduled layout. | [Four traces](r1247-scheduled-load-profile.md) locate most first and repeat samples in view updates and layer commits. [R1248](r1248-unchanged-cue-import.md) removes one redundant publication. |
 | R1246 | UI response | Separate scheduled and forced layout in the Mac replay. | [The matched runs](r1246-scheduled-layout-replay.md) found less layout CPU through commit in scheduled mode. The longest scheduled gap still reached 24.24 ms. Trace from the audio return to the transport request. |
 | R1245 | UI response | Measure view bodies and host layout during the first queue gaps. | [The Mac probe](r1245-view-body-profile.md) measured about 4.4 ms of host layout and constraints after commit. Check the remaining graph and layer work. Trace natural layout in a separate diagnostic. |
 | R1244 | UI response | Refresh cue displays only for decks that hold the changed recording. | [Five Mac checks](r1244-cue-display.md) verified cue updates and reload. Timing stayed mixed across layouts. Check physical controls and both displays on A10X after the hold. |

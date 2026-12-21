@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, cue imports.** [R1248](r1248-unchanged-cue-import.md) skips publication when the cue import leaves the saved state unchanged. The tests retained edited keys and deleted cues. Replay timing remained mixed.
+
 **21 December, load handoff.** [R1247](r1247-scheduled-load-profile.md) found view graph or layer work in 65 of 68 first-load samples between the load and transport requests. The Mac used scheduled layout.
 
 **21 December, scheduled layout.** [R1246](r1246-scheduled-layout-replay.md) added a separate Mac replay mode. The first layout pass used about 1.5 ms of CPU. One queue gap before transport still reached 24.24 ms.

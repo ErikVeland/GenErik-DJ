@@ -88,7 +88,14 @@ public struct PerformancePreparation: Codable, Sendable {
     public var traktorCueHistory: [String: TraktorPreparationImportHistory]? = nil
     public var gridCueTracks: Set<String>? = []
     @discardableResult public mutating func installTraktorCues(for track: Track) throws -> Bool {
-        guard let original = track.traktorPreparation else { return false }
+        guard let plan = try planTraktorCueChanges(for: track) else { return false }
+        applyTraktorCueChanges(plan, trackID: track.id)
+        return true
+    }
+
+    /// Returns a validated plan when the saved cue state changes.
+    package func planTraktorCueChanges(for track: Track) throws -> TraktorPreparationMergePlan? {
+        guard let original = track.traktorPreparation else { return nil }
         let existing = cues[track.id] ?? [:]
         let history =
             traktorCueHistory?[track.id]
@@ -98,12 +105,15 @@ public struct PerformancePreparation: Codable, Sendable {
         let changed =
             cues[track.id] != plan.cues || traktorCueHistory?[track.id] != plan.history
             || gridCueTracks?.contains(track.id) != true
-        cues[track.id] = plan.cues
+        return changed ? plan : nil
+    }
+
+    package mutating func applyTraktorCueChanges(_ plan: TraktorPreparationMergePlan, trackID: String) {
+        cues[trackID] = plan.cues
         if traktorCueHistory == nil { traktorCueHistory = [:] }
-        traktorCueHistory?[track.id] = plan.history
+        traktorCueHistory?[trackID] = plan.history
         if gridCueTracks == nil { gridCueTracks = [] }
-        gridCueTracks?.insert(track.id)
-        return changed
+        gridCueTracks?.insert(trackID)
     }
     public init() {}
     /// First-free allocation is a development policy. Existing cues and deliberate deletions survive reload.
