@@ -2,7 +2,9 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
-**21 December, Mac work resumed.** [R1236](r1236-arrangement-read.md) records the local replay inputs and the saved-cue read during waveform handoff. The iPad and campaign holds continue.
+**21 December, retained mix.** [R1237](r1237-browser-replay.md) restores the private replay and locates the repeat-load browser cost in first layout. The iPad and campaign holds continue.
+
+**21 December, saved cues.** [R1236](r1236-arrangement-read.md) shares one saved-cue read during waveform handoff.
 
 **21 December, second Mac.** [R1235 handover](r1235-mix-handoff.md) covers the replay, pool matching and remaining A10X checks.
 

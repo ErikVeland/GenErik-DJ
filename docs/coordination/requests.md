@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1237 | UI response | Isolate browser dismissal with the retained mix and peer loop. | [Both Mac run orders](r1237-browser-replay.md) locate the repeat cost in first layout. Check the geometry updates and the later first-load gap separately. |
 | R1236 | UI response | Share a saved-cue read through the waveform update. | [Second Mac checks](r1236-arrangement-read.md). Repeat with the retained mix and verify physical response after the hold. |
 | R1235 | Handover | Prepare the second Mac for analysis. | [Replay results and next checks](r1235-mix-handoff.md). Verify transfer and repeat on the second Mac. |
 | R1234 | Touch response | Reject stale scrolling waveform touches after a cancelled selection. | [All four stale touches kept the playhead at zero](r1234-waveform-contact.md). Verify a held finger and a fresh cue during a load on the A10X after the hold. |

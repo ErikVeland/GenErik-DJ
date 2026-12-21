@@ -524,6 +524,11 @@ private final class ReplayRead: @unchecked Sendable {
                     + renderStart.interval(since: mounted, name: "checks") + " "
                     + renderEnd.interval(since: renderStart, name: "render") + " "
                     + firstTick.interval(since: renderEnd, name: "dispatch"))
+                if let selection {
+                    print("Mac callback after selection load=\(load) "
+                        + firstTick.interval(since: selection, name: "total") + " "
+                        + firstTick.interval(since: mounted, name: "afterLayout"))
+                }
             }
             let worst = Self.longestInterval(ticks: ticks, start: start, end: commit, endingAfter: start)
             print("Mac main queue load=\(load) callbacks=\(worst.count) "
@@ -601,6 +606,10 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
     }
 }
 
+private enum ReplayBrowserStart: String {
+    case expanded, closed
+}
+
 @Test func replayLibraryCommandBalancesPositionAndPrecedingCommand() {
     for start in 0..<4 {
         let commands = (0..<16).map { ReplayLibraryCommand.ordered(pass: $0, start: start) }
@@ -632,6 +641,10 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
     #else
         let windowed = false
     #endif
+    let browserStart = try ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_BROWSER"].map { value in
+        try #require(ReplayBrowserStart(rawValue: value))
+    }
+    try #require(browserStart == nil || windowed)
     var referenceFile: ReplaySource?
     var mixes = [ReplaySource]()
     for file in files {
@@ -821,6 +834,7 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
             let useDetail = command?.detail ?? detailCommand
             let useSavedIDs = command.map { !$0.detail } ?? savedIDs
             let highlight = command?.highlight ?? selection ?? detailCommand
+            try #require(browserStart != .closed || (!highlight && !useDetail))
             if let command {
                 print("Replay command load=\(ordinal) route=\(command) cueBefore=\(model.controlDisplay[.b].mixer.cue)")
             }
@@ -834,8 +848,19 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
             #if os(macOS)
                 if let window {
                     window.contentView?.layoutSubtreeIfNeeded()
+                    if let browserStart {
+                        // Give both cases the same time with the expanded browser before selection.
+                        try await settleWindow(milliseconds: 350)
+                        try #require(model.browserVisible)
+                        if browserStart == .closed { model.browserVisible = false }
+                        window.contentView?.layoutSubtreeIfNeeded()
+                    }
                     try await settleWindow(milliseconds: 350)
                     window.contentView?.layoutSubtreeIfNeeded()
+                    if let browserStart {
+                        try #require(model.browserVisible == (browserStart == .expanded))
+                        print("Replay browser load=\(ordinal) state=\(browserStart.rawValue)")
+                    }
                     if useDetail || useSavedIDs || highlight {
                         try #require(model.selectedTrackID == (highlight ? row?.id : nil))
                     }
@@ -858,7 +883,7 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
                 defer { refresh?.cancel() }
                 if timing?.refreshNumber == nil { cue?.schedule(model: model, pass: pass) }
                 let selection = windowed ? ReplayLayoutSample() : nil
-                if refreshDuringLoad { monitor?.selection = selection }
+                monitor?.selection = selection
             #endif
             if let detail { model.loadLibraryEntry(detail, deck: .a) }
             else if let savedID { model.load(trackID: savedID, deck: .a) }
