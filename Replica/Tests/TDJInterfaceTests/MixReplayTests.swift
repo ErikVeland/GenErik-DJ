@@ -720,6 +720,141 @@ private enum ReplayBrowserStart: String {
     case expanded, closed
 }
 
+#if os(macOS)
+    /// Reads the first incoming headphone signal while an identical control plays the peer loop.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIRST_AUDIO"] == "1"))
+    @MainActor func retainedMixReachesHeadphonesWhilePeerLoopStaysExact() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let fixture = try #require(environment["TDJ_MIX_REPLAY_FIXTURE"])
+        let sources = try JSONDecoder().decode([ReplaySource].self, from: Data(contentsOf: URL(fileURLWithPath: fixture)))
+        let mix = try #require(sources.first { $0.frames > 100_000_000 })
+        let peer = try #require(sources.first { $0.frames < 100_000_000 })
+        for source in [mix, peer] {
+            let opening = try await source.compareOpening()
+            try #require(opening.sameLength && opening.sameOpening)
+        }
+        let delay = try #require(Int(environment["TDJ_MIX_REPLAY_SOURCE_DELAY_MS"] ?? "100"))
+        try #require(delay >= 0)
+        let browser = try #require(ReplayBrowserStart(rawValue: environment["TDJ_MIX_REPLAY_BROWSER"] ?? "expanded"))
+        let retained = URL(fileURLWithPath: try #require(environment["TDJ_MIX_REPLAY_LIBRARY"]), isDirectory: true)
+        let registeredID = try #require(environment["TDJ_MIX_REPLAY_REGISTERED"])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try WorkspaceStore(root: root.appendingPathComponent("trial"))
+        for name in ["library.json", "Waveforms", "Arrangements"] {
+            try FileManager.default.copyItem(at: retained.appendingPathComponent(name),
+                                             to: store.root.appendingPathComponent(name))
+        }
+        let provider = ReplayProvider(sourceWait: delay > 0 ? (.milliseconds(delay), [mix.url]) : nil)
+        let catalogueFile = retained.appendingPathComponent("catalog.json")
+        provider.savedCatalogue = try JSONDecoder().decode(MusicLibraryCatalog.self, from: Data(contentsOf: catalogueFile))
+        let item = try #require(provider.savedCatalogue.items.first { $0.id == registeredID })
+        try #require(item.isOnDevice && item.assetURL == mix.url)
+        let trial = try ReplicaModel(root: store.root, playback: PlaybackController(offline: true),
+                                     musicLibraryProvider: provider, usesIPadRecommendationHistory: true)
+        let control = try ReplicaModel(root: root.appendingPathComponent("control"),
+                                       playback: PlaybackController(offline: true), musicLibraryProvider: ReplayProvider())
+        trial.musicLibraryCatalog = provider.savedCatalogue
+        _ = try #require(trial.preparedTrack(for: item))
+        let peerItem = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "reference"),
+            title: "Peer", artist: "", duration: Double(peer.frames) / 44100, assetURL: peer.url, availability: .available)
+        for model in [trial, control] {
+            model.loadNativeMusic(peerItem, deck: .b)
+            await model.flushWrites()
+            let track = try #require(model.track(.b))
+            let trace = try #require(model.performanceHealth.report.nativeLoads.last)
+            try #require(trace.audioFingerprint == peer.fingerprint)
+            try model.playback.perform(.loop, deck: .b, value: 0, end: track.analysis.sampleRate * 4)
+            await model.playback.flushSourcePreparations()
+            try model.playback.core.setMixer(.crossfader, value: 1)
+            try model.playback.core.setMixer(.monitor, value: 1)
+            try model.playback.core.setMixer(.cueBlend, value: 0)
+            try model.playback.core.setMixer(.cue, value: 1, deck: .a)
+            try model.playback.core.setMixer(.cue, value: 0, deck: .b)
+            model.pressPlay(deck: .b)
+            await model.flushTransportRequests()
+        }
+        let frames = 512
+        let blockTime = Duration.seconds(Double(frames) / trial.playback.core.sampleRate)
+        var peerSignal = false
+        func renderPair() throws -> Int? {
+            let actual = trial.playback.core.renderBusesOffline(frames: frames)
+            let expected = control.playback.core.renderBusesOffline(frames: frames)
+            try #require(actual.left == expected.left && actual.right == expected.right, "Peer master output differs.")
+            if !peerSignal { peerSignal = expected.left.contains { $0 != 0 } || expected.right.contains { $0 != 0 } }
+            return actual.cueLeft.indices.first { max(abs(actual.cueLeft[$0]), abs(actual.cueRight[$0])) >= 0.0001 }
+        }
+        for _ in 0..<32 { try #require(try renderPair() == nil) }
+        try #require(peerSignal)
+        trial.refreshPlayback()
+        let initial = try #require(trial.playback.core.snapshot()?.b)
+        try #require(initial.phase == .playing && initial.loopEnabled)
+        let window = try makeReplayWindow(model: trial, cue: nil, layoutProbe: nil)
+        defer { window.contentView = nil }
+        let clock = ContinuousClock()
+        for pass in 0..<2 {
+            trial.showLibrary(fullyExpanded: true)
+            window.contentView?.layoutSubtreeIfNeeded()
+            if browser == .closed { trial.browserVisible = false }
+            var lastAudiblePrerollBlock: Int?
+            for block in 0..<32 {
+                if try renderPair() != nil { lastAudiblePrerollBlock = block }
+                try await clock.sleep(for: blockTime)
+            }
+            // The warm pass can start with the previous deck's stop fade.
+            try #require(pass > 0 || lastAudiblePrerollBlock == nil)
+            try #require(lastAudiblePrerollBlock.map { $0 < 24 } ?? true, "Headphones did not settle before selection.")
+            trial.refreshPlayback()
+            try #require(trial.browserVisible == (browser == .expanded))
+            let before = try #require(trial.playback.core.snapshot()?.a)
+            try #require(!before.phase.active)
+            trial.loadNativeMusic(item, deck: .a)
+            trial.setMixer(.cue, value: 1, deck: .a)
+            let play = ProcessInfo.processInfo.systemUptime
+            trial.pressPlay(deck: .a)
+            try #require(trial.hasPendingPlay(.a))
+            var firstAudio: (time: Double, frame: Int)?
+            var renderedFrames = 0
+            var nextBlock = clock.now
+            let deadline = nextBlock + .seconds(3)
+            while clock.now < deadline, firstAudio == nil {
+                let time = ProcessInfo.processInfo.systemUptime
+                if let frame = try renderPair() { firstAudio = (time, renderedFrames + frame) }
+                renderedFrames += frames
+                nextBlock += blockTime
+                if firstAudio == nil { try await clock.sleep(until: nextBlock) }
+            }
+            let output = try #require(firstAudio, "Incoming mix never reached the headphone bus.")
+            let state = try #require(trial.playback.core.snapshot())
+            try #require(state.a.generation != before.generation && state.a.phase == .playing)
+            try #require(state.b.generation == initial.generation && state.b.phase == .playing && state.b.loopEnabled)
+            await trial.flushNativeMusicLoads()
+            let trace = try #require(trial.performanceHealth.report.nativeLoads.last)
+            try #require(trace.audioFingerprint == mix.fingerprint)
+            try #require(trace.stages.contains { $0.name == "registrationReused" })
+            let selected = try #require(trace.stages.first?.uptimeSeconds)
+            let committed = try #require(trace.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
+            let resolved = try #require(trace.stages.first { $0.name == "sourceResolved" }?.uptimeSeconds)
+            try #require(output.time >= committed && committed >= play)
+            if delay > 0 { try #require(play <= resolved) }
+            for _ in 0..<32 { _ = try renderPair() }
+            print("First mix output browser=\(browser.rawValue) delayMS=\(delay) pass=\(pass) "
+                + "selectionToCommitMS=\((committed - selected) * 1000) playToHeadphonesMS=\((output.time - play) * 1000) "
+                + "commitToHeadphonesMS=\((output.time - committed) * 1000) cueFrame=\(output.frame) "
+                + "identicalMasterFrames=\(renderedFrames + 32 * frames) "
+                + "lastAudiblePrerollBlock=\(lastAudiblePrerollBlock.map(String.init) ?? "none")")
+            trial.pressPlay(deck: .a)
+            await trial.flushTransportRequests()
+        }
+        for model in [trial, control] {
+            let counts = model.playback.core.streamingSummary()
+            #expect(counts.sourceReadMisses == 0 && counts.missingOutputFrames == 0 && counts.ioErrors == 0)
+        }
+        await trial.finishForShutdown()
+        await control.finishForShutdown()
+    }
+#endif
+
 @Test func replayLibraryCommandBalancesPositionAndPrecedingCommand() {
     for start in 0..<4 {
         let commands = (0..<16).map { ReplayLibraryCommand.ordered(pass: $0, start: start) }
