@@ -63,6 +63,12 @@ struct DeckTimeValues: Equatable {
 }
 
 @MainActor @Observable final class DeckControlDisplay {
+    private struct TrackCues: Equatable {
+        let trackID: String
+        let values: [Int: PerformanceCue]
+    }
+
+    private var trackCues: TrackCues?
     private(set) var phase: PlaybackPhase = .empty
     private(set) var braking = false
     private(set) var pendingPlay = false
@@ -87,6 +93,16 @@ struct DeckTimeValues: Equatable {
     @ObservationIgnored private var tempoBPM: Double?
     @ObservationIgnored private(set) var waveformStartFrame: Double = 0
     let mixer = MixerControlDisplay()
+
+    func cues(for trackID: String) -> [Int: PerformanceCue] {
+        guard let trackCues, trackCues.trackID == trackID else { return [:] }
+        return trackCues.values
+    }
+
+    func updateCues(_ values: [Int: PerformanceCue], trackID: String?) {
+        let next = values.isEmpty ? nil : trackID.map { TrackCues(trackID: $0, values: values) }
+        if trackCues != next { trackCues = next }
+    }
 
     func updateTime(frame: Double, scale: DeckTimeScale) {
         sourceFrame = frame

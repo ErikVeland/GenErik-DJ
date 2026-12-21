@@ -92,7 +92,7 @@ struct ScrollingOverlayState: Equatable {
         pending = model.pendingNativeSelection[deck] != nil
         frozen = model.frozen.contains(deck)
         hints = mixingHints && !pending && !editing ? model.controlDisplay[deck].waveformHints : nil
-        cues = !frozen && model.hotcuePadsVisible.contains(deck) ? model.performance.cues[trackID] ?? [:] : [:]
+        cues = !frozen && model.hotcuePadsVisible.contains(deck) ? model.controlDisplay[deck].cues(for: trackID) : [:]
     }
 }
 

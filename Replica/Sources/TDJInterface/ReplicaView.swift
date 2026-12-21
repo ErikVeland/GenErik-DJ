@@ -1095,7 +1095,7 @@ struct DeckRailButtonStyle: ButtonStyle {
                     span: Double(track.analysis.frameCount), overview: true)
             }.overlay {
                 if model.hotcuePadsVisible.contains(deck) {
-                    OverviewCueFlags(model: model, track: track).padding(.bottom, controlInset)
+                    OverviewCueFlags(model: model, deck: deck, track: track).padding(.bottom, controlInset)
                 }
             }.overlay(alignment: .leading) {
                 StripeViewportMarker(

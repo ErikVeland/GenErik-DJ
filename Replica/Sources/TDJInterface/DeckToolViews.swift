@@ -110,10 +110,11 @@ struct HotcuePadRow: View {
     var body: some View {
         let deleting = model.hotcueDeleting.contains(deck)
         let control = model.controlDisplay[deck]
+        let cues = model.track(deck).map { control.cues(for: $0.id) } ?? [:]
         let heldStoredLoop = model.usesHeldStoredLoopPad(deck: deck, phase: control.phase, braking: control.braking)
         HStack(spacing: 6) {
             ForEach(0..<8, id: \.self) { slot in
-                let cue = model.track(deck).flatMap { model.performance.cues[$0.id]?[slot] }
+                let cue = cues[slot]
                 let title =
                     "\(deleting ? "Delete" : cue == nil ? "Set" : "Recall") hotcue \(slot + 1) \(cue?.sectionName ?? "") on deck \(deck.rawValue.uppercased())"
                 if let cue, !deleting, cue.loopEnd == nil || heldStoredLoop {

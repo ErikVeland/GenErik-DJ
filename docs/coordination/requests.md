@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1244 | UI response | Refresh cue displays only for decks that hold the changed recording. | [Five Mac checks](r1244-cue-display.md) verified cue updates and reload. Timing stayed mixed across layouts. Check physical controls and both displays on A10X after the hold. |
 | R1243 | UI response | Test a file URL hint when the deck queues a cue save. | [The hint removed four main-thread lookups](r1243-cue-save-path.md). The first queue gap grew in six of eight pairs. Keep the existing cue saver. |
 | R1242 | UI response | Sample the main thread in the first gap after transport commit. | [The four retained captures](r1242-first-gap-profile.md) locate view updates and layer commits. Isolate the changes that follow section and cue publication. |
 | R1241 | UI response | Test whether skipping empty section paths shortens the first queue gap after commit. | [Three of four pairs had a longer first gap](r1241-empty-waveform-paths.md). Keep the current drawing and sample the main thread during the gap. |

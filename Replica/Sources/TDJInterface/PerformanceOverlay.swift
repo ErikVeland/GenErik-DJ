@@ -11,7 +11,7 @@ import TDJCore
 
     var body: some View {
         let cues: [Int: PerformanceCue] = model.hotcuePadsVisible.contains(deck)
-            ? model.track(deck).flatMap { model.performance.cues[$0.id] } ?? [:]
+            ? model.track(deck).map { model.controlDisplay[deck].cues(for: $0.id) } ?? [:]
             : [:]
         let isFrozen = model.frozen.contains(deck)
         let showsEffectRows = isFrozen && !model.editing.contains(deck)
@@ -92,10 +92,11 @@ import TDJCore
 
 struct OverviewCueFlags: View {
     @Bindable var model: ReplicaModel
+    let deck: DeckID
     let track: Track
     var body: some View {
         Canvas { context, size in
-            let cues = model.performance.cues[track.id] ?? [:]
+            let cues = model.controlDisplay[deck].cues(for: track.id)
             for slot in cues.keys.sorted() {
                 guard let cue = cues[slot] else { continue }
                 let x = cue.frame / max(1, Double(track.analysis.frameCount)) * size.width

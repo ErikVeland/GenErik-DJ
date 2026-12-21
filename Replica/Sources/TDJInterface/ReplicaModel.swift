@@ -31,7 +31,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var arrangementWriters: [String: CoalescingFileWriter<ArrangementCache>] = [:]
     @ObservationIgnored private(set) var localCueInputGeneration: UInt64 = 0
     public var performance = PerformancePreparation() {
-        didSet { localCueInputGeneration &+= 1 }
+        didSet {
+            localCueInputGeneration &+= 1
+            for (deck, trackID) in loaded {
+                controlDisplay[deck].updateCues(performance.cues[trackID] ?? [:], trackID: trackID)
+            }
+        }
     }
     var analysisConfiguration: AnalysisConfiguration { performance.tempoDetectionRange.configuration }
     let recoveryState = RecoveryState()
@@ -193,10 +198,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         didSet {
             if loaded != oldValue { gridSyncDeckGeneration.withLock { $0 &+= 1 } }
             for deck in DeckID.allCases where loaded[deck] != oldValue[deck] {
+                let trackID = loaded[deck]
                 loadedTrackCache[deck] = nil
-                deckTrackIDs[deck] = loaded[deck]
+                deckTrackIDs[deck] = trackID
+                let cues = trackID.flatMap { performance.cues[$0] } ?? [:]
+                controlDisplay[deck].updateCues(cues, trackID: trackID)
                 updateWaveformPreparation(deck)
-                if loaded[deck] != nil { lastLoadedDeck = deck }
+                if trackID != nil { lastLoadedDeck = deck }
             }
         }
     }

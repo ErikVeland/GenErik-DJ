@@ -779,6 +779,12 @@ private enum ReplayBrowserStart: String {
                 model.toggleHotcuePads(deck: .a)
                 print("Replay hotcue pads on deck A")
             }
+            let withPeerPads = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_PEER_HOTCUES"] == "1"
+            if withPeerPads {
+                try #require(windowed)
+                model.toggleHotcuePads(deck: .b)
+                print("Replay hotcue pads on deck B")
+            }
             let window = windowed ? try makeReplayWindow(model: model, cue: cue) : nil
             // Advance the offline loop during the existing wait for the window to settle.
             func settleWindow(milliseconds: Int) async throws {
@@ -931,6 +937,7 @@ private enum ReplayBrowserStart: String {
             try #require(state.a.phase == .ready && report.deck == .a)
             #if os(macOS)
                 if withPads { #expect(model.hotcuePadsVisible.contains(.a)) }
+                if withPeerPads { #expect(model.hotcuePadsVisible.contains(.b)) }
             #endif
             #expect(state.b.generation == before.generation && state.b.phase == .playing && state.b.loopEnabled)
             #expect(!peerRead.invalidated)

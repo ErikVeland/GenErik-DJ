@@ -20,6 +20,51 @@ private final class DisplayChangeCounter: @unchecked Sendable {
     }
 }
 
+@Test @MainActor func hotcueDisplayObservesItsRecordingAcrossDeckChanges() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    let incoming = "incoming"
+    let peer = "peer"
+    let manualCue = PerformanceCue(frame: 10)
+    model.performance.cues[peer] = [3: manualCue]
+    model.loaded = [.a: incoming, .b: peer]
+    model.hotcuePadsVisible = [.a, .b]
+
+    func cues(_ deck: DeckID, _ id: String) -> [Int: PerformanceCue] {
+        ScrollingOverlayState(model: model, deck: deck, trackID: id, mixingHints: false).cues
+    }
+    let incomingChanges = DisplayChangeCounter()
+    let peerChanges = DisplayChangeCounter()
+    withObservationTracking { _ = cues(.a, incoming) } onChange: { incomingChanges.changed() }
+    withObservationTracking { _ = cues(.b, peer) } onChange: { peerChanges.changed() }
+
+    let sectionCue = PerformanceCue(frame: 20, sectionName: "Break")
+    model.performance.cues[incoming] = [0: sectionCue]
+    #expect(incomingChanges.value == 1 && peerChanges.value == 0)
+    #expect(cues(.a, incoming) == [0: sectionCue] && cues(.b, peer) == [3: manualCue])
+
+    model.loaded[.b] = incoming
+    #expect(cues(.b, peer).isEmpty && cues(.b, incoming) == [0: sectionCue])
+    let sharedA = DisplayChangeCounter()
+    let sharedB = DisplayChangeCounter()
+    withObservationTracking { _ = cues(.a, incoming) } onChange: { sharedA.changed() }
+    withObservationTracking { _ = cues(.b, incoming) } onChange: { sharedB.changed() }
+    var replacement = model.performance
+    replacement.quantize = 4
+    model.performance = replacement
+    #expect(sharedA.value == 0 && sharedB.value == 0)
+    replacement.cues[incoming] = nil
+    model.performance = replacement
+    #expect(sharedA.value == 1 && sharedB.value == 1)
+    #expect(cues(.a, incoming).isEmpty && cues(.b, incoming).isEmpty)
+
+    model.loaded[.b] = peer
+    #expect(cues(.b, peer) == [3: manualCue])
+    model.loaded[.b] = nil
+    #expect(cues(.b, peer).isEmpty)
+}
+
 @Test @MainActor func controlDisplayDoesNotPublishAdvancingClockOrMeterPeaks() throws {
     let core = try SampleTransport()
     let asset = try PCMAsset(
