@@ -188,10 +188,20 @@
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
-        func titleRows() throws -> [CGFloat] {
+        let toolbarHeight = 60.0
+        let largeHandles = UserDefaults.standard.bool(forKey: DeckToolSettings.largePanelHandles)
+        let handle = max(22, PanelHandleMetrics(expanded: largeHandles).extent)
+        let dock = PerformanceDockGeometry(width: size.width, height: size.height - toolbarHeight - handle)
+        func titleRows(dockVisible: Bool) throws -> [CGFloat] {
             host.layoutSubtreeIfNeeded()
             let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
+            for button in [dock.aButtons[0], dock.bButtons[0]] {
+                try checkDeckGlyph(
+                    Text("FX").font(.system(size: 22, weight: .heavy)), name: "Dock FX",
+                    in: bitmap, width: size.width,
+                    center: CGPoint(x: button.midX, y: toolbarHeight + button.midY), visible: dockVisible)
+            }
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.minimumTextHeight = 0.005
@@ -202,14 +212,14 @@
                 return result.boundingBox.midY * size.height
             }.sorted()
         }
-        let closed = try titleRows()
+        let closed = try titleRows(dockVisible: true)
         try #require(closed.count == 2)
         #expect(closed[1] - closed[0] > size.height / 3)
         model.showLibrary(fullyExpanded: true)
         let presentation = try #require(model.currentLibraryLoadPresentation())
-        #expect(try titleRows() != closed)
+        #expect(try titleRows(dockVisible: false) != closed)
         model.revealDeck(for: presentation)
-        let restored = try titleRows()
+        let restored = try titleRows(dockVisible: true)
         #expect(!model.browserVisible)
         #expect(restored.count == 2)
         for (old, new) in zip(closed, restored) { #expect(abs(old - new) < 2) }

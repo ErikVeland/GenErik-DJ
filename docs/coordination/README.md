@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, dock display.** [Moving the dock cut redraws from 24 layers to one](r1223-dock-position.md). Both display changes reduced long gaps on the Mac. The worst cue delay rose to 59.18 ms.
+
 **21 December, hotcue display.** [The hidden pads stopped marking 16 labels for redraw](r1222-first-callback.md). Late cues fell from 18 to 14 per 384 Mac loads. The worst revised queue gap was 44.30 ms.
 
 **21 December, missing sections.** [The reader now requests sections for an empty arrangement](r1221-empty-sections.md). It restored all 138 temporary crate copies and kept the same 19 flags.

@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1223 | UI response | Move the right dock with the decks when the library expands. | [Both changes cut long gaps from 116 to 45 per 384 Mac loads](r1223-dock-position.md). Each version missed nine cues. Trace the longer waits and check physical control on the A10X after the hold. |
 | R1222 | UI response | Measure the first screen update and avoid redrawing hidden hotcue labels. | [The Mac recorded 84 long gaps per 384 loads, down from 139](r1222-first-callback.md). Later gaps rose from nine to twelve. Check dock updates and verify on A10X after the hold. |
 | R1221 | Pool matching | Request sections when a saved arrangement has none. | [All 266 empty copies recovered in each reply order](r1221-empty-sections.md). The Mac kept the locked landmarks. Check actual file contents and matches after the hold. |
 | R1220 | UI response | Pair each long queue interval with main thread CPU samples and record load threads. | [48 of 51 long gaps began at selection](r1220-queue-samples.md). All 192 reads ran on a worker. Isolate layout and first callback work. Verify on A10X after the hold. |

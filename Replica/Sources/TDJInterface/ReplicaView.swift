@@ -475,7 +475,7 @@ private let surface = PerformancePalette.panel
                                 geometry: PerformanceDockGeometry(
                                     width: space.size.width, height: layoutHeight,
                                     deckBoundary: split.handle.midY, edgeAligned: innerPhone))
-                                .opacity(hiddenDecks ? 0 : 1)
+                                .offset(y: hiddenDecks ? -layoutHeight : 0).clipped()
                                 .allowsHitTesting(!hiddenDecks).accessibilityHidden(hiddenDecks)
                         }
                     }.frame(width: space.size.width, height: workspaceSize.height, alignment: .topLeading).environment(
