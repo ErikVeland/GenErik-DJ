@@ -755,6 +755,58 @@ private final class ReplayRead: @unchecked Sendable {
     }
 
     #if DEBUG
+        @MainActor private final class ReplayClosedCatalogue {
+            enum Mode: String { case control, paused }
+            private let mode: Mode
+            private var starts: [UInt64: Int] = [:]
+            private var publications: [UInt64: Int] = [:]
+
+            init?(environment: [String: String]) throws {
+                guard let mode = environment["TDJ_MIX_REPLAY_CLOSED_CATALOGUE"] else { return nil }
+                self.mode = try #require(Mode(rawValue: mode))
+            }
+
+            func begin() {
+                LibrarySongRequest.replayKeepsClosedRequests = mode == .control
+                LibrarySongRequest.replayEvent = { [weak self] request, event in
+                    switch event {
+                    case .started: self?.starts[request.catalogueVersion, default: 0] += 1
+                    case .published: self?.publications[request.catalogueVersion, default: 0] += 1
+                    }
+                }
+            }
+
+            func end() {
+                LibrarySongRequest.replayEvent = nil
+                LibrarySongRequest.replayKeepsClosedRequests = false
+            }
+
+            func refresh(_ model: ReplicaModel) throws -> UInt64 {
+                try #require(!model.browserVisible)
+                model.musicLibraryCatalog = try #require(model.musicLibraryCatalog)
+                return model.musicLibraryCatalogVersion
+            }
+
+            func checkClosed(revision: UInt64, load: Int) {
+                let expected = mode == .control ? 1 : 0
+                #expect(starts[revision, default: 0] == expected)
+                #expect(publications[revision, default: 0] == expected)
+                print("Mac closed catalogue load=\(load) mode=\(mode.rawValue) revision=\(revision) "
+                    + "started=\(starts[revision, default: 0]) published=\(publications[revision, default: 0])")
+            }
+
+            func checkReopened(revision: UInt64, load: Int) async throws {
+                let deadline = ContinuousClock.now + .seconds(2)
+                while publications[revision, default: 0] == 0, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                #expect(starts[revision, default: 0] == 1)
+                #expect(publications[revision, default: 0] == 1)
+                print("Mac reopened catalogue load=\(load) mode=\(mode.rawValue) revision=\(revision) "
+                    + "started=\(starts[revision, default: 0]) published=\(publications[revision, default: 0])")
+            }
+        }
+
         @MainActor private final class ReplayCatalogueBrowse {
             enum Mode: String { case stationary, scroll }
 
@@ -1455,6 +1507,13 @@ private enum ReplayBrowserStart: String {
         try #require(before.phase == .playing && before.loopEnabled)
         #if os(macOS)
             #if DEBUG
+                let closedCatalogue = try ReplayClosedCatalogue(environment: ProcessInfo.processInfo.environment)
+                if let closedCatalogue {
+                    try #require(windowed && registered != nil && browserStart == .expanded && detailCommand
+                        && model.usesIPadRecommendationHistory)
+                    closedCatalogue.begin()
+                }
+                defer { closedCatalogue?.end() }
                 let catalogueBrowse = try ReplayCatalogueBrowse(environment: ProcessInfo.processInfo.environment)
                 if let catalogueBrowse {
                     try #require(windowed && registered != nil && browserStart == .expanded && detailCommand && selection == true)
@@ -1620,6 +1679,9 @@ private enum ReplayBrowserStart: String {
             if let detail { model.loadLibraryEntry(detail, deck: .a) }
             else if let savedID { model.load(trackID: savedID, deck: .a) }
             else { model.loadNativeMusic(item, deck: .a) }
+            #if os(macOS) && DEBUG
+                let catalogueRevision = try closedCatalogue?.refresh(model)
+            #endif
             #if os(macOS)
                 if selectionLayout != .scheduled, let window, let selection {
                     let returned = selectionLayout == nil ? ReplayLayoutSample() : nil
@@ -1749,6 +1811,14 @@ private enum ReplayBrowserStart: String {
                 try layoutProbe?.report(from: start, through: writesFinished, load: ordinal)
                 #if DEBUG
                     if ordinal == 0 { catalogueBrowse?.report("load") }
+                    if let closedCatalogue, let catalogueRevision, let window {
+                        try await settleWindow(milliseconds: 250)
+                        try #require(!model.browserVisible)
+                        closedCatalogue.checkClosed(revision: catalogueRevision, load: ordinal)
+                        model.showLibrary(fullyExpanded: true)
+                        window.contentView?.layoutSubtreeIfNeeded()
+                        try await closedCatalogue.checkReopened(revision: catalogueRevision, load: ordinal)
+                    }
                 #endif
             #endif
         }

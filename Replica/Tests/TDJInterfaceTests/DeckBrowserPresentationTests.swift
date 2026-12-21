@@ -44,7 +44,8 @@
         var body: some View {
             log.bodyCount += 1
             return Color.clear.modifier(LibrarySongRequest(request: {
-                LibraryBrowserRequest(
+                guard model.browserVisible else { return nil }
+                return LibraryBrowserRequest(
                     revision: model.browserTrackRevision, version: log.version, catalogueVersion: 0, query: "",
                     sort: .title, category: .songs, group: nil, suggestionIDs: nil)
             }) { request in
@@ -59,6 +60,7 @@
     @Test @MainActor func songRefreshReplacesTheRequestWithoutRebuildingItsParent() async throws {
         let (model, root) = try await browserFreezeFixture()
         defer { try? FileManager.default.removeItem(at: root) }
+        model.browserVisible = true
         let log = SongRequestLog()
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 80, height: 32),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -82,6 +84,23 @@
         #expect(second != first)
         #expect(log.started == [first, second])
         #expect(log.cancelled == [first])
+
+        model.browserVisible = false
+        host.layoutSubtreeIfNeeded()
+        for _ in 0..<100 where log.cancelled.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(log.cancelled == [first, second])
+
+        updated.tracks[0].title = "Latest song"
+        model.adoptLibrary(updated.preparingTrackLookup())
+        let latest = model.browserTrackRevision
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(log.started == [first, second])
+
+        model.browserVisible = true
+        host.layoutSubtreeIfNeeded()
+        for _ in 0..<100 where log.started.count < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(log.started == [first, second, latest])
         #expect(log.bodyCount == bodies)
         await model.finishForShutdown()
     }

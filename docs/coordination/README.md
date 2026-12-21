@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, closed browser.** [R1297](r1297-closed-catalogue-requests.md) defers song projection while the retained tablet browser is closed. The private Mac replay applies the new catalogue on reopen. The first selection interval and the A10X freeze remain open.
+
 **22 December, artwork reads.** [R1296](r1296-abandoned-artwork.md) skips queued thumbnail work after its last caller cancels. The private MP3 cover check and 48 paired mix loads passed. Native artwork timing on iPad remains open.
 
 **22 December, song highlight updates.** [R1295](r1295-per-recording-row-selection.md) removed all 148 background evaluations on highlight and 140 during load after a long catalogue walk. It kept the peer audio in 48 paired loads. Immediate first-cue timing remains open.

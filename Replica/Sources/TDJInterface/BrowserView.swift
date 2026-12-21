@@ -41,12 +41,19 @@ private let selectedTeal = Color(red: 0.17, green: 0.45, blue: 0.5)
 
 // Observe song requests here. A new registration can then start a refresh without rebuilding the browser.
 @MainActor struct LibrarySongRequest: ViewModifier {
-    let request: () -> LibraryBrowserRequest
+    let request: () -> LibraryBrowserRequest?
     let refresh: (LibraryBrowserRequest) async -> Void
+    #if os(macOS) && DEBUG
+        enum ReplayEvent { case started, published }
+        static var replayEvent: ((LibraryBrowserRequest, ReplayEvent) -> Void)?
+        static var replayKeepsClosedRequests = false
+    #endif
 
     func body(content: Content) -> some View {
         let current = request()
-        return content.task(id: current) { await refresh(current) }
+        return content.task(id: current) {
+            if let current { await refresh(current) }
+        }
     }
 }
 
@@ -188,6 +195,18 @@ struct BrowserView: View {
             catalogueVersion: model.musicLibraryCatalogVersion, query: query, sort: displayedSort, reversed: reverseSort,
             category: category, group: group, suggestionIDs: nil, hintsVersion: model.browserHintsVersion)
     }
+    private var activeSongRequest: LibraryBrowserRequest? {
+        guard let retainedLibrary, !model.browserVisible, retainedLibrary.isAtClosedStop else { return request }
+        #if os(macOS) && DEBUG
+            if LibrarySongRequest.replayKeepsClosedRequests { return request }
+        #endif
+        #if os(iOS)
+            _ = model.s2BrowserRevision
+            _ = model.s4MK3BridgeStatus
+            if needsFactoryBrowser || !model.s2BrowserCommands.isEmpty { return request }
+        #endif
+        return nil
+    }
     #if os(iOS)
         @State private var s2ScrollID: String?
         @State private var s2RowIndex: Int?
@@ -320,8 +339,11 @@ struct BrowserView: View {
                 detailTab = .match
                 layout.showDetail()
             }
-        }.modifier(LibrarySongRequest(request: { request }) { current in
-            guard !Task.isCancelled, current == request else { return }
+        }.modifier(LibrarySongRequest(request: { activeSongRequest }) { current in
+            guard !Task.isCancelled, current == activeSongRequest, current != displayedRequest else { return }
+            #if os(macOS) && DEBUG
+                LibrarySongRequest.replayEvent?(current, .started)
+            #endif
             if entryCount == 0 { searching = true }
             do {
                 let generation = model.localCueInputGeneration
@@ -339,13 +361,17 @@ struct BrowserView: View {
                         search: current.query, sort: current.sort, reversed: current.reversed, category: current.category, group: current.group,
                         playlists: model.collectionPlaylists.value, previous: projection, hints: hints)
                 }
-                guard !Task.isCancelled, current == request else { return }
+                guard !Task.isCancelled, current == activeSongRequest else { return }
                 if current.resetsScroll(comparedTo: displayedRequest) { projectionToken = UUID() }
                 displayedRequest = current
                 displayedLibraryGeneration = generation
                 projection = result
                 searching = false
+                #if os(macOS) && DEBUG
+                    LibrarySongRequest.replayEvent?(current, .published)
+                #endif
             } catch is CancellationError {} catch {
+                guard !Task.isCancelled, current == activeSongRequest else { return }
                 searching = false
                 model.status = error.localizedDescription
             }
@@ -373,11 +399,13 @@ struct BrowserView: View {
         }
     }
     #if os(iOS)
+        private var needsFactoryBrowser: Bool {
+            model.s4MK3Bridge?.isReceiving == true
+                || model.receivingFactoryControllers.contains(where: { [.d2, .s5, .s8].contains($0) })
+        }
+
         private func publishFactoryBrowser() {
-            guard
-                model.s4MK3Bridge?.isReceiving == true
-                    || model.receivingFactoryControllers.contains(where: { [.d2, .s5, .s8].contains($0) })
-            else { return }
+            guard needsFactoryBrowser else { return }
             guard snapshotProjection != nil || displayedRequest == request, entryCount > 0 else {
                 model.factoryBrowserRows = []
                 return
