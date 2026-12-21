@@ -12,8 +12,10 @@ import UniformTypeIdentifiers
 private let deckBlue = PerformancePalette.cyan
 private let surface = PerformancePalette.panel
 
-@MainActor @Observable private final class WorkspaceLibrary {
+@MainActor @Observable final class WorkspaceLibrary {
     var panel = LibraryPanelState()
+
+    var isAtClosedStop: Bool { !panel.isDragging && panel.extent == 0 }
 }
 
 // Keep the browser actions stable as the surrounding workspace moves.
@@ -21,7 +23,7 @@ private let surface = PerformancePalette.panel
     let model: ReplicaModel
     let library: WorkspaceLibrary
     let isPhone: Bool
-    let retainsClosedBrowser: Bool
+    let keepsBrowserLayout: Bool
     @Binding var importPresented: Bool
     @Binding var traktorImportPresented: Bool
 
@@ -29,7 +31,7 @@ private let surface = PerformancePalette.panel
         BrowserView(
             model: model, importAudio: { importPresented = true },
             linkCollection: { traktorImportPresented = true },
-            retainsClosedBrowser: retainsClosedBrowser,
+            retainedLibrary: keepsBrowserLayout ? library : nil,
             beginHeaderPull: isPhone ? nil : {
                 guard !library.panel.isDragging else { return false }
                 library.panel.beginDrag()
@@ -297,8 +299,8 @@ private let surface = PerformancePalette.panel
                     let layoutHeight = workspace.deckLayoutHeight(
                         keepHiddenLayout: skipLivePanelAnimation && !fourDecks && !library.panel.isDragging)
                     let hiddenDecks = layoutHeight > workspace.deckArea.height
-                    let retainBrowser = skipLivePanelAnimation && !fourDecks
-                        && !library.panel.isDragging && library.panel.extent == 0
+                    let keepsBrowserLayout = skipLivePanelAnimation && !fourDecks
+                    let retainBrowser = keepsBrowserLayout && library.isAtClosedStop
                     let browserHeight = retainBrowser ? library.panel.tabletContentHeight : workspace.libraryArea.height
                     let split = deckSplit.geometry(
                         width: workspace.deckArea.width - 2 * deckInset, height: layoutHeight,
@@ -409,7 +411,7 @@ private let surface = PerformancePalette.panel
                             }
                             WorkspaceBrowser(
                                 model: model, library: library, isPhone: isPhone,
-                                retainsClosedBrowser: retainBrowser,
+                                keepsBrowserLayout: keepsBrowserLayout,
                                 importPresented: $importPresented, traktorImportPresented: $traktorImportPresented
                             ).geometryGroup().environment(\.loadDeckTargets, .init(upper: upper, lower: lower))
                             .frame(height: isPhone ? library.panel.contentHeight : library.panel.tabletContentHeight, alignment: .top)

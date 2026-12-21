@@ -49,7 +49,7 @@ struct BrowserView: View {
     @Bindable var model: ReplicaModel
     var importAudio: () -> Void = {}
     var linkCollection: () -> Void = {}
-    var retainsClosedBrowser = false
+    var retainedLibrary: WorkspaceLibrary?
     @State private var query = ""
     private var hasSearchQuery: Bool { query.contains { !$0.isWhitespace } }
     @State private var sort: CollectionSort? = .title
@@ -899,11 +899,17 @@ extension BrowserView {
     fileprivate func detailPane(width: Double, height: Double) -> some View {
         let header = BrowserDetailHeaderLayout(width: width, height: height)
         let entry = currentSelection
-        let metadata = entry ?? (retainsClosedBrowser ? selection(for: model.dismissedLibrarySelectionID) : nil)
+        let metadata = entry ?? retainedDetailSelection
         return VStack(alignment: .leading, spacing: 0) {
             detailHeader(entry: entry, metadata: metadata, layout: header)
             LibraryPaneContent { detailRecommendations }
         }.background(PerformancePalette.panel).task(id: recommendationKey) { await refreshRecommendations() }
+    }
+
+    /// Keeps the song information while the closed tablet panel clips the detail pane.
+    private var retainedDetailSelection: LibraryBrowserEntry? {
+        guard let id = model.dismissedLibrarySelectionID, retainedLibrary?.isAtClosedStop == true else { return nil }
+        return selection(for: id)
     }
 
     private func detailHeader(

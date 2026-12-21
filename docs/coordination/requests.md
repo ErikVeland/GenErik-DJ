@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1280 | UI response | Observe the closed tablet panel from the song detail pane. | [The Mac replay](r1280-browser-dismissal-observation.md) removed one browser update per load. Late held-source cues fell from 46 of 64 to 15 of 64. The slowest first transport commit rose from 140.87 to 144.46 ms. The original freeze and A10X acceptance remain open. |
 | R1279 | Audio continuity and UI response | Reuse the optional read-ahead ticket when saved cue ranges stay the same. | [The same-binary replay](r1279-reuse-cue-warming.md) removed 72 repeated peer cue requests in the trial. The worst early first cue rose from 15.50 to 20.16 ms. The app uses the original ticket behaviour. The early selection delay remains open. |
 | R1278 | UI response | Skip colour section clips beyond the sampled waveform opening. | [The Mac replay](r1278-waveform-section-bounds.md) matched the targeted pixels. The trial increased the worst first-load cue response with both source timings. The app uses the original renderer. First-load presentation and A10X response remain open. |
 | R1277 | UI response | Measure cue response near and after transport commit on the retained mix. | [The Mac replay](r1277-transport-window-cues.md) found four late first-load cues with the browser expanded. The worst took 25.26 ms. All 64 repeat cues near commit met the limit. Check first-load presentation and physical A10X response. |

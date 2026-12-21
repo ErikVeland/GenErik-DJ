@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, tablet browser dismissal.** [R1280](r1280-browser-dismissal-observation.md) kept the clipped song information and removed one browser update per load. Held-source cues over 16.67 ms fell from 46 of 64 to 15 of 64 in the Mac replay. The slowest first transport commit took 3.59 ms longer.
+
 **22 December, cue read-ahead.** [R1279](r1279-reuse-cue-warming.md) removed repeated peer cue requests in a trial. In the same-binary replay, the first cue took longer in all four pairs. The app uses the original ticket behaviour.
 
 **21 December, waveform colour drawing.** [R1278](r1278-waveform-section-bounds.md) compared clipping only sections near the sampled waveform. The worst held first-load cue rose from 23.26 to 28.45 ms. The app uses the original renderer.
