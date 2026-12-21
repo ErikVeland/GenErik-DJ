@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1268 | Pool matching | Compare the original Mac and iPad identities for paired source paths. | [The audit checked 1,627 paths](r1268-paired-pool-identities.md) and reproduced both identities for four MP3s. The AAC waveform still needs the saved iPad identity. |
 | R1267 | UI response | Locate the watchdog observation cleanup stack in verified mix loads. | [Both saved A10X profiles](r1267-observation-stack-audit.md) showed set copies in the wait for transport. The matching Mac windows had none. Identify the owner in a device trace after the hold. |
 | R1266 | UI response | Observe each headphone badge by recording during deck loads. | [The trial removed unrelated badge updates](r1266-headphone-badge-observation.md). Immediate repeat gaps increased and held repeats reported cues later. The app keeps the current badge. |
 | R1265 | Pool matching | Rebuild missing waveforms from verified local audio in the private transfer. | [The Mac reopened 135 full waveforms](r1265-private-waveform-replay.md), including 35 new caches. One AAC file still needs an exact decoded match. Verify device adoption after the hold. |

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, paired pool identities.** [R1268](r1268-paired-pool-identities.md) checked 1,627 paths with both Mac and iPad archives. One hundred pairs had equal frames and different digests. The Mac reproduced both identities for four MP3s. The remaining AAC still matches only the Mac archive.
+
 **21 December, observation cleanup.** [R1267](r1267-observation-stack-audit.md) found the watchdog set-copy stack in two saved A10X profiles. Within the four matched loads it clustered before transport. The earlier gap after pending mount had no such sample.
 
 **21 December, headphone badges.** [R1266](r1266-headphone-badge-observation.md) removed 256 unrelated observations in a focused check. Immediate repeat gaps over 16.67 ms rose from two to five per 28 loads. The app keeps the current badge.
