@@ -363,6 +363,7 @@ private final class ReplayRead: @unchecked Sendable {
         let last = try #require(entries.last)
         model.performance = saved
         // Repeat the commit check with the marker already in place to isolate lookup from disk writes.
+        let unchangedGeneration = model.localCueInputGeneration
         for pass in 0..<2 {
             var samples: [(Int, UInt64)] = []
             samples.reserveCapacity(entries.count)
@@ -372,6 +373,7 @@ private final class ReplayRead: @unchecked Sendable {
                 samples.append((index, clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start))
             }
             #expect(model.performance.cues == saved.cues)
+            #expect(model.localCueInputGeneration == unchangedGeneration)
             for (index, cpu) in samples { print("Grid check pass=\(pass) index=\(index) cpuNS=\(cpu)") }
         }
         model.synchronizeGridCue(trackID: "absent", grid: last.2)
@@ -379,6 +381,7 @@ private final class ReplayRead: @unchecked Sendable {
         model.synchronizeGridCue(trackID: last.1, grid: try BeatGrid(
             bpm: last.2.bpm, anchorFrame: end, sampleRate: last.2.sampleRate))
         #expect(model.performance.cues == saved.cues)
+        #expect(model.localCueInputGeneration == unchangedGeneration)
         await model.finishForShutdown()
     }
 
@@ -1598,9 +1601,19 @@ private enum ReplayBrowserStart: String {
                 let visible = display.analysis.waveform.count
                 #expect(display.id == saved.id && visible > 0)
                 let sections = model.arrangements[current.id]?.sections.count ?? 0
-                let cues = model.performance.cues[current.id]?.values.filter {
+                let cueBank = model.performance.cues[current.id]
+                let cues = cueBank?.values.filter {
                     $0.category != .grid && $0.fits(before: Double(saved.analysis.frameCount))
                 }.count ?? 0
+                #if os(macOS)
+                    if ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_GRID_CUE"] == "1" {
+                        #expect(saved.traktorPreparation == nil)
+                        let grid = try #require(saved.grid)
+                        let markers = cueBank?.values.filter { $0.category == .grid } ?? []
+                        #expect(markers.map(\.frame) == [grid.anchorFrame])
+                        print("Registered grid cue load=\(ordinal) frame=\(grid.anchorFrame) count=\(markers.count)")
+                    }
+                #endif
                 print("Registered mix load=\(ordinal) bins=\(current.analysis.waveform.count) visible=\(visible) "
                     + "sections=\(sections) cues=\(cues)")
                 if hasArrangement {

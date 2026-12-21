@@ -223,7 +223,8 @@ func cachedSectionCuesFollowTheSavedBarGrid(hasManualCue: Bool, analysedStart: D
     await model.finishForShutdown()
 }
 
-@Test @MainActor func savedSectionCuesWarmOnlyDecksWithThatRecording() async throws {
+@Test(arguments: [false, true]) @MainActor
+func restoredCuesWarmOnlyDecksWithThatRecording(restoreGridCue: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     var project = URL(fileURLWithPath: #filePath)
@@ -247,16 +248,27 @@ func cachedSectionCuesFollowTheSavedBarGrid(hasManualCue: Bool, analysedStart: D
     model.warmCuePositions(deck: .b)
     let outgoingRequests = outgoing.nextSourceRequest
     #expect(outgoingRequests == beforePeerWarming + 1)
-    let end = Double(track.analysis.frameCount)
-    let arrangement = TrackArrangement(sections: [
-        .init(start: 0, end: end, role: .intro, name: "Intro")
-    ], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
-    let cache = ArrangementCache(
-        version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
-        configuration: track.analysis.configurationID, context: .init(track: track), arrangement: arrangement)
-    try cache.write(to: model.arrangementURL(track.id))
+    if restoreGridCue {
+        let grid = try #require(track.grid)
+        let originalGeneration = model.localCueInputGeneration
+        model.synchronizeGridCue(trackID: track.id, grid: grid)
+        #expect(model.localCueInputGeneration == originalGeneration + 1)
+        #expect(model.performance.cues[track.id]?[0]?.category == .grid)
+        #expect(model.performance.cues[track.id]?[0]?.frame == grid.anchorFrame)
 
-    await model.prepareArrangement(deck: .a)
+        model.synchronizeGridCue(trackID: track.id, grid: grid)
+        #expect(model.localCueInputGeneration == originalGeneration + 1)
+    } else {
+        let end = Double(track.analysis.frameCount)
+        let arrangement = TrackArrangement(sections: [
+            .init(start: 0, end: end, role: .intro, name: "Intro")
+        ], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
+        let cache = ArrangementCache(
+            version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
+            configuration: track.analysis.configurationID, context: .init(track: track), arrangement: arrangement)
+        try cache.write(to: model.arrangementURL(track.id))
+        await model.prepareArrangement(deck: .a)
+    }
     #expect(model.performance.cues[track.id]?.count == 1)
     #expect(incoming.nextSourceRequest == incomingRequests + 1)
     #expect(outgoing.nextSourceRequest == outgoingRequests)

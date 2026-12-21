@@ -196,7 +196,10 @@ extension ReplicaModel {
         guard let track = library.track(id: trackID), grid.anchorFrame >= 0,
             grid.anchorFrame < Double(track.analysis.frameCount)
         else { return }
-        if performance.synchronizeGridCue(trackID: trackID, frame: grid.anchorFrame) { savePerformance() }
+        var updated = performance
+        guard updated.synchronizeGridCue(trackID: trackID, frame: grid.anchorFrame) else { return }
+        performance = updated
+        savePerformance(warmingCuePositionsFor: trackID)
     }
     public func savePerformance() {
         savePerformance(warmingCuePositionsFor: nil)
