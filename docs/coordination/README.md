@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, second Mac.** [R1235 handover](r1235-mix-handoff.md) covers the replay, pool matching and remaining A10X checks. The goal is paused.
+
 **21 December, scrolling waveform.** [A late touch after selection moved the outgoing playhead by one second](r1234-waveform-contact.md). All 26 Mac cases passed with the selection check. Physical input remains open.
 
 **21 December, pool identities.** [The original plan matched 4,515 registered Music entries](r1233-source-check.md). Of these, 4,513 already had deep rhythm. The Mac found no verified match for the two remaining registered entries in the private replay.

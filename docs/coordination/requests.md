@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1235 | Handover | Prepare the second Mac for analysis. | [Replay results and next checks](r1235-mix-handoff.md). Verify transfer and repeat on the second Mac. |
 | R1234 | Touch response | Reject stale scrolling waveform touches after a cancelled selection. | [All four stale touches kept the playhead at zero](r1234-waveform-contact.md). Verify a held finger and a fresh cue during a load on the A10X after the hold. |
 | R1233 | Pool matching | Explain why the original pool missed recordings with the same Mac file path. | [Frame counts differed in 908 of 911 pairs](r1233-source-check.md). Three had equal lengths and different hashes. Retry the seven-file decode when the Mac settles. |
 | R1232 | UI response | Locate the first display gap and the later waveform update in the saved A10X runs. | [All four clean loads on 418 had the longest gap before the Music request](r1232-display-stages.md). Repeat with both browser states and physical input after the hold. |
