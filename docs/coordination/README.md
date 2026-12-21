@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, offline preparation.** [R1256](r1256-offline-preparation-coverage.md) applied 1,522 exact rhythm replies in the saved catalogue. The Mac reopened 6,017 full rhythm results, 1,839 usable arrangements and 1,851 recordings with actionable cues. The transfer supplied 100 matching waveforms.
+
 **21 December, first transport handoff.** [R1255](r1255-cold-handoff-profile.md) measured 16.46 to 19.05 ms between the header update and the first transport request. Graph or layer work appeared in 127 of 131 sampled stacks. Six of eight first loads had their longest gap after commit.
 
 **21 December, dock loading ring.** [R1254](r1254-loading-ring-layer.md) keeps a rotating layer mounted on each dock deck. Held-source layout CPU after the first callback fell from 57.17 to 1.93 ms on the median repeat. A later first-load gap still reached 25.68 ms.
