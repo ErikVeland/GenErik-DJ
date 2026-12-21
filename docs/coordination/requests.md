@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1294 | UI response and endurance | Measure Music selection and load after extended browsing with the peer loop active. | [The private Mac replay](r1294-catalogue-scroll-replay.md) counted 148 row updates on highlight after a catalogue walk and ten while stationary. All 32 paired loads kept the peer loop. The A10X freeze remains open. |
 | R1293 | UI response and waveform continuity | Test asynchronous drawing for the overview waveform. | [The private Mac replay](r1293-overview-canvas.md) matched the waveform renders and peer audio. First held cues over 16.67 ms increased from zero to four of four. The app keeps synchronous drawing. A10X acceptance remains open. |
 | R1292 | UI response and audio continuity | Share saved section alignment between cue restore and waveform drawing. | [The Mac replay](r1292-shared-section-alignment.md) kept cues and audio intact. Both first queue gaps grew in the closed-browser repeat. The app keeps the current path. A10X acceptance remains open. |
 | R1291 | UI response and audio continuity | Reuse a validated Traktor cue state when its load inputs match. | [The private Mac replay](r1291-traktor-cue-load-reuse.md) reused the bank on 48 of 56 revised reloads. The playing peer kept its cue read-ahead request. First cue delays and A10X acceptance remain open. |
