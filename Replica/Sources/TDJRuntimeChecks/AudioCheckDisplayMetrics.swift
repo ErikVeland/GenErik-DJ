@@ -11,6 +11,10 @@ public struct AudioCheckDisplayGap: Encodable, Sendable {
     public let displayIntervalMilliseconds: Double
     public let arrivalIntervalMilliseconds: Double?
     public let expectedIntervalMilliseconds: Double?
+
+    fileprivate var retentionIntervalMilliseconds: Double {
+        max(displayIntervalMilliseconds, arrivalIntervalMilliseconds ?? 0)
+    }
 }
 
 public struct AudioCheckDisplayGapMetrics: Encodable, Sendable {
@@ -20,9 +24,12 @@ public struct AudioCheckDisplayGapMetrics: Encodable, Sendable {
     public let capacity: Int
     public let events: [AudioCheckDisplayGap]
     public let eventsDropped: Int
+    public let longestEventCapacity: Int
+    public let longestEvents: [AudioCheckDisplayGap]
     public let invalidArrivalTimestamps: Int
     public let scope =
-        "Full mounted-interface lifetime, including setup and cleanup. Raw arrival ticks can be joined to control-clock anchors."
+        "Full mounted-interface lifetime, including setup and cleanup. The initial and longest events can overlap. "
+        + "Raw arrival ticks can be joined to control-clock anchors."
 }
 
 public struct AudioCheckDisplayMetrics: Encodable, Sendable {
@@ -49,14 +56,20 @@ public struct AudioCheckDisplayAccumulator: Sendable {
     private var snapshotTotal = 0.0, snapshotMaximum = 0.0
     private var gapStorage: [AudioCheckDisplayGap?]
     private var gapCount = 0, gapDropped = 0, invalidArrival = 0
+    private let longestEventCapacity: Int
+    private var longestEvents: [AudioCheckDisplayGap] = []
+    private var shortestRetainedGapIndex = 0
     private let gapThreshold: Double
     private let nanosecondsPerMachTick: Double?
     private var lastArrivalMachTicks: UInt64?
     private var lastCallbackOutputFrame: UInt64?
     public init(gapCapacity: Int = 128, gapThresholdMilliseconds: Double = 50, nanosecondsPerMachTick: Double? = nil) {
-        gapStorage = Array(repeating: nil, count: max(0, min(4096, gapCapacity)))
+        let capacity = max(0, min(4096, gapCapacity))
+        gapStorage = Array(repeating: nil, count: capacity)
+        longestEventCapacity = min(32, capacity)
         gapThreshold = gapThresholdMilliseconds.isFinite && gapThresholdMilliseconds > 0 ? gapThresholdMilliseconds : 50
         self.nanosecondsPerMachTick = nanosecondsPerMachTick.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        longestEvents.reserveCapacity(longestEventCapacity)
     }
 
     public mutating func observe(
@@ -99,6 +112,7 @@ public struct AudioCheckDisplayAccumulator: Sendable {
                 } else {
                     gapDropped += 1
                 }
+                retainLongestEvent(event)
             }
             let interval = timestamp - last
             intervalTotal += interval
@@ -126,6 +140,20 @@ public struct AudioCheckDisplayAccumulator: Sendable {
         }
     }
 
+    private mutating func retainLongestEvent(_ event: AudioCheckDisplayGap) {
+        guard longestEventCapacity > 0 else { return }
+        if longestEvents.count < longestEventCapacity {
+            longestEvents.append(event)
+        } else {
+            guard event.retentionIntervalMilliseconds > longestEvents[shortestRetainedGapIndex].retentionIntervalMilliseconds
+            else { return }
+            longestEvents[shortestRetainedGapIndex] = event
+        }
+        shortestRetainedGapIndex = longestEvents.indices.min {
+            longestEvents[$0].retentionIntervalMilliseconds < longestEvents[$1].retentionIntervalMilliseconds
+        } ?? 0
+    }
+
     public var summary: AudioCheckDisplayMetrics {
         .init(
             callbacks: callbacks, invalidTimestamps: invalid, elapsedSeconds: max(0, (last ?? 0) - (first ?? 0)),
@@ -138,6 +166,7 @@ public struct AudioCheckDisplayAccumulator: Sendable {
             gaps: .init(
                 nanosecondsPerMachTick: nanosecondsPerMachTick, thresholdMilliseconds: gapThreshold,
                 capacity: gapStorage.count, events: gapStorage.compactMap { $0 }, eventsDropped: gapDropped,
+                longestEventCapacity: longestEventCapacity, longestEvents: longestEvents.sorted { $0.callback < $1.callback },
                 invalidArrivalTimestamps: invalidArrival))
     }
 }
