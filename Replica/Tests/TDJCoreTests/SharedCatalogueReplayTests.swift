@@ -19,7 +19,30 @@ func sharedCatalogueReplay() throws {
     let allDownloads = ProcessInfo.processInfo.environment["TDJ_POOL_ALL_DOWNLOADS"] == "1"
     let sources = allDownloads ? Set(catalog.items.lazy.filter(\.isOnDevice).map(\.id))
                                : Set(catalog.playlists.flatMap(\.itemIDs))
-    var accepted = Set<String>()
+    let supplied = available.filter { $0.hasPrefix("deep-v1-") && $0.hasSuffix(".payload") }
+    // Count each recording once, but check every eligible track that shares it.
+    var registered = Set<String>(), inScope = Set<String>(), embedded = Set<String>()
+    var expected = [String: String](), applied = [String: String]()
+    for track in tracks where CloudPreparationArchive.hasAudioIdentity(track) {
+        let file = SharedAnalysisCatalogue.recordName(for: track.analysis) + ".payload"
+        guard supplied.contains(file) else { continue }
+        registered.insert(file)
+        if track.musicLibrarySources?.contains(where: { sources.contains($0.id) }) == true {
+            inScope.insert(file)
+            if track.analysis.deepBeatAnalysis == nil { expected[track.id] = file }
+        }
+        if let deep = track.analysis.deepBeatAnalysis {
+            try #require(deep.profile == .current && deep.coveredFrames == track.analysis.frameCount)
+            try deep.validate(matching: track.analysis)
+            embedded.insert(file)
+        }
+        if expected[track.id] == nil {
+            let data = try Data(contentsOf: root.appendingPathComponent(file))
+            let result = try #require(SharedAnalysisCatalogue.decode(data, matching: track))
+            try #require(result.coveredFrames == track.analysis.frameCount)
+        }
+    }
+    #expect(supplied.subtracting(registered).isEmpty)
     var pendingPreparation = 0, pendingBars = 0, missingGrid = 0, missingKey = 0, changedGrid = 0
     var timingReady = 0
     repeat {
@@ -52,7 +75,8 @@ func sharedCatalogueReplay() throws {
                     timingReady += 1
                 }
                 updated[track.id] = revised
-                accepted.insert(name + ".payload")
+                try #require(applied[track.id] == nil)
+                applied[track.id] = name + ".payload"
                 rhythm += 1
             }
         }
@@ -76,8 +100,12 @@ func sharedCatalogueReplay() throws {
     print("After rhythm adoption tracks=\(rhythm) pendingPreparation=\(pendingPreparation) pendingBars=\(pendingBars) "
         + "missingGrid=\(missingGrid) missingKey=\(missingKey) changedGrid=\(changedGrid) "
         + "preparedWithGridAndKey=\(timingReady)")
-    let supplied = available.filter { $0.hasPrefix("deep-v1-") && $0.hasSuffix(".payload") }
+    let accepted = Set(applied.values)
+    let cached = inScope.intersection(embedded).subtracting(accepted)
+    let outside = registered.subtracting(inScope)
     print("Distinct rhythm records applied=\(accepted.count) supplied=\(supplied.count) allDownloads=\(allDownloads)")
-    if allDownloads { #expect(accepted == supplied) }
+    print("Rhythm replies already present=\(cached.count) outside scope=\(outside.count) expected tracks=\(expected.count)")
+    #expect(applied == expected)
+    #expect(accepted.union(cached).union(outside) == supplied)
     #expect(structures > 0)
 }
