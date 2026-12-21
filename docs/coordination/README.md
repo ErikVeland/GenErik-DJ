@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, overview markers.** [R1263](r1263-stripe-observation.md) keeps the parked deck's marker quiet when the peer moves. All 64 revised simulated cues met 16.67 ms. A first queue gap after commit reached 24.08 ms.
+
 **21 December, archived sections.** [R1262](r1262-archived-arrangement-cache.md) restored sections and actionable cues for 57 exact recordings. Ten caches needed a distinct ID for a split section. The reopened copy has 1,896 usable arrangements.
 
 **21 December, retained load.** [R1261](r1261-retained-load-contention.md) verified both saved Music revisions. All four Mac loads reached transport with the library worker held. One simulated cue took 17.36 ms before the load request.

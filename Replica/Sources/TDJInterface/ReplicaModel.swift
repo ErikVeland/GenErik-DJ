@@ -234,16 +234,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     /// CUE button points, per deck, in source frames.
     public internal(set) var cuePoints: [DeckID: Double] = [:]
     // A preview can move the waveform while the playhead stays in the current section.
-    private let sectionViewports = DeckLoadValues<Double>(same: ==)
+    private let deckViewports = DeckLoadValues<Double>(same: ==)
     private let sectionPlayheads = DeckLoadValues<Double>(same: ==)
+    func waveformViewport(_ deck: DeckID) -> Double { deckViewports[deck] ?? 0 }
     func sectionHeaderPosition(_ deck: DeckID) -> (playhead: Double, viewport: Double) {
-        (sectionPlayheads[deck] ?? 0, sectionViewports[deck] ?? 0)
+        (sectionPlayheads[deck] ?? 0, waveformViewport(deck))
     }
 
     public var viewport: [DeckID: Double] = [:] {
         didSet {
             for deck in DeckID.allCases where oldValue[deck] != viewport[deck] {
-                sectionViewports[deck] = viewport[deck]
+                deckViewports[deck] = viewport[deck]
             }
         }
     }
@@ -635,6 +636,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             && !frozen.contains(deck) && !isPreparingTrack(deck) && pendingNativeSelection[deck] == nil
     }
     let controlDisplay = PlaybackControlDisplay()
+    private let stripePlaybackMarkers = DeckLoadValues<StripePlaybackMarkers>(same: ==)
     @ObservationIgnored let mixerFaderInputs = MixerFaderInputValues()
     public var playbackSnapshot: PlaybackSnapshot? {
         didSet {
@@ -642,8 +644,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 playback.hasPendingTouch(deck) || playback.hasPendingTouchRelease(deck)
             }
             updateDeckReadouts(playbackSnapshot)
-            for deck in DeckID.allCases where oldValue?[deck].sourceFrame != playbackSnapshot?[deck].sourceFrame {
-                sectionPlayheads[deck] = playbackSnapshot?[deck].sourceFrame
+            for deck in DeckID.allCases {
+                let state = playbackSnapshot?[deck]
+                if oldValue?[deck].sourceFrame != state?.sourceFrame { sectionPlayheads[deck] = state?.sourceFrame }
+                stripePlaybackMarkers[deck] = state.map(StripePlaybackMarkers.init)
             }
             let wasPlaying = DeckID.allCases.contains {
                 oldValue?[$0].phase.active == true || oldValue?[$0].touchActive == true
@@ -1445,6 +1449,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             let state = playbackSnapshot?[deck], state.generation == generation
         else { return nil }
         return state
+    }
+
+    func stripePlayback(_ deck: DeckID) -> StripePlaybackMarkers? {
+        guard !isPreparingTrack(deck),
+            let generation = loadPreparations[deck]?.generation,
+            let markers = stripePlaybackMarkers[deck], markers.generation == generation
+        else { return nil }
+        return markers
     }
 
     func waveformTransport(_ deck: DeckID) -> WaveformTransportDisplay? {

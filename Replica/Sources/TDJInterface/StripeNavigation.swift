@@ -224,6 +224,22 @@ struct StripeMarkerFrames: Equatable {
     let localJumpBack: Double?
 }
 
+struct StripePlaybackMarkers: Equatable {
+    let generation: UInt64
+    let playhead: Double
+    let jumpBack: Double?
+    let localJumpBack: Double?
+
+    init(_ state: DeckPlaybackSnapshot) {
+        generation = state.generation
+        playhead = state.waveformPlayheadFrame
+        let moving = state.phase == .playing && (!state.touchActive || state.touchWasPlaying)
+        let hasReturn = state.loopRolling || (state.fluxEnabled && (state.loopEnabled || state.touchActive))
+        jumpBack = moving && hasReturn ? state.continuingFrame : nil
+        localJumpBack = moving ? state.heldSliceLoopReturnFrame : nil
+    }
+}
+
 extension ReplicaModel {
     func commitStripePreviewJump(to frame: Double, deck: DeckID) -> Bool {
         guard canReturnFromStripePreview(deck),
@@ -243,17 +259,10 @@ extension ReplicaModel {
     }
 
     func stripeMarkerFrames(_ deck: DeckID) -> StripeMarkerFrames {
-        let playback = waveformPlayback(deck)
-        let moving = playback.flatMap { state in
-            state.phase == .playing && (!state.touchActive || state.touchWasPlaying) ? state : nil
-        }
-        let jumpBack = moving.flatMap { state in
-            state.loopRolling || (state.fluxEnabled && (state.loopEnabled || state.touchActive))
-                ? state.continuingFrame : nil
-        }
+        let playback = stripePlayback(deck)
         return StripeMarkerFrames(
-            viewport: viewport[deck] ?? 0, playhead: displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame,
-            jumpBack: jumpBack, localJumpBack: moving?.heldSliceLoopReturnFrame)
+            viewport: waveformViewport(deck), playhead: displayedStripePlayhead(deck) ?? playback?.playhead,
+            jumpBack: playback?.jumpBack, localJumpBack: playback?.localJumpBack)
     }
 }
 

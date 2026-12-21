@@ -282,6 +282,47 @@ func sectionHeaderFollowsOnlyItsOwnPlayheadAndViewport(deck: DeckID) async throw
     await model.finishForShutdown()
 }
 
+@Test @MainActor func overviewStripeObservesOnlyItsOwnViewportAndPlayback() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    for deck in DeckID.primary {
+        model.load(trackID: track.id, deck: deck)
+        await model.playbackLoads?.value
+    }
+    try model.playback.play(.b)
+    _ = model.playback.core.renderOffline(frames: 128)
+    model.refreshPlayback()
+    let parked = model.stripeMarkerFrames(.a)
+    let playing = model.stripeMarkerFrames(.b)
+    try #require(parked.playhead != nil && playing.playhead != nil)
+
+    func observe(_ deck: DeckID) -> DisplayChangeCounter {
+        let changes = DisplayChangeCounter()
+        withObservationTracking { _ = model.stripeMarkerFrames(deck) } onChange: { changes.changed() }
+        return changes
+    }
+    let parkedViewportChanges = observe(.a)
+    let playingViewportChanges = observe(.b)
+    model.viewport[.b] = 4210.5
+    #expect(model.stripeMarkerFrames(.b).viewport == 4210.5)
+    #expect(playingViewportChanges.value == 1 && parkedViewportChanges.value == 0)
+
+    let parkedClockChanges = observe(.a)
+    let playingClockChanges = observe(.b)
+    _ = model.playback.core.renderOffline(frames: 128)
+    model.refreshPlayback()
+    #expect(model.stripeMarkerFrames(.b).playhead != playing.playhead)
+    #expect(playingClockChanges.value == 1 && parkedClockChanges.value == 0)
+    #expect(model.stripeMarkerFrames(.a) == parked)
+
+    let parkedChanges = observe(.a)
+    model.viewport[.a] = 123.5
+    #expect(parkedChanges.value == 1 && model.stripeMarkerFrames(.a).viewport == 123.5)
+    model.playbackSnapshot = nil
+    #expect(model.stripeMarkerFrames(.a).playhead == nil && model.stripeMarkerFrames(.b).playhead == nil)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func arrangementReadoutsIgnoreUnchangedCountdownAndMarkerGeometry() {
     let display = DeckControlDisplay()
     let arrangement = TrackArrangement(sections: [], landmarks: [], musicalEnd: 192_000, rhythmicEnd: nil)
