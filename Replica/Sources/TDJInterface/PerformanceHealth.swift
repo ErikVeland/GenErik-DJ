@@ -155,6 +155,9 @@ struct PerformanceHealthReport: Encodable, Sendable {
     private var musicCueOwner: UUID?
     private var musicCueGeneration: UInt64?
     private var musicCueChanged = false
+    #if os(macOS)
+        var replayLoadCommit: (@MainActor (UUID, NativeLoadStage) -> Void)?
+    #endif
     var filename: String { "performance-\(report.build)-\(report.id).json" }
 
     init(sampleLimit: Int = 720, interval: Double = 30) {
@@ -244,6 +247,11 @@ struct PerformanceHealthReport: Encodable, Sendable {
         report.nativeLoads[index].stages.append(NativeLoadStage(name))
         let deck = report.nativeLoads[index].deck
         if name == "pendingMounted", windows[deck]?.owner == owner { windows[deck]?.pendingMounted = true }
+        #if os(macOS)
+            if let replayLoadCommit, name == "transportCommitted", let stage = report.nativeLoads[index].stages.last {
+                replayLoadCommit(owner, stage)
+            }
+        #endif
     }
 
     func recordLoadStages(_ stages: [NativeLoadStage], owner: UUID) {

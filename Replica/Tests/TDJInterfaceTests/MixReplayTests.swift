@@ -526,6 +526,29 @@ private final class ReplayRead: @unchecked Sendable {
             == [156, 132, 140, 148, 156, 132, 140, 148, 156])
     }
 
+    @Test @MainActor func replayLoadCommitReportsTheRecordedStageOncePerOwner() throws {
+        let recorder = PerformanceHealthRecorder()
+        let first = UUID()
+        let repeatLoad = UUID()
+        var commits: [(UUID, NativeLoadStage)] = []
+        recorder.replayLoadCommit = { owner, stage in commits.append((owner, stage)) }
+        recorder.beginLoad(first, deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
+        recorder.markLoad(first, "transportRequested")
+        recorder.markLoad(UUID(), "transportCommitted")
+        #expect(commits.isEmpty)
+        recorder.markLoad(first, "transportCommitted")
+        recorder.markLoad(first, "transportCommitted")
+        recorder.beginLoad(repeatLoad, deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
+        recorder.markLoad(repeatLoad, "transportCommitted")
+        #expect(commits.map(\.0) == [first, repeatLoad])
+        for (owner, stage) in commits {
+            let trace = try #require(recorder.report.nativeLoads.first { $0.owner == owner })
+            let stored = try #require(trace.stages.last)
+            #expect(stage.name == "transportCommitted" && stored.name == stage.name)
+            #expect(stored.uptimeSeconds == stage.uptimeSeconds && stored.thread == stage.thread && stage.mainThread)
+        }
+    }
+
     private let replayProfileLog = OSLog(subsystem: "local.generikdj.replay", category: .pointsOfInterest)
 
     // Schedule one input per load. The observer reads the same value as the headphone button.
@@ -539,6 +562,8 @@ private final class ReplayRead: @unchecked Sendable {
         private var returned: Double?
         private var firstRead: Double?
         private var observed: Double?
+        private var commitOffsetMS: Int?
+        private var armedAt: Double?
 
         init(timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int? = nil) {
             self.timing = timing
@@ -549,13 +574,37 @@ private final class ReplayRead: @unchecked Sendable {
         func schedule(model: ReplicaModel, pass: Int) {
             let scheduled = timing.milliseconds(pass: pass, sourceDelayMS: sourceDelayMS)
             let delay = pass == 0 ? firstCommitDeadlineMS ?? scheduled : scheduled
+            reset(model: model)
+            due = ProcessInfo.processInfo.systemUptime + Double(delay) / 1000
+            enqueue(model: model, delay: .milliseconds(delay))
+        }
+
+        func armAfterCommit(model: ReplicaModel, offsetMS: Int) {
+            reset(model: model)
+            commitOffsetMS = offsetMS
+            model.performanceHealth.replayLoadCommit = { [weak self, weak model] owner, stage in
+                guard let self, let model, model.nativeMusic.loadOwners[.a] == owner else { return }
+                model.performanceHealth.replayLoadCommit = nil
+                due = stage.uptimeSeconds + Double(offsetMS) / 1000
+                let now = ProcessInfo.processInfo.systemUptime
+                armedAt = now
+                let remainingNS = Int(max(0, (due - now) * 1e9).rounded(.up))
+                enqueue(model: model, delay: .nanoseconds(remainingNS))
+            }
+        }
+
+        private func reset(model: ReplicaModel) {
             expected = !model.controlDisplay[.b].mixer.cue
             handled = nil
             returned = nil
             firstRead = nil
             observed = nil
-            due = ProcessInfo.processInfo.systemUptime + Double(delay) / 1000
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self, weak model] in
+            commitOffsetMS = nil
+            armedAt = nil
+        }
+
+        private func enqueue(model: ReplicaModel, delay: DispatchTimeInterval) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak model] in
                 guard let self, let model else { return }
                 handled = ProcessInfo.processInfo.systemUptime
                 model.toggleHeadphoneCue(deck: .b)
@@ -597,6 +646,13 @@ private final class ReplayRead: @unchecked Sendable {
                     + "observerMS=\((observed - handled) * 1000)")
             } else if timing == .commitWindow {
                 #expect(due < end)
+                if let commitOffsetMS {
+                    let armedAt = try #require(armedAt)
+                    #expect(due == commit + Double(commitOffsetMS) / 1000)
+                    #expect(commit <= armedAt && armedAt <= handled)
+                    print("Mac cue commit anchor load=\(load) targetMS=\(commitOffsetMS) "
+                        + "armedAfterCommitMS=\((armedAt - commit) * 1000)")
+                }
                 print("Mac cue commit window load=\(load) dueAfterCommitMS=\((due - commit) * 1000) "
                     + "handlerAfterCommitMS=\((handled - commit) * 1000) "
                     + "observerAfterCommitMS=\((observed - commit) * 1000) afterWrites=\(observed > end)")
@@ -1619,6 +1675,11 @@ private enum ReplayBrowserStart: String {
                 try #require(timing == .commitWindow && (1...500).contains(milliseconds))
                 return milliseconds
             }
+            let cueAfterCommitMS = try ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_CUE_AFTER_COMMIT_MS"].map { value in
+                let milliseconds = try #require(Int(value))
+                try #require(timing == .commitWindow && firstCommitDeadlineMS == nil && (1...500).contains(milliseconds))
+                return milliseconds
+            }
             let cue = timing.map {
                 ReplayCueProbe(timing: $0, sourceDelayMS: sourceWaitMS ?? 0, firstCommitDeadlineMS: firstCommitDeadlineMS)
             }
@@ -1766,7 +1827,14 @@ private enum ReplayBrowserStart: String {
                 } : nil
                 defer { refresh?.cancel() }
                 layoutProbe?.begin()
-                if timing?.refreshNumber == nil { cue?.schedule(model: model, pass: pass) }
+                if let cueAfterCommitMS, let cue {
+                    cue.armAfterCommit(model: model, offsetMS: cueAfterCommitMS)
+                } else if timing?.refreshNumber == nil {
+                    cue?.schedule(model: model, pass: pass)
+                }
+                defer {
+                    if cueAfterCommitMS != nil { model.performanceHealth.replayLoadCommit = nil }
+                }
                 #if DEBUG
                     catalogueBrowse?.beginLoad()
                 #endif

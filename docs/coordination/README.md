@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, commit-relative cue replay.** [R1304](r1304-commit-relative-cue-replay.md) aligned each cue deadline to the recorded transport commit. At 18 ms after commit, first cue responses exceeded 16.67 ms with immediate and held sources in the optimised Mac replay. The matched traces found main-thread graph, layer and layout work in both waits.
+
 **22 December, overview cue order.** [R1303](r1303-overview-cue-order.md) matched the original cue flag pixels. The longest held repeat queue gap ending after commit rose from 10.99 to 18.48 ms in the Release trial. The app keeps the current renderer.
 
 **22 December, optimised catalogue replay.** [R1302](r1302-optimised-catalogue-replay.md) runs the full R1235 catalogue workload in Release. One profiled first cue took 19.56 ms. Its handler wait included Core Animation commits, host layout and overview cue drawing.
