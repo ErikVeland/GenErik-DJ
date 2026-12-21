@@ -171,6 +171,17 @@ import Testing
         Issue.record("The playlist setting requested a track outside every playlist.")
         return [:]
     }
+    let cancelled = Task { @MainActor in
+        try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { true }, enabled: { true }) { _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return [name: data]
+        }
+    }
+    do {
+        try await cancelled.value
+        Issue.record("The catalogue accepted a reply after cancellation.")
+    } catch is CancellationError {}
+    #expect(model.sharedAnalysisRetryAt == .distantPast)
     include = true
     try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { include }, enabled: { true }) { names in
         #expect(names.contains(name))
@@ -275,6 +286,15 @@ func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Boo
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRecoversSectionsAfterTheDeckWriteFails(version: Int, offline: Bool) async throws {
+    try await checkSharedWriteFailure(version: version, offline: offline, partial: false)
+}
+
+@Test(arguments: [6, 8], [false, true]) @MainActor
+func sharedCatalogueKeepsTheServiceDelayWhenAWriteFails(version: Int, offline: Bool) async throws {
+    try await checkSharedWriteFailure(version: version, offline: offline, partial: true)
+}
+
+@MainActor private func checkSharedWriteFailure(version: Int, offline: Bool, partial: Bool) async throws {
     let files = FileManager.default
     let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? files.removeItem(at: root) }
@@ -309,14 +329,25 @@ func sharedCatalogueRecoversSectionsAfterTheDeckWriteFails(version: Int, offline
     let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
     let pending = root.appendingPathComponent(".shared-analysis-pending")
     try files.createDirectory(at: file, withIntermediateDirectories: true)
+    let started = Date()
     do {
         try await first.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
             #expect(names.contains(name) && names.contains(rhythm))
-            return [name: sections, rhythm: try JSONEncoder().encode(deep)]
+            let replies = [name: sections, rhythm: try JSONEncoder().encode(deep)]
+            guard partial else { return replies }
+            let delayed = try #require(names.first { replies[$0] == nil })
+            return try sharedCatalogueTestReplies(for: names, payloads: replies, delaying: delayed)
         }
         Issue.record("The deck write did not report the blocked path.")
     } catch let error as CocoaError {
         #expect(error.filePath == file.path)
+    }
+    let delay: TimeInterval = partial ? 601 : 300
+    #expect(first.sharedAnalysisRetryAt >= started.addingTimeInterval(delay))
+    #expect(first.sharedAnalysisRetryAt <= Date().addingTimeInterval(delay))
+    try await first.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { _ in
+        Issue.record("The catalogue retried the page before the delay ended.")
+        return [:]
     }
     #expect(!files.fileExists(atPath: cursor.path))
     await first.finishForShutdown()

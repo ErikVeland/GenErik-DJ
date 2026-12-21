@@ -276,7 +276,6 @@ extension ReplicaModel {
             do { try await checkSharedAnalysisCatalogue() }
             catch is CancellationError { return }
             catch {
-                sharedAnalysisRetryAt = Date().addingTimeInterval(300)
                 logAnalysis("Shared catalogue could not save its results. \(Self.cloudErrorSummary(error))")
             }
         }
@@ -291,6 +290,20 @@ extension ReplicaModel {
         },
         enabled: () -> Bool = { UserDefaults.standard.bool(forKey: ReplicaModel.useGlobalAnalysisKey) },
         fetch: ([String]) async throws -> [String: Data] = { try await SharedAnalysisCloud.fetch($0) }
+    ) async throws {
+        do {
+            try await applySharedAnalysisPage(includeOtherDownloads: includeOtherDownloads, enabled: enabled, fetch: fetch)
+        } catch {
+            if !Task.isCancelled, !(error is CancellationError) {
+                // A partial reply can require a longer wait than a local write failure.
+                sharedAnalysisRetryAt = max(sharedAnalysisRetryAt, Date().addingTimeInterval(300))
+            }
+            throw error
+        }
+    }
+
+    private func applySharedAnalysisPage(
+        includeOtherDownloads: () -> Bool, enabled: () -> Bool, fetch: ([String]) async throws -> [String: Data]
     ) async throws {
         let allDownloads = includeOtherDownloads()
         var canReadSharedAnalysis: Bool {

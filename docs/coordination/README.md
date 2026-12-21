@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, pool retry.** [The two readers now keep the longer retry delay](r1224-pool-retry.md). The six Mac storage replays matched the previous results. The crate copy still has 19 flagged recordings.
+
 **21 December, dock display.** [Moving the dock cut redraws from 24 layers to one](r1223-dock-position.md). Both display changes reduced long gaps on the Mac. The worst cue delay rose to 59.18 ms.
 
 **21 December, hotcue display.** [The hidden pads stopped marking 16 labels for redraw](r1222-first-callback.md). Late cues fell from 18 to 14 per 384 Mac loads. The worst revised queue gap was 44.30 ms.
