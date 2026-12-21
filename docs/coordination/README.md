@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, loading ring.** [R1253](r1253-loading-ring-replay.md) reduced the median number of later Mac layout calls from 569 to three when the ring held its angle. The worst repeat gap before the source reply still reached 19.56 ms.
+
 **21 December, replay sizing.** [R1252](r1252-replay-host-sizing.md) still found hundreds of AppKit layout calls with content-derived constraints disabled. The replay keeps its default sizing.
 
 **21 December, held-source profile.** [R1251](r1251-held-source-profile.md) found graph flushes before the pending mount and layer commits after it. The worst first callback took 20.47 ms during a repeat. Later samples mainly came through AppKit window layout.
