@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, cue response after commit.** [R1277](r1277-transport-window-cues.md) found four late Mac cues on first loads with the browser expanded. All 64 repeat cues near commit met 16.67 ms. The early held-source repeat delays remain open.
+
 **21 December, song details.** [R1276](r1276-retained-detail-metadata.md) keeps the song information in the clipped tablet browser during a live load. The worst Mac repeat gap before a held source replied fell from 24.34 to 23.06 ms. Physical response remains open.
 
 **21 December, song highlights.** [R1275](r1275-row-highlight-observation.md) removed ten row background updates per load in a trial. The same-binary replay still recorded more long repeats with a held source. The app keeps the shared selection ID.

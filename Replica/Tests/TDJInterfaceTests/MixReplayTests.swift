@@ -392,25 +392,29 @@ private final class ReplayRead: @unchecked Sendable {
 
     private enum ReplayCueTiming: String {
         case fixed = "1"
-        case phases, registration, heldHandoff
+        case phases, registration, heldHandoff, commitWindow
         case firstRefresh, secondRefresh, thirdRefresh
 
         var refreshNumber: Int? {
             switch self {
-            case .fixed, .phases, .registration, .heldHandoff: nil
+            case .fixed, .phases, .registration, .heldHandoff, .commitWindow: nil
             case .firstRefresh: 1
             case .secondRefresh: 2
             case .thirdRefresh: 3
             }
         }
 
-        func milliseconds(pass: Int) -> Int {
+        func milliseconds(pass: Int, sourceDelayMS: Int = 0) -> Int {
             switch self {
-            case .fixed: 4
-            case .registration: 28
-            case .phases: 4 + 8 * (pass % 4)
-            case .heldHandoff: 106 + 3 * (pass % 4)
-            case .firstRefresh, .secondRefresh, .thirdRefresh: 1
+            case .fixed: return 4
+            case .registration: return 28
+            case .phases: return 4 + 8 * (pass % 4)
+            case .heldHandoff: return 106 + 3 * (pass % 4)
+            case .commitWindow:
+                if pass == 0 { return sourceDelayMS == 100 ? 156 : 64 }
+                let firstRepeat = sourceDelayMS == 100 ? 132 : 48
+                return firstRepeat + 8 * ((pass - 1) % 4)
+            case .firstRefresh, .secondRefresh, .thirdRefresh: return 1
             }
         }
     }
@@ -431,9 +435,18 @@ private final class ReplayRead: @unchecked Sendable {
         #expect(ReplayCueTiming.fixed.refreshNumber == nil && ReplayCueTiming.phases.refreshNumber == nil)
     }
 
+    @Test func replayCueTimingCoversFirstAndRepeatTransportWindows() {
+        let timing = ReplayCueTiming.commitWindow
+        #expect(timing.refreshNumber == nil)
+        #expect((0..<9).map { timing.milliseconds(pass: $0) } == [64, 48, 56, 64, 72, 48, 56, 64, 72])
+        #expect((0..<9).map { timing.milliseconds(pass: $0, sourceDelayMS: 100) }
+            == [156, 132, 140, 148, 156, 132, 140, 148, 156])
+    }
+
     // Schedule one input per load. The observer reads the same value as the headphone button.
     @MainActor private final class ReplayCueProbe {
         private let timing: ReplayCueTiming
+        private let sourceDelayMS: Int
         private var due = 0.0
         private var expected = false
         private var handled: Double?
@@ -441,10 +454,13 @@ private final class ReplayRead: @unchecked Sendable {
         private var firstRead: Double?
         private var observed: Double?
 
-        init(timing: ReplayCueTiming) { self.timing = timing }
+        init(timing: ReplayCueTiming, sourceDelayMS: Int) {
+            self.timing = timing
+            self.sourceDelayMS = sourceDelayMS
+        }
 
         func schedule(model: ReplicaModel, pass: Int) {
-            let delay = timing.milliseconds(pass: pass)
+            let delay = timing.milliseconds(pass: pass, sourceDelayMS: sourceDelayMS)
             expected = !model.controlDisplay[.b].mixer.cue
             handled = nil
             returned = nil
@@ -491,6 +507,11 @@ private final class ReplayRead: @unchecked Sendable {
                 #expect(due >= target.time && observed <= end)
                 print("Mac cue target load=\(load) refresh=\(number) dueAfterStartMS=\((due - target.time) * 1000) "
                     + "observerMS=\((observed - handled) * 1000)")
+            } else if timing == .commitWindow {
+                #expect(due < end)
+                print("Mac cue commit window load=\(load) dueAfterCommitMS=\((due - commit) * 1000) "
+                    + "handlerAfterCommitMS=\((handled - commit) * 1000) "
+                    + "observerAfterCommitMS=\((observed - commit) * 1000) afterWrites=\(observed > end)")
             } else {
                 #expect(due < commit && handled < commit)
             }
@@ -1150,10 +1171,11 @@ private enum ReplayBrowserStart: String {
                 print("Peer writes ms=\((ProcessInfo.processInfo.systemUptime - started) * 1000)")
             }
             let timing = ReplayCueTiming(rawValue: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_CUE"] ?? "")
-            let cue = timing.map { ReplayCueProbe(timing: $0) }
+            let cue = timing.map { ReplayCueProbe(timing: $0, sourceDelayMS: sourceWaitMS ?? 0) }
             try #require(cue == nil || windowed)
             try #require(timing?.refreshNumber == nil || refreshDuringLoad)
             try #require(timing != .heldHandoff || sourceWaitMS == 100)
+            try #require(timing != .commitWindow || [0, 100].contains(sourceWaitMS ?? 0))
             let withPads = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_HOTCUES"] == "1"
             if withPads {
                 try #require(windowed)
