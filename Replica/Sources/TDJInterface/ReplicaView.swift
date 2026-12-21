@@ -2217,6 +2217,11 @@ enum RecordingOutputIndicator {
     @Environment(\.snapshotBandWaveforms) private var snapshotBands
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
+        // SwiftUI can update this drawing once more while the pending preview replaces it.
+        if model.pendingNativeSelection[deck] == nil { drawing }
+    }
+
+    @ViewBuilder private var drawing: some View {
         let transport = model.waveformTransport(deck)
         let loop = transport?.loop.map { WaveformLoopBounds(start: $0.lowerBound, end: $0.upperBound) }
         let timing = model.sectionColourTiming(deck: deck, track: track)
