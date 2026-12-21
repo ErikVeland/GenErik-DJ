@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1284 | Load response | Cancel superseded Music lookups before they run on the serial queue. | [The Mac replay](r1284-queued-music-lookups.md) skipped all 32 obsolete lookups under an imposed queue delay and matched 438,784 stereo master frames to the peer loop references. The iPad Music service and the reported screen freeze remain open. |
 | R1283 | UI workload and waveform clarity | Reuse the downbeat lookup for adjacent sections that share a boundary. | [The Mac comparison](r1283-section-boundaries.md) matched 1,874 alignment cases. The test grid with adaptive timing used less CPU. Held-source queue gaps remain open. |
 | R1282 | UI response and audio continuity | Measure controls and peer audio during a 13-second wait for first Music registration. | [The Mac replay](r1282-long-registration-replay.md) held the worker in both browser states. The longest held queue gap took 17.71 ms and the simulated Play handler ran within 3.65 ms. The reported screen freeze and A10X acceptance remain open. |
 | R1281 | UI response | Check whether equal drawing inputs can skip a pending detail waveform view update. | [The Mac replay](r1281-pending-waveform-drawing.md) found one evaluation per load in both modes. The worst held first gap grew from 24.69 to 25.99 ms. The trial was reverted. The transport handoff and A10X acceptance remain open. |

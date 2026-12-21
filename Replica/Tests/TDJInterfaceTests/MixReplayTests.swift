@@ -8,9 +8,33 @@ import CTDJTransport
 import Foundation
 import Observation
 import Testing
+import os
 
 @testable import TDJCore
 @testable import TDJInterface
+
+private final class QueuedReplayLookups: Sendable {
+    let file: URL
+    let jobs = AsyncStream<@Sendable () -> Void>.makeStream()
+    private let queue = DispatchQueue(label: "org.generikdj.replay-music-lookups")
+    private let reads = OSAllocatedUnfairLock(initialState: [String]())
+
+    init(file: URL) { self.file = file }
+
+    var readIDs: [String] { reads.withLock { $0 } }
+
+    func open(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio {
+        try await LocalMusicLibrary.readQueuedMedia(submit: { jobs.continuation.yield($0) }) {
+            self.reads.withLock { $0.append(item.id) }
+            if item.source.persistentID.hasPrefix("abandoned-") { Thread.sleep(forTimeInterval: 0.05) }
+            return .init(url: self.file, metadata: .init(item: item))
+        }
+    }
+
+    func release(_ pending: [@Sendable () -> Void]) {
+        for job in pending { queue.async(execute: job) }
+    }
+}
 
 private struct ReplaySource: Decodable {
     let file: String
@@ -32,14 +56,16 @@ private struct ReplaySource: Decodable {
     let started: DispatchSemaphore?
     let temporary: URL?
     let sourceWait: (duration: Duration, files: Set<URL>)?
+    let queuedLookups: QueuedReplayLookups?
     var savedCatalogue = MusicLibraryCatalog(items: [], playlists: [])
     init(
         started: DispatchSemaphore? = nil, temporary: URL? = nil,
-        sourceWait: (duration: Duration, files: Set<URL>)? = nil
+        sourceWait: (duration: Duration, files: Set<URL>)? = nil, queuedLookups: QueuedReplayLookups? = nil
     ) {
         self.started = started
         self.temporary = temporary
         self.sourceWait = sourceWait
+        self.queuedLookups = queuedLookups
     }
 
     func catalog() async throws -> MusicLibraryCatalog { savedCatalogue }
@@ -49,6 +75,7 @@ private struct ReplaySource: Decodable {
     nonisolated func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? {
         started?.signal()
         guard let url = item.assetURL, url.isFileURL else { throw MusicLibraryError.missingAudio }
+        if let queuedLookups, queuedLookups.file == url { return try await queuedLookups.open(item) }
         if let sourceWait, sourceWait.duration > .zero, sourceWait.files.contains(url) {
             try await Task.sleep(for: sourceWait.duration)
         }
@@ -106,6 +133,40 @@ private extension LibraryService {
         entered.finish()
         return release.wait(timeout: .now() + timeout) == .success
     }
+}
+
+@Test func queuedMusicLookupSkipsCancelledWork() async throws {
+    let jobs = AsyncStream<@Sendable () -> Void>.makeStream()
+    let reads = OSAllocatedUnfairLock(initialState: 0)
+    let read = Task {
+        try await LocalMusicLibrary.readQueuedMedia(submit: { jobs.continuation.yield($0) }) {
+            reads.withLock { $0 += 1 }
+        }
+    }
+    var pending = jobs.stream.makeAsyncIterator()
+    let job = try #require(await pending.next())
+    read.cancel()
+    job()
+    let outcome = await read.result
+    #expect(throws: CancellationError.self) { try outcome.get() }
+    #expect(reads.withLock { $0 } == 0)
+}
+
+@Test func cancelledMusicLookupDiscardsTheResultAfterWorkStarts() async throws {
+    let started = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    let queue = DispatchQueue(label: "org.generikdj.test-started-music-read")
+    let read = Task {
+        try await LocalMusicLibrary.readQueuedMedia(submit: { queue.async(execute: $0) }) {
+            started.continuation.finish()
+            return release.wait(timeout: .now() + 3) == .success
+        }
+    }
+    for await _ in started.stream {}
+    read.cancel()
+    release.signal()
+    let outcome = await read.result
+    #expect(throws: CancellationError.self) { try outcome.get() }
 }
 
 @Test @MainActor func nativeSelectionAcceptsPlayWhileWaitingForRegistration() async throws {
@@ -786,7 +847,9 @@ private enum ReplayBrowserStart: String {
             try FileManager.default.copyItem(at: retained.appendingPathComponent(name),
                                              to: store.root.appendingPathComponent(name))
         }
-        let provider = ReplayProvider(sourceWait: delay > 0 ? (.milliseconds(delay), [mix.url]) : nil)
+        let lookups = environment["TDJ_MIX_REPLAY_QUEUED_REPLACEMENTS"] == "1" ? QueuedReplayLookups(file: mix.url) : nil
+        var lookupJobs = lookups?.jobs.stream.makeAsyncIterator()
+        let provider = ReplayProvider(sourceWait: delay > 0 ? (.milliseconds(delay), [mix.url]) : nil, queuedLookups: lookups)
         let catalogueFile = retained.appendingPathComponent("catalog.json")
         provider.savedCatalogue = try JSONDecoder().decode(MusicLibraryCatalog.self, from: Data(contentsOf: catalogueFile))
         let retainedItem = try #require(provider.savedCatalogue.items.first { $0.id == registeredID })
@@ -865,9 +928,24 @@ private enum ReplayBrowserStart: String {
             let waitMS = newRegistration ? registrationWait ?? 0 : 0
             let hold = waitMS > 0 ? try await holdReplayRegistration(trial, milliseconds: waitMS) : nil
             defer { hold?.cancel() }
+            var abandoned: [@Sendable () -> Void] = []
+            let readCount = lookups?.readIDs.count ?? 0
+            if lookups != nil {
+                for index in 0..<4 {
+                    let old = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "abandoned-\(pass)-\(index)"),
+                        title: item.title, artist: item.artist, duration: item.duration, assetURL: item.assetURL,
+                        availability: item.availability)
+                    trial.loadNativeMusic(old, deck: .a)
+                    trial.pressPlay(deck: .a)
+                    try #require(trial.hasPendingPlay(.a))
+                    abandoned.append(try #require(await lookupJobs?.next()))
+                }
+            }
             let monitor = registrationWait == nil ? nil : ReplayMainQueue(measureRefreshes: true)
             if let monitor { monitor.selection = ReplayLayoutSample() }
             trial.loadNativeMusic(item, deck: .a)
+            try #require(!trial.hasPendingPlay(.a))
+            if let lookups { lookups.release(abandoned + [try #require(await lookupJobs?.next())]) }
             trial.setMixer(.cue, value: 1, deck: .a)
             let play = ProcessInfo.processInfo.systemUptime
             trial.pressPlay(deck: .a)
@@ -913,6 +991,12 @@ private enum ReplayBrowserStart: String {
             let resolved = try #require(trace.stages.first { $0.name == "sourceResolved" }?.uptimeSeconds)
             try #require(output.time >= committed && committed >= play)
             if delay > 0 { try #require(play <= resolved) }
+            if let lookups {
+                let reads = Array(lookups.readIDs.dropFirst(readCount))
+                print("Replacement lookups pass=\(pass) queued=\(abandoned.count + 1) executed=\(reads.count) "
+                    + "selectionToSourceMS=\((resolved - selected) * 1000)")
+                #expect(reads == [item.id])
+            }
             for _ in 0..<32 { _ = try renderPair(frames) }
             if let monitor {
                 await trial.flushWrites()

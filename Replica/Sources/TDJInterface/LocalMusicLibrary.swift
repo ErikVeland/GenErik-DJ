@@ -1,5 +1,6 @@
 import Foundation
 import TDJCore
+import os
 
 #if os(macOS)
     import iTunesLibrary
@@ -42,14 +43,47 @@ protocol ConcurrentMusicPlaybackSource: Sendable {
     private nonisolated static func onMediaQueue<T: Sendable>(
         playback: Bool = false, _ work: @escaping @Sendable () throws -> T
     ) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            let queue = playback ? playbackQueue : mediaQueue
-            queue.async(qos: playback ? .userInitiated : .background, flags: .enforceQoS) {
-                do { continuation.resume(returning: try autoreleasepool(invoking: work)) } catch {
-                    continuation.resume(throwing: error)
-                }
+        let queue = playback ? playbackQueue : mediaQueue
+        return try await readQueuedMedia(submit: { read in
+            queue.async(qos: playback ? .userInitiated : .background, flags: .enforceQoS, execute: read)
+        }, work)
+    }
+
+    /// Cancels a queued read before it takes a turn on the Music worker.
+    nonisolated static func readQueuedMedia<T: Sendable>(
+        submit: @Sendable (@escaping @Sendable () -> Void) -> Void,
+        _ work: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        typealias Outcome = Result<T, any Error>
+        typealias Waiter = CheckedContinuation<Outcome, Never>
+        let pending = OSAllocatedUnfairLock<Waiter?>(initialState: nil)
+        let take: @Sendable () -> Waiter? = {
+            pending.withLock { waiter in
+                defer { waiter = nil }
+                return waiter
             }
         }
+        let outcome: Outcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let shouldSubmit = pending.withLock { waiter in
+                    guard !Task.isCancelled else { return false }
+                    waiter = continuation
+                    return true
+                }
+                guard shouldSubmit else {
+                    continuation.resume(returning: .failure(CancellationError()))
+                    return
+                }
+                submit {
+                    guard let waiter = take() else { return }
+                    waiter.resume(returning: Result { try autoreleasepool(invoking: work) })
+                }
+            }
+        } onCancel: {
+            take()?.resume(returning: .failure(CancellationError()))
+        }
+        try Task.checkCancellation()
+        return try outcome.get()
     }
     private let diagnosticsURL: URL?
     /// Replaces the diagnostics file with the latest stage, so a device copy shows where a read stopped.
