@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1230 | Pool matching | Check the missing recordings outside the saved Music catalogue. | [All 17 private results survived three simulated failures](r1230-unlisted-audio.md). Fourteen need bars and two need keys. Check registrations and separate waveform and section files after the hold. |
 | R1229 | Pool matching | Check each eligible track and account for cached recordings and scope. | [Both Mac libraries reached 6,017 exact private or embedded results](r1229-library-coverage.md). Check 17 unlisted sources and two missing files. Verify iPad adoption after the hold. |
 | R1228 | UI response | Redraw each section header only when its own positions or content change. | [The stationary header skipped 120 draws](r1228-section-header.md). Two revised cues were late. Trace selection and check the A10X after the hold. |
 | R1227 | UI and pool | Restore saved sections and cues while the library file queue is busy. | [Both held Mac loads restored 168 sections and eight cues](r1227-saved-cues.md). First-load gaps remain. Verify A10X after the hold. |
