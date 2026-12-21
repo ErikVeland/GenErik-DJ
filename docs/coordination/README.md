@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, deck metadata.** [R1257](r1257-deck-metadata-replay.md) separated the header from waveform cache updates in a trial. Three of four held first loads had a longer queue gap through transport. The app keeps the current header.
+
 **21 December, offline preparation.** [R1256](r1256-offline-preparation-coverage.md) applied 1,522 exact rhythm replies in the saved catalogue. The Mac reopened 6,017 full rhythm results, 1,839 usable arrangements and 1,851 recordings with actionable cues. The transfer supplied 100 matching waveforms.
 
 **21 December, first transport handoff.** [R1255](r1255-cold-handoff-profile.md) measured 16.46 to 19.05 ms between the header update and the first transport request. Graph or layer work appeared in 127 of 131 sampled stacks. Six of eight first loads had their longest gap after commit.
