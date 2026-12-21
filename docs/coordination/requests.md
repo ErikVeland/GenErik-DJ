@@ -6,7 +6,8 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
-| R1254 | UI response | Keep the loading ring rotating with less layout work during a load. | [The mounted layer](r1254-loading-ring-layer.md) reduced held layout CPU and repeat gaps. Trace the later first-load gap and verify on A10X after the hold. |
+| R1255 | UI response | Locate the remaining first-load queue gaps on the mounted-ring revision. | [Eight Mac profiles](r1255-cold-handoff-profile.md) show a wait after the header update and a separate gap after commit. Isolate those UI updates and verify physical response after the hold. |
+| R1254 | UI response | Keep the loading ring rotating with less layout work during a load. | [The mounted layer](r1254-loading-ring-layer.md) reduced held layout CPU and repeat gaps. See the [first-load profile](r1255-cold-handoff-profile.md). Verify on A10X after the hold. |
 | R1253 | UI response | Isolate the effect of loading ring rotation during a held source reply. | [The static trial](r1253-loading-ring-replay.md) reduced later layout CPU from 56.39 to 1.72 ms on the median repeat. [R1254](r1254-loading-ring-layer.md) keeps the rotation on its layer. |
 | R1252 | UI response | Test whether AppKit sizing causes the repeated layout calls in the Mac replay. | [Fixed sizing](r1252-replay-host-sizing.md) still had hundreds of calls per repeat. The replay keeps default sizing. See the [ring trial](r1253-loading-ring-replay.md). |
 | R1251 | UI response | Sample the repeat selection while the Music provider waits. | [Four Mac traces](r1251-held-source-profile.md) locate separate graph and layer work around the pending mount. Check the offscreen layout calls and repeat on A10X after the hold. |
