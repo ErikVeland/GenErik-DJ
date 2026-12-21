@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, optimised catalogue replay.** [R1302](r1302-optimised-catalogue-replay.md) runs the full R1235 catalogue workload in Release. One profiled first cue took 19.56 ms. Its handler wait included Core Animation commits, host layout and overview cue drawing.
+
 **22 December, waveform contours.** [R1301](r1301-waveform-contours.md) matched all 24 deck renders. The trial shortened first cues in the debug replay, but the longest held repeat queue gap reached 21.06 ms. The app keeps the current renderer.
 
 **22 December, post-commit cue profile.** [R1300](r1300-post-commit-profile.md) reproduced late first cues with immediate and held source replies. All 26 handler-wait samples in the two traces contained graph or layer work. Both traces included fallback waveform drawing.

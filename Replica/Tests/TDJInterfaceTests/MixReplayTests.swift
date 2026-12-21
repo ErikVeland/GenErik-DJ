@@ -776,18 +776,23 @@ private final class ReplayRead: @unchecked Sendable {
         }
     }
 
-    #if DEBUG
-        @MainActor private final class ReplayClosedCatalogue {
-            enum Mode: String { case control, paused }
-            private let mode: Mode
+    @MainActor private final class ReplayClosedCatalogue {
+        enum Mode: String { case control, paused }
+        private let mode: Mode
+        #if DEBUG
             private var starts: [UInt64: Int] = [:]
             private var publications: [UInt64: Int] = [:]
+        #endif
 
-            init?(environment: [String: String]) throws {
-                guard let mode = environment["TDJ_MIX_REPLAY_CLOSED_CATALOGUE"] else { return nil }
-                self.mode = try #require(Mode(rawValue: mode))
-            }
+        init?(environment: [String: String]) throws {
+            guard let mode = environment["TDJ_MIX_REPLAY_CLOSED_CATALOGUE"] else { return nil }
+            self.mode = try #require(Mode(rawValue: mode))
+            #if !DEBUG
+                try #require(self.mode == .paused, "Use a debug build to replay the original catalogue request path.")
+            #endif
+        }
 
+        #if DEBUG
             func begin() {
                 LibrarySongRequest.replayKeepsClosedRequests = mode == .control
                 LibrarySongRequest.replayEvent = { [weak self] request, event in
@@ -802,13 +807,17 @@ private final class ReplayRead: @unchecked Sendable {
                 LibrarySongRequest.replayEvent = nil
                 LibrarySongRequest.replayKeepsClosedRequests = false
             }
+        #endif
 
-            func refresh(_ model: ReplicaModel) throws -> UInt64 {
-                try #require(!model.browserVisible)
-                model.musicLibraryCatalog = try #require(model.musicLibraryCatalog)
-                return model.musicLibraryCatalogVersion
-            }
+        func refresh(_ model: ReplicaModel) throws -> UInt64 {
+            try #require(!model.browserVisible)
+            let previous = model.musicLibraryCatalogVersion
+            model.musicLibraryCatalog = try #require(model.musicLibraryCatalog)
+            try #require(model.musicLibraryCatalogVersion != previous)
+            return model.musicLibraryCatalogVersion
+        }
 
+        #if DEBUG
             func checkClosed(revision: UInt64, load: Int) {
                 let expected = mode == .control ? 1 : 0
                 #expect(starts[revision, default: 0] == expected)
@@ -827,37 +836,44 @@ private final class ReplayRead: @unchecked Sendable {
                 print("Mac reopened catalogue load=\(load) mode=\(mode.rawValue) revision=\(revision) "
                     + "started=\(starts[revision, default: 0]) published=\(publications[revision, default: 0])")
             }
-        }
+        #endif
+    }
 
-        @MainActor private final class ReplayCatalogueBrowse {
-            enum Mode: String { case stationary, scroll }
-            enum RowRendering: String { case inline, retained }
+    @MainActor private final class ReplayCatalogueBrowse {
+        enum Mode: String { case stationary, scroll }
+        enum RowRendering: String { case inline, retained }
 
-            private let mode: Mode
-            private let pages: Int
-            private let stepIntervalMS: Int?
-            private let rowRendering: RowRendering?
+        private let mode: Mode
+        private let pages: Int
+        private let stepIntervalMS: Int?
+        private let rowRendering: RowRendering?
+        #if DEBUG
             private var rows: Set<String> = []
             private var reads = 0
             private var rowBuilds = 0
+        #endif
 
-            init?(environment: [String: String]) throws {
-                guard let mode = environment["TDJ_MIX_REPLAY_BROWSE"] else { return nil }
-                self.mode = try #require(Mode(rawValue: mode))
-                pages = try #require(Int(environment["TDJ_MIX_REPLAY_BROWSE_PAGES"] ?? "256"))
-                try #require((1...2_000).contains(pages))
-                if let interval = environment["TDJ_MIX_REPLAY_BROWSE_STEP_MS"] {
-                    let milliseconds = try #require(Int(interval))
-                    try #require((16...100).contains(milliseconds))
-                    stepIntervalMS = milliseconds
-                } else {
-                    stepIntervalMS = nil
-                }
-                rowRendering = try environment["TDJ_MIX_REPLAY_ROW_RENDERING"].map {
-                    try #require(RowRendering(rawValue: $0))
-                }
+        init?(environment: [String: String]) throws {
+            guard let mode = environment["TDJ_MIX_REPLAY_BROWSE"] else { return nil }
+            self.mode = try #require(Mode(rawValue: mode))
+            pages = try #require(Int(environment["TDJ_MIX_REPLAY_BROWSE_PAGES"] ?? "256"))
+            try #require((1...2_000).contains(pages))
+            if let interval = environment["TDJ_MIX_REPLAY_BROWSE_STEP_MS"] {
+                let milliseconds = try #require(Int(interval))
+                try #require((16...100).contains(milliseconds))
+                stepIntervalMS = milliseconds
+            } else {
+                stepIntervalMS = nil
             }
+            rowRendering = try environment["TDJ_MIX_REPLAY_ROW_RENDERING"].map {
+                try #require(RowRendering(rawValue: $0))
+            }
+            #if !DEBUG
+                try #require(rowRendering != .inline, "Use a debug build to replay inline song rows.")
+            #endif
+        }
 
+        #if DEBUG
             func begin() {
                 LibraryRowBackground.replayRead = { [weak self] id in
                     self?.reads += 1
@@ -888,84 +904,90 @@ private final class ReplayRead: @unchecked Sendable {
                 rows.removeAll(keepingCapacity: true)
                 reads = 0
             }
+        #endif
 
-            func run(window: NSWindow, playback: PlaybackController) async throws {
-                let host = try #require(window.contentView)
-                let scroll = try await catalogueScroll(in: host)
-                let clip = scroll.contentView
-                let original = clip.bounds.origin
-                let page = clip.bounds.height * 0.8
-                let height = try #require(scroll.documentView?.bounds.height)
-                let end = max(original.y, height - clip.bounds.height)
-                let first = try #require(playback.core.snapshot()?.b)
-                let footprint = try Self.footprint()
-                let monitor = ReplayMainQueue(measureRefreshes: false)
-                let started = ProcessInfo.processInfo.systemUptime
-                let stepStart = ContinuousClock.now
+        func run(window: NSWindow, playback: PlaybackController) async throws {
+            let host = try #require(window.contentView)
+            let scroll = try await catalogueScroll(in: host)
+            let clip = scroll.contentView
+            let original = clip.bounds.origin
+            let page = clip.bounds.height * 0.8
+            let height = try #require(scroll.documentView?.bounds.height)
+            let end = max(original.y, height - clip.bounds.height)
+            let first = try #require(playback.core.snapshot()?.b)
+            let footprint = try Self.footprint()
+            let monitor = ReplayMainQueue(measureRefreshes: false)
+            let started = ProcessInfo.processInfo.systemUptime
+            let stepStart = ContinuousClock.now
+            #if DEBUG
                 let initialRows = rows.count
-                for index in 1...pages {
-                    if mode == .scroll {
-                        let y = min(end, original.y + Double(index) * page)
-                        clip.scroll(to: CGPoint(x: original.x, y: y))
-                        scroll.reflectScrolledClipView(clip)
-                    }
-                    host.layoutSubtreeIfNeeded()
-                    _ = playback.core.renderOffline(frames: 512)
-                    if let stepIntervalMS {
-                        try await ContinuousClock().sleep(until: stepStart + .milliseconds(index * stepIntervalMS))
-                    } else {
-                        try await Task.sleep(for: .milliseconds(16))
-                    }
-                }
-                monitor.finishBrowsing(from: started, end: ProcessInfo.processInfo.systemUptime)
-                let reached = clip.bounds.minY
+            #endif
+            for index in 1...pages {
                 if mode == .scroll {
-                    #expect(reached > original.y)
-                    #expect(rows.count > initialRows)
-                    clip.scroll(to: original)
+                    let y = min(end, original.y + Double(index) * page)
+                    clip.scroll(to: CGPoint(x: original.x, y: y))
                     scroll.reflectScrolledClipView(clip)
-                    host.layoutSubtreeIfNeeded()
                 }
-                try await Task.sleep(for: .milliseconds(350))
-                let last = try #require(playback.core.snapshot()?.b)
-                #expect(last.generation == first.generation && last.phase == .playing && last.loopEnabled)
-                #expect(abs(clip.bounds.minY - original.y) < 1)
-                print("Mac catalogue walk mode=\(mode.rawValue) pages=\(pages) viewport=\(clip.bounds.height) "
-                    + "height=\(height) initialY=\(original.y) reachedY=\(reached) finalY=\(clip.bounds.minY) "
-                    + "footprintBefore=\(footprint) footprintAfter=\(try Self.footprint())")
+                host.layoutSubtreeIfNeeded()
+                _ = playback.core.renderOffline(frames: 512)
+                if let stepIntervalMS {
+                    try await ContinuousClock().sleep(until: stepStart + .milliseconds(index * stepIntervalMS))
+                } else {
+                    try await Task.sleep(for: .milliseconds(16))
+                }
+            }
+            monitor.finishBrowsing(from: started, end: ProcessInfo.processInfo.systemUptime)
+            let reached = clip.bounds.minY
+            if mode == .scroll {
+                #expect(reached > original.y)
+                #if DEBUG
+                    #expect(rows.count > initialRows)
+                #endif
+                clip.scroll(to: original)
+                scroll.reflectScrolledClipView(clip)
+                host.layoutSubtreeIfNeeded()
+            }
+            try await Task.sleep(for: .milliseconds(350))
+            let last = try #require(playback.core.snapshot()?.b)
+            #expect(last.generation == first.generation && last.phase == .playing && last.loopEnabled)
+            #expect(abs(clip.bounds.minY - original.y) < 1)
+            print("Mac catalogue walk mode=\(mode.rawValue) pages=\(pages) viewport=\(clip.bounds.height) "
+                + "height=\(height) initialY=\(original.y) reachedY=\(reached) finalY=\(clip.bounds.minY) "
+                + "footprintBefore=\(footprint) footprintAfter=\(try Self.footprint())")
+            #if DEBUG
                 report("browse")
-            }
-
-            private func catalogueScroll(in host: NSView) async throws -> NSScrollView {
-                func find(in view: NSView) -> NSScrollView? {
-                    if let scroll = view as? NSScrollView, let height = scroll.documentView?.bounds.height,
-                        height >= 1_000 * LibraryBrowserRowWindow.rowHeight, scroll.contentView.bounds.height > 0
-                    {
-                        return scroll
-                    }
-                    return view.subviews.lazy.compactMap(find).first
-                }
-                for _ in 0..<40 {
-                    host.layoutSubtreeIfNeeded()
-                    if let scroll = find(in: host) { return scroll }
-                    try await Task.sleep(for: .milliseconds(50))
-                }
-                return try #require(find(in: host), "The full Music catalogue must be mounted before the replay.")
-            }
-
-            private static func footprint() throws -> UInt64 {
-                var info = task_vm_info_data_t()
-                var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-                let code = withUnsafeMutablePointer(to: &info) {
-                    $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-                    }
-                }
-                try #require(code == KERN_SUCCESS)
-                return info.phys_footprint
-            }
+            #endif
         }
-    #endif
+
+        private func catalogueScroll(in host: NSView) async throws -> NSScrollView {
+            func find(in view: NSView) -> NSScrollView? {
+                if let scroll = view as? NSScrollView, let height = scroll.documentView?.bounds.height,
+                    height >= 1_000 * LibraryBrowserRowWindow.rowHeight, scroll.contentView.bounds.height > 0
+                {
+                    return scroll
+                }
+                return view.subviews.lazy.compactMap(find).first
+            }
+            for _ in 0..<40 {
+                host.layoutSubtreeIfNeeded()
+                if let scroll = find(in: host) { return scroll }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return try #require(find(in: host), "The full Music catalogue must be mounted before the replay.")
+        }
+
+        private static func footprint() throws -> UInt64 {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            let code = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+                }
+            }
+            try #require(code == KERN_SUCCESS)
+            return info.phys_footprint
+        }
+    }
 
     @Test @MainActor func replayKeepsTheFullIntervalAcrossTransportCommit() {
         let ticks = [1.0, 14, 19, 27, 28, 50]
@@ -1565,19 +1587,25 @@ private enum ReplayBrowserStart: String {
         let before = try #require(playback.core.snapshot()?.b)
         try #require(before.phase == .playing && before.loopEnabled)
         #if os(macOS)
-            #if DEBUG
-                let closedCatalogue = try ReplayClosedCatalogue(environment: ProcessInfo.processInfo.environment)
-                if let closedCatalogue {
-                    try #require(windowed && registered != nil && browserStart == .expanded && detailCommand
-                        && model.usesIPadRecommendationHistory)
+            let closedCatalogue = try ReplayClosedCatalogue(environment: ProcessInfo.processInfo.environment)
+            if let closedCatalogue {
+                try #require(windowed && registered != nil && browserStart == .expanded && detailCommand
+                    && model.usesIPadRecommendationHistory)
+                #if DEBUG
                     closedCatalogue.begin()
-                }
+                #endif
+            }
+            #if DEBUG
                 defer { closedCatalogue?.end() }
-                let catalogueBrowse = try ReplayCatalogueBrowse(environment: ProcessInfo.processInfo.environment)
-                if let catalogueBrowse {
-                    try #require(windowed && registered != nil && browserStart == .expanded && detailCommand && selection == true)
+            #endif
+            let catalogueBrowse = try ReplayCatalogueBrowse(environment: ProcessInfo.processInfo.environment)
+            if let catalogueBrowse {
+                try #require(windowed && registered != nil && browserStart == .expanded && detailCommand && selection == true)
+                #if DEBUG
                     catalogueBrowse.begin()
-                }
+                #endif
+            }
+            #if DEBUG
                 defer { catalogueBrowse?.end() }
             #endif
             if ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WAIT_FOR_HISTORY"] == "1" {
@@ -1677,7 +1705,7 @@ private enum ReplayBrowserStart: String {
             model.showLibrary(fullyExpanded: true)
             let row = useDetail || highlight ? LibraryBrowserEntry(nativeItem: item, track: model.preparedTrack(for: item)) : nil
             let detail = useDetail ? row : nil
-            #if os(macOS) && DEBUG
+            #if os(macOS)
                 if ordinal == 0, let catalogueBrowse, let window {
                     try await catalogueBrowse.run(window: window, playback: playback)
                 }
@@ -1748,10 +1776,8 @@ private enum ReplayBrowserStart: String {
             if let detail { model.loadLibraryEntry(detail, deck: .a) }
             else if let savedID { model.load(trackID: savedID, deck: .a) }
             else { model.loadNativeMusic(item, deck: .a) }
-            #if os(macOS) && DEBUG
-                let catalogueRevision = try closedCatalogue?.refresh(model)
-            #endif
             #if os(macOS)
+                let catalogueRevision = try closedCatalogue?.refresh(model)
                 if selectionLayout != .scheduled, let window, let selection {
                     let returned = selectionLayout == nil ? ReplayLayoutSample() : nil
                     let host = try #require(window.contentView)
@@ -1881,15 +1907,22 @@ private enum ReplayBrowserStart: String {
                 #if DEBUG
                     if ordinal == 0 { catalogueBrowse?.report("load") }
                     catalogueBrowse?.reportLoad(ordinal)
-                    if let closedCatalogue, let catalogueRevision, let window {
-                        try await settleWindow(milliseconds: 250)
-                        try #require(!model.browserVisible)
-                        closedCatalogue.checkClosed(revision: catalogueRevision, load: ordinal)
-                        model.showLibrary(fullyExpanded: true)
-                        window.contentView?.layoutSubtreeIfNeeded()
-                        try await closedCatalogue.checkReopened(revision: catalogueRevision, load: ordinal)
-                    }
                 #endif
+                if let catalogueRevision, let window {
+                    try await settleWindow(milliseconds: 250)
+                    try #require(!model.browserVisible)
+                    #if DEBUG
+                        closedCatalogue?.checkClosed(revision: catalogueRevision, load: ordinal)
+                    #endif
+                    model.showLibrary(fullyExpanded: true)
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    #if DEBUG
+                        try await closedCatalogue?.checkReopened(revision: catalogueRevision, load: ordinal)
+                    #else
+                        try #require(model.browserVisible && model.musicLibraryCatalogVersion == catalogueRevision)
+                        print("Mac catalogue revision load=\(ordinal) revision=\(catalogueRevision) reopened=true")
+                    #endif
+                }
             #endif
         }
         if registered != nil {
