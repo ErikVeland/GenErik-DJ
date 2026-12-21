@@ -102,9 +102,9 @@ private func replayMixHint(bpm: Double) -> NativeAnalysisHint {
 }
 
 private extension LibraryService {
-    func holdRegistration(entered: AsyncStream<Void>.Continuation, release: DispatchSemaphore) -> Bool {
+    func holdRegistration(entered: AsyncStream<Void>.Continuation, release: DispatchSemaphore, timeout: Double = 3) -> Bool {
         entered.finish()
-        return release.wait(timeout: .now() + 3) == .success
+        return release.wait(timeout: .now() + timeout) == .success
     }
 }
 
@@ -261,6 +261,24 @@ private final class ReplayRead: @unchecked Sendable {
 }
 
 #if os(macOS)
+    /// Releases the test gate independently of the main queue and reports the release time.
+    @MainActor private func holdReplayRegistration(_ model: ReplicaModel, milliseconds: Int) async throws -> Task<Double?, Never> {
+        let service = try await model.service
+        let entered = AsyncStream<Void>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let held = Task.detached {
+            await service.holdRegistration(entered: entered.continuation, release: release,
+                                           timeout: Double(milliseconds) / 1000 + 5)
+        }
+        for await _ in entered.stream {}
+        return Task.detached {
+            try? await Task.sleep(for: .milliseconds(milliseconds))
+            let released = ProcessInfo.processInfo.systemUptime
+            release.signal()
+            return await held.value ? released : nil
+        }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_GRID_LOOKUP_FIXTURE"] != nil))
     @MainActor func savedLibraryGridCueLookup() async throws {
         let path = try #require(ProcessInfo.processInfo.environment["TDJ_GRID_LOOKUP_FIXTURE"])
@@ -756,6 +774,8 @@ private enum ReplayBrowserStart: String {
         }
         let delay = try #require(Int(environment["TDJ_MIX_REPLAY_SOURCE_DELAY_MS"] ?? "100"))
         try #require(delay >= 0)
+        let registrationWait = try environment["TDJ_MIX_REPLAY_REGISTRATION_WAIT_MS"].map { try #require(Int($0)) }
+        if let registrationWait { try #require((0...30_000).contains(registrationWait)) }
         let browser = try #require(ReplayBrowserStart(rawValue: environment["TDJ_MIX_REPLAY_BROWSER"] ?? "expanded"))
         let retained = URL(fileURLWithPath: try #require(environment["TDJ_MIX_REPLAY_LIBRARY"]), isDirectory: true)
         let registeredID = try #require(environment["TDJ_MIX_REPLAY_REGISTERED"])
@@ -769,14 +789,26 @@ private enum ReplayBrowserStart: String {
         let provider = ReplayProvider(sourceWait: delay > 0 ? (.milliseconds(delay), [mix.url]) : nil)
         let catalogueFile = retained.appendingPathComponent("catalog.json")
         provider.savedCatalogue = try JSONDecoder().decode(MusicLibraryCatalog.self, from: Data(contentsOf: catalogueFile))
-        let item = try #require(provider.savedCatalogue.items.first { $0.id == registeredID })
-        try #require(item.isOnDevice && item.assetURL == mix.url)
+        let retainedItem = try #require(provider.savedCatalogue.items.first { $0.id == registeredID })
+        try #require(retainedItem.isOnDevice && retainedItem.assetURL == mix.url)
+        let item: MusicLibraryItem
+        if registrationWait != nil {
+            item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "first-output-registration"),
+                title: retainedItem.title, artist: retainedItem.artist, album: retainedItem.album,
+                genre: retainedItem.genre, duration: retainedItem.duration, dateAdded: retainedItem.dateAdded,
+                assetURL: retainedItem.assetURL, availability: retainedItem.availability)
+            let saved = provider.savedCatalogue
+            provider.savedCatalogue = .init(items: saved.items + [item], playlists: saved.playlists)
+        } else {
+            item = retainedItem
+        }
         let trial = try ReplicaModel(root: store.root, playback: PlaybackController(offline: true),
                                      musicLibraryProvider: provider, usesIPadRecommendationHistory: true)
         let control = try ReplicaModel(root: root.appendingPathComponent("control"),
                                        playback: PlaybackController(offline: true), musicLibraryProvider: ReplayProvider())
         trial.musicLibraryCatalog = provider.savedCatalogue
-        _ = try #require(trial.preparedTrack(for: item))
+        let savedTrack = try #require(trial.preparedTrack(for: retainedItem))
+        if registrationWait != nil { try #require(trial.preparedTrack(for: item) == nil) }
         let peerItem = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "reference"),
             title: "Peer", artist: "", duration: Double(peer.frames) / 44100, assetURL: peer.url, availability: .available)
         for model in [trial, control] {
@@ -829,19 +861,42 @@ private enum ReplayBrowserStart: String {
             try #require(trial.browserVisible == (browser == .expanded))
             let before = try #require(trial.playback.core.snapshot()?.a)
             try #require(!before.phase.active)
+            let newRegistration = registrationWait != nil && pass == 0
+            let waitMS = newRegistration ? registrationWait ?? 0 : 0
+            let hold = waitMS > 0 ? try await holdReplayRegistration(trial, milliseconds: waitMS) : nil
+            defer { hold?.cancel() }
+            let monitor = registrationWait == nil ? nil : ReplayMainQueue(measureRefreshes: true)
+            if let monitor { monitor.selection = ReplayLayoutSample() }
             trial.loadNativeMusic(item, deck: .a)
             trial.setMixer(.cue, value: 1, deck: .a)
             let play = ProcessInfo.processInfo.systemUptime
             trial.pressPlay(deck: .a)
             try #require(trial.hasPendingPlay(.a))
+            let queuedPlayCheck = hold.map { _ in
+                let halfWait = waitMS / 2
+                let due = ProcessInfo.processInfo.systemUptime + Double(halfWait) / 1000
+                let deadline = clock.now + .milliseconds(halfWait)
+                return Task { @MainActor in
+                    try await clock.sleep(until: deadline)
+                    let handled = ProcessInfo.processInfo.systemUptime
+                    try #require(trial.hasPendingPlay(.a) && trial.loaded[.a] == nil)
+                    trial.pressPlay(deck: .a)
+                    try #require(!trial.hasPendingPlay(.a))
+                    trial.pressPlay(deck: .a)
+                    try #require(trial.hasPendingPlay(.a))
+                    return (handled: handled, handlerMS: (handled - due) * 1000)
+                }
+            }
+            defer { queuedPlayCheck?.cancel() }
             var firstAudio: (time: Double, frame: Int)?
             var renderedFrames = 0
             var nextBlock = clock.now
-            let deadline = nextBlock + .seconds(3)
+            let deadline = nextBlock + .seconds(3) + .milliseconds(waitMS)
             while clock.now < deadline, firstAudio == nil {
                 let time = ProcessInfo.processInfo.systemUptime
                 if let frame = try renderPair(frames) { firstAudio = (time, renderedFrames + frame) }
                 renderedFrames += frames
+                if monitor != nil, renderedFrames.isMultiple(of: 3 * frames) { trial.refreshPlayback() }
                 nextBlock += blockTime
                 if firstAudio == nil { try await clock.sleep(until: nextBlock) }
             }
@@ -852,13 +907,48 @@ private enum ReplayBrowserStart: String {
             await trial.flushNativeMusicLoads()
             let trace = try #require(trial.performanceHealth.report.nativeLoads.last)
             try #require(trace.audioFingerprint == mix.fingerprint)
-            try #require(trace.stages.contains { $0.name == "registrationReused" })
+            try #require(trace.stages.contains { $0.name == (newRegistration ? "registrationStarted" : "registrationReused") })
             let selected = try #require(trace.stages.first?.uptimeSeconds)
             let committed = try #require(trace.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             let resolved = try #require(trace.stages.first { $0.name == "sourceResolved" }?.uptimeSeconds)
             try #require(output.time >= committed && committed >= play)
             if delay > 0 { try #require(play <= resolved) }
             for _ in 0..<32 { _ = try renderPair(frames) }
+            if let monitor {
+                await trial.flushWrites()
+                let end = ReplayLayoutSample()
+                monitor.writesCompleted = end
+                monitor.finish(from: selected, commit: committed, writesFinished: Double(end.uptime) / 1e9, load: pass)
+                let savedAfter = try #require(trial.preparedTrack(for: retainedItem))
+                try #require(savedAfter.id == savedTrack.id && savedAfter.analysis == savedTrack.analysis
+                             && savedAfter.preparation == savedTrack.preparation)
+                if newRegistration {
+                    let mounted = try #require(trace.stages.first { $0.name == "pendingMounted" })
+                    let request = try #require(trace.stages.first { $0.name == "registrationRequested" })
+                    let start = try #require(trace.stages.first { $0.name == "registrationStarted" })
+                    let finished = try #require(trace.stages.first { $0.name == "registrationFinished" })
+                    let returned = try #require(trace.stages.first { $0.name == "registrationReturned" })
+                    try #require(mounted.mainThread && request.mainThread && !start.mainThread
+                                 && !finished.mainThread && returned.mainThread)
+                    try #require(resolved <= request.uptimeSeconds && request.uptimeSeconds <= start.uptimeSeconds
+                                 && start.uptimeSeconds <= finished.uptimeSeconds
+                                 && finished.uptimeSeconds <= returned.uptimeSeconds && returned.uptimeSeconds <= committed
+                                 && mounted.uptimeSeconds < committed)
+                    print("First registration browser=\(browser.rawValue) waitMS=\(waitMS) "
+                        + "mountMS=\((mounted.uptimeSeconds - selected) * 1000) "
+                        + "queuedMS=\((start.uptimeSeconds - request.uptimeSeconds) * 1000) "
+                        + "workerMS=\((finished.uptimeSeconds - start.uptimeSeconds) * 1000) "
+                        + "returnMS=\((returned.uptimeSeconds - finished.uptimeSeconds) * 1000) "
+                        + "threads=\(request.thread)/\(start.thread)/\(finished.thread)/\(returned.thread)")
+                    if let hold, let queuedPlayCheck {
+                        let released = try #require(await hold.value)
+                        let touch = try await queuedPlayCheck.value
+                        try #require(request.uptimeSeconds < touch.handled && touch.handled < released
+                                     && released <= start.uptimeSeconds)
+                        print("Queued Play check browser=\(browser.rawValue) handlerMS=\(touch.handlerMS) held=true")
+                    }
+                }
+            }
             print("First mix output browser=\(browser.rawValue) delayMS=\(delay) pass=\(pass) "
                 + "selectionToCommitMS=\((committed - selected) * 1000) playToHeadphonesMS=\((output.time - play) * 1000) "
                 + "commitToHeadphonesMS=\((output.time - committed) * 1000) cueFrame=\(output.frame) "
@@ -873,6 +963,10 @@ private enum ReplayBrowserStart: String {
         for model in [trial, control] {
             let counts = model.playback.core.streamingSummary()
             #expect(counts.sourceReadMisses == 0 && counts.missingOutputFrames == 0 && counts.ioErrors == 0)
+            if registrationWait != nil {
+                print("First output streaming readMisses=\(counts.sourceReadMisses) "
+                    + "missingFrames=\(counts.missingOutputFrames) ioErrors=\(counts.ioErrors)")
+            }
         }
         await trial.finishForShutdown()
         await control.finishForShutdown()

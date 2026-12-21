@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, long registration wait.** [R1282](r1282-long-registration-replay.md) held the first registration for about 13.24 seconds. The worst held main queue gap was 17.71 ms. The private Mac replay matched 2,914,304 stereo master frames against the peer loop control.
+
 **22 December, pending waveform drawing.** [R1281](r1281-pending-waveform-drawing.md) found one pending detail view evaluation per load in both modes. The trial increased first queue gaps in all six main replay pairs. The app uses the R1280 drawing path.
 
 **22 December, tablet browser dismissal.** [R1280](r1280-browser-dismissal-observation.md) kept the clipped song information and removed one browser update per load. Held-source cues over 16.67 ms fell from 46 of 64 to 15 of 64 in the Mac replay. The slowest first transport commit took 3.59 ms longer.
