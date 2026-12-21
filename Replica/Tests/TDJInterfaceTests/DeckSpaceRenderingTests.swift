@@ -170,6 +170,32 @@
     }
 
     @Test(arguments: [DeckID.a, .b]) @MainActor
+    func emptyDeckKeepsItsWaveformSpaceWhenHotcuesAreEnabled(deck: DeckID) async throws {
+        let (model, root, _) = try await loadPlayheadFixture(prepared: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try #require(model.track(deck) == nil && model.pendingNativeSelection[deck] == nil)
+        let width = 1004.0, height = 344.0
+        let panels = DeckPanelPresentation()
+        panels.configure(width: width, portrait: false, handleExtent: 12)
+        let inset = AdaptiveDeckGeometry.inset
+        let layout = AdaptiveDeckGeometry(height: height - 2 * inset, previewStripHeight: 36)
+        let area = CGRect(x: inset, y: inset + layout.headerHeight, width: width - 2 * inset, height: layout.waveformHeight)
+        func waveform() throws -> Data {
+            let view = DeckView(model: model, deck: deck, panels: panels, sharedPreviewStripHeight: 36)
+                .frame(width: width, height: height).environment(\.colorScheme, .dark)
+            let image = try #require(ImageRenderer(content: view).cgImage)
+            let region = try #require(image.cropping(to: area))
+            return try #require(NSBitmapImageRep(cgImage: region).representation(using: .png, properties: [:]))
+        }
+        let before = try waveform()
+        model.toggleHotcuePads(deck: deck)
+        try #require(model.hotcuePadsVisible.contains(deck))
+        let after = try waveform()
+        #expect(before == after)
+        await model.finishForShutdown()
+    }
+
+    @Test(arguments: [DeckID.a, .b]) @MainActor
     func pendingHotcueRowCancelsContactsAndHidesEveryPad(deck: DeckID) async throws {
         let (model, root, track) = try await loadPlayheadFixture(prepared: true)
         defer { try? FileManager.default.removeItem(at: root) }

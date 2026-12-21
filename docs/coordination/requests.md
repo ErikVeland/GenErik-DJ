@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1226 | UI response | Check first registration and cue response during the handoff to playback. | [Kept the tests and rejected both pad trials](r1226-first-registration.md). Trace delayed sections and cues before the next device check. |
 | R1225 | UI response | Keep Play visible during a load and measure the pending deck. | [Eight first registrations stalled near 24 ms](r1225-selection-components.md). Trace the gap before transport. Check touch and display timing on the A10X after the hold. |
 | R1224 | Pool matching | Keep the service retry delay after a local save fails. | [Both Mac paths kept the 601-second delay and all six saved replays matched](r1224-pool-retry.md). Check actual replies and saved results on the A10X after the hold. |
 | R1223 | UI response | Move the right dock with the decks when the library expands. | [Both changes cut long gaps from 116 to 45 per 384 Mac loads](r1223-dock-position.md). Each version missed nine cues. Trace the longer waits and check physical control on the A10X after the hold. |

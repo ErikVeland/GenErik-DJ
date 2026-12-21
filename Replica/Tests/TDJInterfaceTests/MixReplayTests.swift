@@ -342,12 +342,12 @@ private final class ReplayRead: @unchecked Sendable {
 
     private enum ReplayCueTiming: String {
         case fixed = "1"
-        case phases
+        case phases, registration
         case firstRefresh, secondRefresh, thirdRefresh
 
         var refreshNumber: Int? {
             switch self {
-            case .fixed, .phases: nil
+            case .fixed, .phases, .registration: nil
             case .firstRefresh: 1
             case .secondRefresh: 2
             case .thirdRefresh: 3
@@ -357,6 +357,7 @@ private final class ReplayRead: @unchecked Sendable {
         func milliseconds(pass: Int) -> Int {
             switch self {
             case .fixed: 4
+            case .registration: 28
             case .phases: 4 + 8 * (pass % 4)
             case .firstRefresh, .secondRefresh, .thirdRefresh: 1
             }
@@ -366,6 +367,8 @@ private final class ReplayRead: @unchecked Sendable {
     @Test func replayCueTimingKeepsTheSameDelayAcrossSourcesOnEachPass() {
         #expect((0..<8).map { ReplayCueTiming.phases.milliseconds(pass: $0) } == [4, 12, 20, 28, 4, 12, 20, 28])
         #expect((0..<4).map { ReplayCueTiming.fixed.milliseconds(pass: $0) } == [4, 4, 4, 4])
+        #expect((0..<4).map { ReplayCueTiming.registration.milliseconds(pass: $0) } == [28, 28, 28, 28])
+        #expect(ReplayCueTiming.registration.refreshNumber == nil)
     }
 
     @Test func replayCueTimingTargetsOnePlaybackUpdate() {

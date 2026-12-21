@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, first registration.** [The Mac replay caught a saved track with no sections or cues at the first check](r1226-first-registration.md). Both returned on the next load. The original pad code remains in place. Isolate the saved file read and the deck update.
+
 **21 December, loading indicator.** [The dock shows progress around Play](r1225-selection-components.md). Each version missed two cues in 192 saved loads. All eight first registrations had a long gap before transport.
 
 **21 December, pool retry.** [The two readers now keep the longer retry delay](r1224-pool-retry.md). The six Mac storage replays matched the previous results. The crate copy still has 19 flagged recordings.
