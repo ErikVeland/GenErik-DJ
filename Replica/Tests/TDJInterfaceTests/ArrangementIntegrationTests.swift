@@ -177,6 +177,7 @@ func cachedSectionCuesFollowTheSavedBarGrid(hasManualCue: Bool, analysedStart: D
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     model.adoptLibrary(library)
     model.loaded[.a] = track.id
+    model.loaded[.b] = track.id
 
     let rawBoundary = analysedStart * rate
     let arrangement = TrackArrangement(sections: [
@@ -191,11 +192,16 @@ func cachedSectionCuesFollowTheSavedBarGrid(hasManualCue: Bool, analysedStart: D
     let manual = PerformanceCue(frame: 123)
     if hasManualCue { model.performance.cues[track.id] = [0: manual] }
 
+    let generationBeforeInstall = model.localCueInputGeneration
     _ = try await model.prepareLibraryArrangement(track: track, source: nil)
+    #expect(model.localCueInputGeneration == generationBeforeInstall + 1)
+    #expect(model.performance.sectionCueTracks == [track.id])
     let sections = try #require(model.sectionPresentation(deck: .a, track: track)).sections
     #expect(sections.map(\.start) == [0.25 * rate, 4.25 * rate])
     #expect(sections[0].colourHex != sections[1].colourHex)
     let cues = try #require(model.performance.cues[track.id])
+    #expect(model.controlDisplay[.a].cues(for: track.id) == cues)
+    #expect(model.controlDisplay[.b].cues(for: track.id) == cues)
     let firstSectionSlot = hasManualCue ? 1 : 0
     #expect(cues[firstSectionSlot]?.frame == sections[0].start)
     #expect(cues[firstSectionSlot + 1]?.frame == sections[1].start)
@@ -205,6 +211,7 @@ func cachedSectionCuesFollowTheSavedBarGrid(hasManualCue: Bool, analysedStart: D
     #expect(model.arrangements[track.id] == arrangement)
 
     await model.prepareArrangement(deck: .a)
+    #expect(model.localCueInputGeneration == generationBeforeInstall + 1)
     #expect(model.performance.cues[track.id] == cues)
 
     let savedCue = PerformanceCue(frame: 4.5 * rate)
@@ -213,6 +220,47 @@ func cachedSectionCuesFollowTheSavedBarGrid(hasManualCue: Bool, analysedStart: D
     _ = try await model.prepareLibraryArrangement(track: track, source: nil)
     #expect(model.performance.cues[track.id]?[firstSectionSlot] == nil)
     #expect(model.performance.cues[track.id]?[firstSectionSlot + 1] == savedCue)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func savedSectionCuesWarmOnlyDecksWithThatRecording() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var project = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { project.deleteLastPathComponent() }
+    let peerURL = project.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-b-120.wav")
+    let peer = try Track(title: "Peer", mediaFilename: peerURL.lastPathComponent,
+                         analysis: await AnalysisWorker.shared.waveformOnly(url: peerURL))
+    try await model.playback.load(track: track, store: model.store, deck: .a, synced: false)
+    try await model.playback.load(track: peer, store: model.store, deck: .b, sourceURL: peerURL, synced: false)
+    try model.playback.play(.b)
+    _ = model.playback.core.renderOffline(frames: 512)
+    try #require(model.playback.core.snapshot()?.b.phase == .playing)
+    model.loaded = [.a: track.id, .b: peer.id]
+    model.performance.cues[peer.id] = [0: .init(frame: 1000)]
+
+    let incoming = try #require(model.playback.generations[.a].flatMap(model.playback.core.asset(generation:)))
+    let outgoing = try #require(model.playback.generations[.b].flatMap(model.playback.core.asset(generation:)))
+    try #require(incoming.isStreamed && outgoing.isStreamed)
+    let incomingRequests = incoming.nextSourceRequest
+    let beforePeerWarming = outgoing.nextSourceRequest
+    model.warmCuePositions(deck: .b)
+    let outgoingRequests = outgoing.nextSourceRequest
+    #expect(outgoingRequests == beforePeerWarming + 1)
+    let end = Double(track.analysis.frameCount)
+    let arrangement = TrackArrangement(sections: [
+        .init(start: 0, end: end, role: .intro, name: "Intro")
+    ], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
+    let cache = ArrangementCache(
+        version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
+        configuration: track.analysis.configurationID, context: .init(track: track), arrangement: arrangement)
+    try cache.write(to: model.arrangementURL(track.id))
+
+    await model.prepareArrangement(deck: .a)
+    #expect(model.performance.cues[track.id]?.count == 1)
+    #expect(incoming.nextSourceRequest == incomingRequests + 1)
+    #expect(outgoing.nextSourceRequest == outgoingRequests)
+    #expect(model.playback.core.snapshot()?.b.phase == .playing)
     await model.finishForShutdown()
 }
 

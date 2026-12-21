@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, section cue publication.** [R1289](r1289-section-cue-publication.md) publishes the saved cues and prepared flag together. The Mac streamed playback check recorded one incoming read-ahead request and zero on the playing peer. First-load cue timing remains mixed.
+
 **22 December, saved arrangement restore.** [R1288](r1288-saved-arrangement-at-load.md) published saved sections and cues at commit in all eight first loads with an earlier background read. Every paired first queue gap grew. The app keeps the existing restore path.
 
 **22 December, deck header controls.** [R1287](r1287-deck-header-controls.md) checked moving live button state out of the deck header. The closed-browser repeat reported a 25.29 ms first cue after transport commit. The app keeps the current header.

@@ -199,7 +199,12 @@ extension ReplicaModel {
         if performance.synchronizeGridCue(trackID: trackID, frame: grid.anchorFrame) { savePerformance() }
     }
     public func savePerformance() {
-        for deck in DeckID.allCases { warmCuePositions(deck: deck) }
+        savePerformance(warmingCuePositionsFor: nil)
+    }
+    func savePerformance(warmingCuePositionsFor trackID: String?) {
+        for deck in DeckID.allCases where trackID == nil || loaded[deck] == trackID {
+            warmCuePositions(deck: deck)
+        }
         let url = store.root.appendingPathComponent("performance.json")
         performancePersistence.enqueue(
             performance, write: { try $0.save(to: url) }, reportError: { [weak self] in self?.status = $0 })

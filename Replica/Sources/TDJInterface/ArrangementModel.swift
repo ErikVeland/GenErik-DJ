@@ -406,10 +406,12 @@ extension ReplicaModel {
     ) {
         guard let cues = performance.sectionCueUpdate(arrangement, track: track, cachedCues: cachedCues) else { return }
         let trackID = track.id
-        performance.cues[trackID] = cues
-        if performance.sectionCueTracks == nil { performance.sectionCueTracks = [] }
-        performance.sectionCueTracks?.insert(trackID)
-        savePerformance()
+        var updated = performance
+        updated.cues[trackID] = cues
+        if updated.sectionCueTracks == nil { updated.sectionCueTracks = [] }
+        updated.sectionCueTracks?.insert(trackID)
+        performance = updated
+        savePerformance(warmingCuePositionsFor: trackID)
     }
     func persistArrangement(trackID: String) {
         guard let value = arrangements[trackID],
