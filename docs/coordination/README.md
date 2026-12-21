@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, first hotcue row layout.** [R1307](r1307-hotcue-row-cost.md) kept the row height and waveform markers while isolating pad work. All four first cues were late with the full row. All four met the deadline with a spacer of the same height. The app keeps its pad controls.
+
 **22 December, overview waveform worker.** [R1306](r1306-overview-worker-window.md) used the worker’s exact paths in all four matched first draws. Canvas command time fell to 0.47 to 0.50 ms. The worst immediate first cue rose to 34.17 ms. The app keeps the current renderer.
 
 **22 December, overview contours.** [R1305](r1305-overview-contour-reuse.md) matched the waveform pixels and found one dense overview draw per first diagnostic load. Both draws missed the cache during the cue wait. The app keeps the current renderer.
