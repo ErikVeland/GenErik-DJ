@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, pool identities.** [The original plan matched 4,515 registered Music entries](r1233-source-check.md). Of these, 4,513 already had deep rhythm. The Mac found no verified match for the two remaining registered entries in the private replay.
+
 **21 December, display gaps.** [The longest load gaps in the clean 418 replay ended before the Music request](r1232-display-stages.md). The waveform update crossed a second gap on three loads. The Mac checked saved A10X reports only.
 
 **21 December, pending waveform.** [The Mac drew the pending opening once per load](r1231-waveform-handoff.md). Median drawing CPU time fell from 2.16 to 1.04 ms on repeats. The host stayed busy during the separate timing window. Cue response remains open.
