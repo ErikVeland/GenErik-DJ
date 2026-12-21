@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, hotcue display.** [The hidden pads stopped marking 16 labels for redraw](r1222-first-callback.md). Late cues fell from 18 to 14 per 384 Mac loads. The worst revised queue gap was 44.30 ms.
+
 **21 December, missing sections.** [The reader now requests sections for an empty arrangement](r1221-empty-sections.md). It restored all 138 temporary crate copies and kept the same 19 flags.
 
 **21 December, main thread timing.** [The Mac measured CPU time across the full queue interval](r1220-queue-samples.md). The worst gap was 39.58 ms. One of 192 simulated cues missed 16.67 ms.

@@ -83,7 +83,7 @@ struct DeckTempoFader: View {
     @State var input = TouchSurfaceInputGate()
 
     func body(content: Content) -> some View {
-        content.environment(\.touchSurfaceInputGate, input)
+        content.environment(\.touchSurfaceInputGate, input).compositingGroup()
             .opacity(ready ? 1 : 0).allowsHitTesting(ready).accessibilityHidden(!ready)
             .protectsFrontDeckSwipe().transformEnvironment(\.frontDeckSwipeEnabled) { enabled in
                 if !ready { enabled = false }
