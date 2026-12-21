@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, stream allocation.** [R1321](r1321-stream-pool-first-write.md) lets the read-ahead worker fill PCM blocks before publication. The Mac probe cut median stream open from 4.35 to 2.09 ms and added footprint from 33.36 to 1.31 MiB. The first cue delays remain open.
+
 **22 December, main actor pause.** [R1320](r1320-main-pause-replay.md) paused the Mac main actor for 13.23 seconds during eight real mix loads. The separate worker matched all 5,083,136 peer frames during the pauses. Each first supplied display callback read the current peer playhead.
 
 **22 December, arrangement source identity.** [R1319](r1319-arrangement-source-identity.md) rejected six crossed Music decodes with equal frame counts and kept the exact PCM for all six valid sources. The checks run on the arrangement worker.

@@ -4,7 +4,7 @@ Production playback uses fixed PCM pools instead of reading a whole-file mapping
 
 Each asset has 512 blocks of 8,192 stereo Float32 frames: 32 MiB. The global 128 MiB cap includes active, replacement and retiring assets. A descriptor table can reference 240 blocks. Three preallocated tables allow preparation, adoption and retirement without callback allocation. Transport, keylock and FX storage have separate bounds.
 
-The worker fills mandatory ranges for audible playback, loop wraps, queued starts, Flux returns and accepted controls. Optional cue warming has lower priority. Required ranges must fit the published table. A capacity or I/O failure cannot silently discard mandatory audio.
+The worker fills mandatory ranges for audible playback, loop wraps, queued starts, Flux returns and accepted controls. It fills and validates each PCM block before publication. Stream creation reserves the pool without writing to its sample pages. Optional cue warming has lower priority. Required ranges must fit the published table. A capacity or I/O failure cannot silently discard mandatory audio.
 
 Published tables are immutable. The renderer adopts a complete table at a callback boundary and returns the previous table through a bounded retirement mailbox. The worker reuses blocks only after retirement. A full mailbox retains the current table rather than waiting in the callback.
 

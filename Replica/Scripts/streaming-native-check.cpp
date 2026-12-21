@@ -910,7 +910,11 @@ static int32_t decode_check(void *context, uint64_t first, uint32_t count, float
     auto *reader = static_cast<DecodedReaderCheck *>(context);
     reader->calls++;
     reader->requested += count;
-    if (reader->fail || (first + count) * 2 > reader->samples->size())
+    if (reader->fail) {
+        stereo[0] = 1.0f;
+        return TDJ_STREAM_IO_ERROR;
+    }
+    if ((first + count) * 2 > reader->samples->size())
         return TDJ_STREAM_IO_ERROR;
     std::memcpy(stereo, reader->samples->data() + first * 2, count * 2 * sizeof(float));
     return TDJ_STREAM_READY;
@@ -963,6 +967,24 @@ static void decoded_reader_checks() {
     assert(ticket);
     assert(tdj_asset_service(asset, 16) == TDJ_STREAM_IO_ERROR);
     assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_IO_ERROR);
+    tdj_stream_render_begin(asset, 0);
+    uint32_t count = 0;
+    assert(!tdj_stream_render_span(asset, 0, &count) && count == 0);
+    tdj_asset_release_preparation(asset, ticket);
+
+    reader.fail = false;
+    const uint64_t frames = source.size() / 2;
+    assert(frames % TDJ_STREAM_BLOCK_FRAMES != 0);
+    request.request_id++;
+    request.count = 1;
+    request.ranges[0] = {frames - 1, frames, 0, 0};
+    ticket = tdj_asset_request_prepare(asset, &request);
+    assert(ticket && tdj_asset_service(asset, 16) == TDJ_STREAM_READY);
+    assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY);
+    tdj_stream_render_begin(asset, 0);
+    const float *last = tdj_stream_render_span(asset, frames - 1, &count);
+    assert(last && count == 1 && last[0] == source[frames * 2 - 2] && last[1] == source[frames * 2 - 1]);
+    assert(!tdj_stream_render_span(asset, frames, &count) && count == 0);
     tdj_asset_release_preparation(asset, ticket);
     tdj_asset_destroy(asset);
     assert(reader.releases == 1);
@@ -971,7 +993,7 @@ static void decoded_reader_checks() {
     assert(!tdj_asset_open_decoder(source.size() / 2, 48000, &config, decode_check, release_decode_check, &reader,
                                    &status));
     assert(reader.releases == 0);
-    puts("Decoder stream: no opening reads, bounded priming, exact output, failure and single release passed.");
+    puts("Decoder stream: bounded priming, exact output, unpublished partial reads, EOF and single release passed.");
 }
 int main() {
     decoded_reader_checks();

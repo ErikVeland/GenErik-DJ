@@ -187,12 +187,12 @@ static tdj_asset *open_stream(const char *path, uint64_t frames, double rate, co
     }
     if (!tdj_keylock_limits(config->output_rate, &s->input_latency, &s->output_latency, &s->seek_length))
         goto fail;
+    /* The worker fills and validates each block before a table can publish it. */
     s->pool = malloc((size_t)pool_bytes);
     if (!s->pool) {
         status = TDJ_STREAM_CAPACITY;
         goto fail;
     }
-    memset(s->pool, 0, (size_t)pool_bytes);
     s->test_io.fail_after_bytes = UINT64_MAX;
     a->stream = s;
     a->frames = frames;
