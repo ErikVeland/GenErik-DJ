@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, browser layout trial.** [R1239](r1239-stationary-decks.md) found mixed times when the deck pair stayed in place during dismissal. The app keeps the current layout.
+
 **21 December, retained mix.** [R1237](r1237-browser-replay.md) restores the private replay and locates the repeat-load browser cost in first layout. The iPad and campaign holds continue.
 
 **21 December, pool matching.** [R1238](r1238-mp3-boundaries.md) reproduced both archived identities for seven MP3s. The common decoded samples matched exactly in all seven comparisons.
