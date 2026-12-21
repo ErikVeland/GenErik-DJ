@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, deck header controls.** [R1287](r1287-deck-header-controls.md) checked moving live button state out of the deck header. The closed-browser repeat reported a 25.29 ms first cue after transport commit. The app keeps the current header.
+
 **22 December, playback buffer timing.** [R1286](r1286-native-asset-overlap.md) finished allocating the buffer before transport requested it in all 64 private Mac trial loads. The worst held first queue gap grew from 22.01 to 26.16 ms. The app keeps the existing load path.
 
 **22 December, local decoder.** [R1285](r1285-local-decoder-reader.md) removed a duplicate file open and matched all 768 opening checks. The worst held first queue gap rose from 21.86 to 25.35 ms after the source reply. The transport handoff remains open.
