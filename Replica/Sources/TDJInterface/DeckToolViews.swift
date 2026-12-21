@@ -77,7 +77,32 @@ struct DeckTempoFader: View {
     }
 }
 
-/// Eight hotcue pads: + on an empty slot sets a cue at the playhead, a set slot recalls it.
+// Keep the row in the layout while Music replaces the track. Cancel any held pads.
+@MainActor struct HotcuePadVisibility: ViewModifier {
+    let ready: Bool
+    @State var input = TouchSurfaceInputGate()
+
+    func body(content: Content) -> some View {
+        content.environment(\.touchSurfaceInputGate, input)
+            .opacity(ready ? 1 : 0).allowsHitTesting(ready).accessibilityHidden(!ready)
+            .protectsFrontDeckSwipe().transformEnvironment(\.frontDeckSwipeEnabled) { enabled in
+                if !ready { enabled = false }
+            }
+            .onChange(of: ready, initial: true) { _, visible in input.setEnabled(visible) }
+            .onDisappear { input.setEnabled(false) }
+    }
+}
+
+@MainActor private struct HotcueButtonAvailability: ViewModifier {
+    let model: ReplicaModel
+    let deck: DeckID
+
+    func body(content: Content) -> some View {
+        content.disabled(model.pendingNativeSelection[deck] != nil)
+    }
+}
+
+/// Use an empty pad to set a cue. Use a saved pad to recall it.
 /// The red X switches the pads to delete.
 struct HotcuePadRow: View {
     @Bindable var model: ReplicaModel
@@ -103,7 +128,7 @@ struct HotcuePadRow: View {
                         model.cue(slot: slot, deck: deck, delete: deleting)
                     } label: {
                         padLabel(cue, slot: slot)
-                    }.accessibilityLabel(title)
+                    }.accessibilityLabel(title).modifier(HotcueButtonAvailability(model: model, deck: deck))
                 }
             }
             Button {
@@ -115,6 +140,7 @@ struct HotcuePadRow: View {
                     RoundedRectangle(cornerRadius: 3).fill(
                         deleting ? PerformancePalette.red.opacity(0.25) : PerformancePalette.raised))
             }.accessibilityLabel("Delete hotcues on deck \(deck.rawValue.uppercased())")
+                .modifier(HotcueButtonAvailability(model: model, deck: deck))
         }.tactilePadButtons().padding(.horizontal, 8).padding(.vertical, 4).frame(height: 56)
     }
 

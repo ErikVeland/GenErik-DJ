@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor final class TouchSurfaceInputGate {
     private(set) var isEnabled = true
     private var cancellations: [UUID: () -> Void] = [:]
+    var registeredSurfaceCount: Int { cancellations.count }
     private var enabledObservers: [UUID: (Bool) -> Void] = [:]
     func permits(_ phase: SurfaceEvent.Phase) -> Bool { isEnabled || phase == .cancelled }
     func register(_ cancel: @escaping () -> Void) -> UUID {

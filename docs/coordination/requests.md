@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1219 | UI response | Reduce the wait between deck selection and the playback task with pads open. | [Late cues fell from 36 to 17 per 384 Mac loads](r1219-deck-handoff.md). Early misses rose from eight to twelve. Trace the 50.85 ms queue gap. Check A10X after the hold. |
 | R1218 | Touch and display | Discard touches on the old overview when Music changes selection. | [Both Mac decks hid the old overview and both unintended seeks stopped](r1218-pending-overview.md). The alternating comparison still had 45 long gaps on the revision. Check A10X after the hold. |
 | R1217 | UI and pool | Stop scanning between tracks when playback starts. | [All 12 interrupted Mac reads kept their page position](r1217-pool-cancellation.md). The separate load replay had 35 long gaps in 96 loads. Check the iPad after the hold. |
 | R1216 | Pool matching | Request another copy when the original arrangement reply is invalid. | [All 280 damaged replies triggered a replacement request with rhythm](r1216-check-saved-sections.md). Verify adoption on the iPad after the hold. |

@@ -836,9 +836,10 @@ private struct DeckPanelHorizontalBounds: Shape {
                             }
                         #endif
                     }
-                    if reserveHotcues && track != nil {
+                    if reserveHotcues && model.track(deck) != nil {
                         HotcuePadRow(model: model, deck: deck).frame(height: layout.hotcueHeight).clipped()
-                            .allowsHitTesting(layout.hotcueHeight >= 44).protectsFrontDeckSwipe()
+                            .allowsHitTesting(layout.hotcueHeight >= 44)
+                            .modifier(HotcuePadVisibility(ready: track != nil))
                     } else if reserveHotcues {
                         Color.clear.frame(height: layout.hotcueHeight).allowsHitTesting(false).accessibilityHidden(true)
                     }

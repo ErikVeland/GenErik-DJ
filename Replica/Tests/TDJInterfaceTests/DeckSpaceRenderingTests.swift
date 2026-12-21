@@ -111,6 +111,63 @@
     }
 
     @Test(arguments: [DeckID.a, .b]) @MainActor
+    func pendingHotcueRowCancelsContactsAndHidesEveryPad(deck: DeckID) async throws {
+        let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.load(trackID: track.id, deck: deck)
+        await model.playbackLoads?.value
+        let cues = Dictionary(uniqueKeysWithValues: (0..<8).map { slot in
+            (slot, PerformanceCue(frame: Double(slot + 1) * 44100, sectionName: "Cue \(slot)"))
+        })
+        model.performance.cues[track.id] = cues
+        let gate = TouchSurfaceInputGate()
+        func row(_ ready: Bool) -> some View {
+            HotcuePadRow(model: model, deck: deck).frame(width: 900, height: 56)
+                .modifier(HotcuePadVisibility(ready: ready, input: gate)).background(Color.black)
+        }
+        let host = NSHostingView(rootView: row(true))
+        let rect = CGRect(x: 0, y: 0, width: 900, height: 56)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.frame = rect
+        func check(_ ready: Bool) async throws {
+            host.rootView = row(ready)
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+            host.layoutSubtreeIfNeeded()
+            #expect(gate.isEnabled == ready)
+            #expect(gate.registeredSurfaceCount == 8)
+            let capture = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: capture)
+            var visible = 0
+            for x in 0..<capture.pixelsWide {
+                let pixel = try #require(capture.colorAt(x: x, y: capture.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+                if max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) > 0.15 { visible += 1 }
+            }
+            if ready { #expect(visible > 0) } else { #expect(visible == 0) }
+        }
+        try await check(true)
+        model.pressHotcuePad(slot: 2, deck: deck)
+        try #require(model.hotcuePreviewContacts[deck]?.slot == 2)
+        let held = gate.register { model.finishHotcuePad(slot: 2, deck: deck, cancelled: true) }
+        model.pendingNativeSelection[deck] = .init(
+            source: .init(platform: .iosMusic, persistentID: "replacement"), title: "New selection", artist: "",
+            assetURL: model.store.mediaDirectory.appendingPathComponent(track.mediaFilename),
+            availability: .available)
+        host.rootView = row(false)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.hotcuePreviewContacts[deck] == nil)
+        gate.unregister(held)
+        try await check(false)
+        model.pendingNativeSelection[deck] = nil
+        try await check(true)
+        #expect(model.performance.cues[track.id] == cues)
+        await model.finishForShutdown()
+    }
+
+    @Test(arguments: [DeckID.a, .b]) @MainActor
     func pendingMusicOverviewWaitsForItsOwnWaveform(deck: DeckID) async throws {
         let (model, root, track) = try await loadPlayheadFixture()
         defer { try? FileManager.default.removeItem(at: root) }
