@@ -2,6 +2,7 @@
 #include <mach/mach_time.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 #include <limits.h>
 #include <time.h>
@@ -9,6 +10,14 @@
 
 _Static_assert(ATOMIC_LLONG_LOCK_FREE == 2 && ATOMIC_LONG_LOCK_FREE == 2 && ATOMIC_INT_LOCK_FREE == 2,
                "Audio diagnostics require lock-free atomics.");
+enum { ANOMALY_WORDS = sizeof(tdj_callback_timing_anomaly) / sizeof(uint64_t) };
+_Static_assert(ANOMALY_WORDS * sizeof(uint64_t) == sizeof(tdj_callback_timing_anomaly),
+               "A timing event must fit in whole diagnostic words.");
+struct tdj_late_timing_event {
+    double severity; // Only the source callback reads or writes this value.
+    _Atomic uint64_t sequence;
+    _Atomic uint64_t words[ANOMALY_WORDS];
+};
 struct tdj_callback_metrics {
     _Atomic uint64_t callbacks, frames, overruns, gaps, invalid, failures, maximum_ticks;
     _Atomic uint32_t minimum_frames, maximum_frames;
@@ -22,6 +31,7 @@ struct tdj_callback_metrics {
     _Atomic uint32_t anomaly_count;
     _Atomic uint64_t anomalies_dropped;
     tdj_callback_timing_anomaly anomalies[TDJ_CALLBACK_TIMING_ANOMALY_CAPACITY];
+    struct tdj_late_timing_event largest_late_gap, worst_late_deadline;
     // Separate CPU events keep the existing published wall events immutable.
     _Atomic uint64_t cpu_measured, cpu_clock_failures, maximum_cpu_nanoseconds, maximum_cpu_clock_ticks;
     _Atomic uint32_t cpu_event_count;
@@ -36,6 +46,46 @@ struct tdj_callback_metrics {
     _Atomic uint64_t prime_dropped, prime_invalid, prime_cpu_unavailable;
     tdj_keylock_prime_event prime_events[TDJ_KEYLOCK_PRIME_EVENT_CAPACITY];
 };
+
+static void init_late_event(struct tdj_late_timing_event *slot) {
+    atomic_init(&slot->sequence, 0);
+    for (size_t i = 0; i < ANOMALY_WORDS; ++i)
+        atomic_init(&slot->words[i], 0);
+}
+
+static void retain_late_event(struct tdj_late_timing_event *slot, double severity,
+                              const tdj_callback_timing_anomaly *event) {
+    if (severity <= slot->severity)
+        return;
+    slot->severity = severity;
+    uint64_t words[ANOMALY_WORDS];
+    memcpy(words, event, sizeof(words));
+    // Sequentially consistent access keeps the odd sequence store before all payload stores.
+    const uint64_t sequence = atomic_load(&slot->sequence);
+    atomic_store(&slot->sequence, sequence + 1);
+    for (size_t i = 0; i < ANOMALY_WORDS; ++i)
+        atomic_store(&slot->words[i], words[i]);
+    atomic_store(&slot->sequence, sequence + 2);
+}
+
+static bool read_late_event(const struct tdj_late_timing_event *slot, tdj_callback_timing_anomaly *event) {
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        const uint64_t sequence = atomic_load(&slot->sequence);
+        if (!sequence)
+            return false;
+        if (sequence & 1)
+            continue;
+        uint64_t words[ANOMALY_WORDS];
+        for (size_t i = 0; i < ANOMALY_WORDS; ++i)
+            words[i] = atomic_load(&slot->words[i]);
+        if (sequence == atomic_load(&slot->sequence)) {
+            memcpy(event, words, sizeof(words));
+            return true;
+        }
+    }
+    return false;
+}
+
 tdj_callback_metrics *tdj_callback_metrics_create(double sample_rate) {
     if (!isfinite(sample_rate) || sample_rate <= 0)
         return NULL;
@@ -60,6 +110,8 @@ tdj_callback_metrics *tdj_callback_metrics_create(double sample_rate) {
     atomic_init(&m->maximum_frames, 0);
     atomic_init(&m->anomaly_count, 0);
     atomic_init(&m->anomalies_dropped, 0);
+    init_late_event(&m->largest_late_gap);
+    init_late_event(&m->worst_late_deadline);
     atomic_init(&m->cpu_measured, 0);
     atomic_init(&m->cpu_clock_failures, 0);
     atomic_init(&m->maximum_cpu_nanoseconds, 0);
@@ -101,7 +153,8 @@ void tdj_callback_metrics_end(tdj_callback_metrics *m, uint64_t began, uint32_t 
     const double expected = m->next_sample_time;
     const uint64_t callback = atomic_fetch_add_explicit(&m->callbacks, 1, memory_order_relaxed) + 1;
     atomic_fetch_add_explicit(&m->frames, frames, memory_order_relaxed);
-    if ((double)elapsed > frames * m->ticks_per_frame) {
+    const double deadline_ticks = frames * m->ticks_per_frame;
+    if ((double)elapsed > deadline_ticks) {
         atomic_fetch_add_explicit(&m->overruns, 1, memory_order_relaxed);
         flags |= TDJ_CALLBACK_TIMING_DEADLINE;
     }
@@ -125,25 +178,32 @@ void tdj_callback_metrics_end(tdj_callback_metrics *m, uint64_t began, uint32_t 
     }
     if (flags) {
         const uint32_t index = atomic_load_explicit(&m->anomaly_count, memory_order_relaxed);
+        const tdj_callback_timing_anomaly event = {
+            .callback_index = callback,
+            .began_ticks = began,
+            .ended_ticks = ended,
+            .frames = frames,
+            .flags = flags,
+            .duration_microseconds = elapsed * m->microseconds_per_tick,
+            .sample_time = sample_time,
+            .expected_sample_time = expected,
+            .previous_began_ticks = m->previous_began_ticks,
+            .previous_ended_ticks = m->previous_ended_ticks,
+            .previous_frames = m->previous_frames,
+            .previous_callback_valid = m->has_previous_callback,
+            .sample_time_valid = valid_time && isfinite(sample_time),
+            .expected_sample_time_valid = had_expected,
+        };
         if (index < TDJ_CALLBACK_TIMING_ANOMALY_CAPACITY) {
-            m->anomalies[index] =
-                (tdj_callback_timing_anomaly){.callback_index = callback,
-                                              .began_ticks = began,
-                                              .ended_ticks = ended,
-                                              .frames = frames,
-                                              .flags = flags,
-                                              .duration_microseconds = elapsed * m->microseconds_per_tick,
-                                              .sample_time = sample_time,
-                                              .expected_sample_time = expected,
-                                              .previous_began_ticks = m->previous_began_ticks,
-                                              .previous_ended_ticks = m->previous_ended_ticks,
-                                              .previous_frames = m->previous_frames,
-                                              .previous_callback_valid = m->has_previous_callback,
-                                              .sample_time_valid = valid_time && isfinite(sample_time),
-                                              .expected_sample_time_valid = had_expected};
+            m->anomalies[index] = event;
             atomic_store_explicit(&m->anomaly_count, index + 1, memory_order_release);
-        } else
+        } else {
+            if (flags & TDJ_CALLBACK_TIMING_SAMPLE_GAP)
+                retain_late_event(&m->largest_late_gap, fabs(sample_time - expected), &event);
+            if (flags & TDJ_CALLBACK_TIMING_DEADLINE)
+                retain_late_event(&m->worst_late_deadline, (double)elapsed - deadline_ticks, &event);
             atomic_fetch_add_explicit(&m->anomalies_dropped, 1, memory_order_relaxed);
+        }
     }
     m->previous_began_ticks = began;
     m->previous_ended_ticks = ended;
@@ -180,6 +240,14 @@ bool tdj_callback_metrics_anomaly(const tdj_callback_metrics *m, uint32_t index,
         return false;
     *event = m->anomalies[index];
     return true;
+}
+
+bool tdj_callback_metrics_late_gap(const tdj_callback_metrics *m, tdj_callback_timing_anomaly *event) {
+    return m && event && read_late_event(&m->largest_late_gap, event);
+}
+
+bool tdj_callback_metrics_late_deadline(const tdj_callback_metrics *m, tdj_callback_timing_anomaly *event) {
+    return m && event && read_late_event(&m->worst_late_deadline, event);
 }
 
 // The override is used only by pure CPU-clock failure tests.

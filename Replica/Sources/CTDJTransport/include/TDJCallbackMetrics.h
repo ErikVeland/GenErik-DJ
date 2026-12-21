@@ -37,6 +37,9 @@ uint32_t tdj_callback_metrics_anomaly_count(const tdj_callback_metrics *metrics)
 uint64_t tdj_callback_metrics_anomalies_dropped(const tdj_callback_metrics *metrics);
 bool tdj_callback_metrics_anomaly(const tdj_callback_metrics *metrics, uint32_t index,
                                   tdj_callback_timing_anomaly *event);
+// These snapshots record the largest gap and deadline excess after the first event list fills.
+bool tdj_callback_metrics_late_gap(const tdj_callback_metrics *metrics, tdj_callback_timing_anomaly *event);
+bool tdj_callback_metrics_late_deadline(const tdj_callback_metrics *metrics, tdj_callback_timing_anomaly *event);
 
 // Opt-in diagnostic CPU clocks can perturb scheduling. Not timing acceptance.
 typedef struct {

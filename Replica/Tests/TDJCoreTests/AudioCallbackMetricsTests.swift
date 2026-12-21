@@ -97,6 +97,83 @@ import Testing
     let decoded = try JSONDecoder().decode(
         AudioCallbackSummary.self, from: JSONSerialization.data(withJSONObject: object))
     #expect(decoded.callbacks == 0 && decoded.timingAnomalies == nil && decoded.timingAnomaliesDropped == nil)
+    #expect(decoded.lateTiming == nil)
+}
+
+@Test func callbackTimingKeepsTheLargestOverflowGapAndDeadlineExcess() throws {
+    let metrics = try AudioCallbackMetrics(sampleRate: 48000)
+    let frames: UInt32 = 480_000
+    for _ in 0..<80 { metrics.end(began: metrics.begin(), frames: frames, sampleTime: .nan, validTime: false) }
+    #expect(metrics.summary().lateTiming == nil)
+
+    let previousBegan = metrics.begin()
+    metrics.end(began: previousBegan, frames: frames, sampleTime: 0, validTime: true)
+    let gapBegan = metrics.begin()
+    metrics.end(began: gapBegan, frames: frames, sampleTime: -1_000_000, validTime: true)
+    metrics.end(began: metrics.begin(), frames: frames, sampleTime: -519_488, validTime: true)
+    var timebase = mach_timebase_info_data_t()
+    try #require(mach_timebase_info(&timebase) == KERN_SUCCESS && timebase.numer > 0)
+    let ticksPerSecond = UInt64(1_000_000_000) * UInt64(timebase.denom) / UInt64(timebase.numer)
+    let worstDeadlineBegan = metrics.begin() - 2 * ticksPerSecond
+    metrics.end(began: worstDeadlineBegan, frames: 48_000, sampleTime: -39_488, validTime: true)
+    metrics.end(began: metrics.begin() - 3 * ticksPerSecond, frames: 124_800, sampleTime: 8_512, validTime: true)
+
+    let summary = metrics.summary()
+    #expect(summary.timestampGaps == 2 && summary.deadlineOverruns == 2)
+    #expect(summary.timingAnomalies?.map(\.callbackIndex) == Array(1...64).map(UInt64.init))
+    #expect(summary.timingAnomaliesDropped == 20)
+    let decoded = try JSONDecoder().decode(AudioCallbackSummary.self, from: JSONEncoder().encode(summary))
+    let gap = try #require(decoded.lateTiming?.largestSampleGap)
+    #expect(gap.callbackIndex == 82 && gap.sampleGapFrames == -1_480_000)
+    #expect(gap.beganMachTicks == gapBegan && gap.previousBeganMachTicks == previousBegan)
+    #expect(try #require(gap.previousEndedMachTicks) <= gapBegan && gap.previousFrames == frames)
+    let deadline = try #require(decoded.lateTiming?.worstDeadlineOverrun)
+    #expect(deadline.callbackIndex == 84 && deadline.beganMachTicks == worstDeadlineBegan)
+    #expect(deadline.frames == 48_000 && deadline.deadlineOverrun && deadline.sampleGapFrames == nil)
+    #expect(summary.maximumMicroseconds > deadline.durationMicroseconds)
+
+    for time in [-Double.greatestFiniteMagnitude, Double.greatestFiniteMagnitude] {
+        metrics.end(began: metrics.begin(), frames: frames, sampleTime: time, validTime: true)
+    }
+    let extreme = try JSONDecoder().decode(AudioCallbackSummary.self, from: JSONEncoder().encode(metrics.summary()))
+    #expect(extreme.lateTiming?.largestSampleGap?.callbackIndex == 87)
+    #expect(extreme.lateTiming?.largestSampleGap?.sampleGapFrames == nil)
+    #expect(extreme.lateTiming?.largestSampleGap?.sampleTime == Double.greatestFiniteMagnitude)
+    #expect(extreme.lateTiming?.largestSampleGap?.expectedSampleTime == -Double.greatestFiniteMagnitude)
+}
+
+@Test func callbackTimingReadsCoherentOverflowEventsDuringPublication() throws {
+    let metrics = try AudioCallbackMetrics(sampleRate: 48000)
+    let frames: UInt32 = 480_000
+    let lastGap = 8_192
+    for _ in 0..<64 { metrics.end(began: metrics.begin(), frames: frames, sampleTime: 0, validTime: false) }
+    for time in [0.0, Double(frames) + 1] {
+        metrics.end(began: metrics.begin(), frames: frames, sampleTime: time, validTime: true)
+    }
+    DispatchQueue.concurrentPerform(iterations: 3) { worker in
+        if worker == 0 {
+            for gap in 2...lastGap {
+                let time = Double(gap) * Double(frames) + Double(gap * (gap + 1) / 2)
+                metrics.end(began: metrics.begin(), frames: frames, sampleTime: time, validTime: true)
+            }
+        } else {
+            var previous: UInt64 = 65
+            for _ in 0..<2_048 {
+                guard let event = metrics.summary().lateTiming?.largestSampleGap else { continue }
+                let gap = Double(event.callbackIndex) - 65
+                let time = gap * Double(frames) + gap * (gap + 1) / 2
+                guard event.callbackIndex >= previous, event.sampleTime == time, event.sampleGapFrames == gap,
+                    event.previousFrames == frames, event.endedMachTicks >= event.beganMachTicks
+                else {
+                    Issue.record("An overflow event mixed data from different callbacks.")
+                    return
+                }
+                previous = event.callbackIndex
+            }
+            #expect(previous > 65)
+        }
+    }
+    #expect(metrics.summary().lateTiming?.largestSampleGap?.sampleGapFrames == Double(lastGap))
 }
 
 @Test func optionalCallbackCPUProbeRetainsBoundedValidEventsAndLegacyDecoding() throws {

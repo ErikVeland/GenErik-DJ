@@ -16,6 +16,32 @@ public struct AudioCallbackTimingAnomaly: Codable, Sendable {
     public let invalidTimestamp: Bool
 }
 
+public struct AudioCallbackLateTiming: Codable, Sendable {
+    public let largestSampleGap: AudioCallbackTimingAnomaly?
+    public let worstDeadlineOverrun: AudioCallbackTimingAnomaly?
+}
+
+extension AudioCallbackTimingAnomaly {
+    fileprivate init(_ event: tdj_callback_timing_anomaly) {
+        let sample = event.sample_time_valid && event.sample_time.isFinite ? event.sample_time : nil
+        let expected =
+            event.expected_sample_time_valid && event.expected_sample_time.isFinite
+            ? event.expected_sample_time : nil
+        let gap = event.flags & UInt32(TDJ_CALLBACK_TIMING_SAMPLE_GAP) != 0
+        let delta = sample.flatMap { value in expected.map { value - $0 } }
+        self.init(
+            callbackIndex: event.callback_index, beganMachTicks: event.began_ticks,
+            endedMachTicks: event.ended_ticks, frames: event.frames,
+            durationMicroseconds: event.duration_microseconds, sampleTime: sample, expectedSampleTime: expected,
+            previousBeganMachTicks: event.previous_callback_valid ? event.previous_began_ticks : nil,
+            previousEndedMachTicks: event.previous_callback_valid ? event.previous_ended_ticks : nil,
+            previousFrames: event.previous_callback_valid ? event.previous_frames : nil,
+            sampleGapFrames: gap && delta?.isFinite == true ? delta : nil,
+            deadlineOverrun: event.flags & UInt32(TDJ_CALLBACK_TIMING_DEADLINE) != 0,
+            invalidTimestamp: event.flags & UInt32(TDJ_CALLBACK_TIMING_INVALID_TIME) != 0)
+    }
+}
+
 public struct AudioCallbackCPUProbeEvent: Codable, Sendable {
     public let callbackIndex: UInt64
     public let threadCPUMicroseconds: Double?
@@ -73,6 +99,7 @@ public struct AudioCallbackSummary: Codable, Sendable {
     // Optional fields retain decoding compatibility with earlier saved summaries.
     public let timingAnomalies: [AudioCallbackTimingAnomaly]?
     public let timingAnomaliesDropped: UInt64?
+    public let lateTiming: AudioCallbackLateTiming?
     public let threadCPUProbe: AudioCallbackCPUProbeSummary?
     public let keylockPrimeProbe: AudioKeylockPrimeProbeSummary?
 }
@@ -106,23 +133,16 @@ public final class AudioCallbackMetrics: @unchecked Sendable {
         for index in 0..<count {
             var event = tdj_callback_timing_anomaly()
             guard tdj_callback_metrics_anomaly(pointer, index, &event) else { continue }
-            let sample = event.sample_time_valid && event.sample_time.isFinite ? event.sample_time : nil
-            let expected =
-                event.expected_sample_time_valid && event.expected_sample_time.isFinite
-                ? event.expected_sample_time : nil
-            let gap = event.flags & UInt32(TDJ_CALLBACK_TIMING_SAMPLE_GAP) != 0
-            let delta = sample.flatMap { value in expected.map { value - $0 } }
-            anomalies.append(
-                .init(
-                    callbackIndex: event.callback_index, beganMachTicks: event.began_ticks,
-                    endedMachTicks: event.ended_ticks, frames: event.frames,
-                    durationMicroseconds: event.duration_microseconds, sampleTime: sample, expectedSampleTime: expected,
-                    previousBeganMachTicks: event.previous_callback_valid ? event.previous_began_ticks : nil,
-                    previousEndedMachTicks: event.previous_callback_valid ? event.previous_ended_ticks : nil,
-                    previousFrames: event.previous_callback_valid ? event.previous_frames : nil,
-                    sampleGapFrames: gap && delta?.isFinite == true ? delta : nil,
-                    deadlineOverrun: event.flags & UInt32(TDJ_CALLBACK_TIMING_DEADLINE) != 0,
-                    invalidTimestamp: event.flags & UInt32(TDJ_CALLBACK_TIMING_INVALID_TIME) != 0))
+            anomalies.append(.init(event))
+        }
+        var lateTiming: AudioCallbackLateTiming?
+        if count == TDJ_CALLBACK_TIMING_ANOMALY_CAPACITY {
+            var event = tdj_callback_timing_anomaly()
+            let gap = tdj_callback_metrics_late_gap(pointer, &event) ? AudioCallbackTimingAnomaly(event) : nil
+            let overrun = tdj_callback_metrics_late_deadline(pointer, &event) ? AudioCallbackTimingAnomaly(event) : nil
+            if gap != nil || overrun != nil {
+                lateTiming = .init(largestSampleGap: gap, worstDeadlineOverrun: overrun)
+            }
         }
         var cpuProbe: AudioCallbackCPUProbeSummary?
         var primeProbe: AudioKeylockPrimeProbeSummary?
@@ -179,7 +199,8 @@ public final class AudioCallbackMetrics: @unchecked Sendable {
             timestampGaps: s.timestamp_gaps, invalidTimestamps: s.invalid_timestamps, renderFailures: s.render_failures,
             maximumMicroseconds: s.maximum_microseconds, minimumFrames: s.minimum_frames,
             maximumFrames: s.maximum_frames, timingAnomalies: anomalies,
-            timingAnomaliesDropped: tdj_callback_metrics_anomalies_dropped(pointer), threadCPUProbe: cpuProbe,
+            timingAnomaliesDropped: tdj_callback_metrics_anomalies_dropped(pointer), lateTiming: lateTiming,
+            threadCPUProbe: cpuProbe,
             keylockPrimeProbe: primeProbe)
     }
 }

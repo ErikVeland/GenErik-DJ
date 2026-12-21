@@ -54,6 +54,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
         let nanosecondsPerTick: Double
         let events: [AudioCallbackTimingAnomaly]
         let eventsDropped: UInt64
+        let lateTiming: AudioCallbackLateTiming?
         let threadCPUProbe: AudioCallbackCPUProbeSummary?
 
         init?(_ summary: AudioCallbackSummary) {
@@ -65,6 +66,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
             nanosecondsPerTick = Double(timebase.numer) / Double(timebase.denom)
             self.events = events
             eventsDropped = summary.timingAnomaliesDropped ?? 0
+            lateTiming = summary.lateTiming
             threadCPUProbe = summary.threadCPUProbe
         }
     }

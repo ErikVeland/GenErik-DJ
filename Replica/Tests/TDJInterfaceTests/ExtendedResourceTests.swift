@@ -167,6 +167,8 @@ import Testing
     #expect(extreme.sampleGapFrames == nil)
     #expect(timing.referenceMachTicks >= gap.endedMachTicks && timing.nanosecondsPerTick > 0)
     for _ in 0..<80 { metrics.end(began: metrics.begin(), frames: 512, sampleTime: .nan, validTime: false) }
+    metrics.end(began: metrics.begin(), frames: 512, sampleTime: 0, validTime: true)
+    metrics.end(began: 0, frames: 512, sampleTime: 8192, validTime: true)
     observe(60)
     observe(90)
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -177,11 +179,15 @@ import Testing
     let timeline = try #require(report["audioTiming"] as? [String: Any])
     #expect((timeline["events"] as? [[String: Any]])?.count == 64)
     #expect(timeline["eventsDropped"] as? UInt64 == metrics.summary().timingAnomaliesDropped)
+    let lateTiming = try #require(timeline["lateTiming"] as? [String: [String: Any]])
+    #expect(lateTiming["largestSampleGap"]?["sampleGapFrames"] as? Int == 7680)
+    #expect(lateTiming["worstDeadlineOverrun"]?["callbackIndex"] as? Int == 86)
     let samples = try #require(report["samples"] as? [[String: Any]])
     #expect(samples.count == 2)
     for sample in samples {
         let audio = try #require(sample["audio"] as? [String: Any])
         #expect(audio["events"] == nil)
+        #expect(audio["lateTiming"] == nil)
         #expect(audio["invalidTimestamps"] as? Int == 80)
     }
 }
