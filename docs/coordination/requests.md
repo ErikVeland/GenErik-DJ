@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1250 | UI response | Measure deck and cue response while the Music provider waits. | [The held-source replay](r1250-source-wait-replay.md) recorded 21 long gaps in 28 repeats before decoding. Sample the start of selection and check physical response after the hold. |
 | R1249 | UI response | Check whether reading each deck's loop size reduces view work during cue publication. | [The trial](r1249-loop-readouts.md) isolated the cue update. The worst repeat gap grew in all four pairs. Keep the current readouts. |
 | R1248 | UI response | Publish Traktor cues only when the validated import changes the saved state. | [Both reload cases](r1248-unchanged-cue-import.md) kept the cue generation stable. The Mac replay timing stayed mixed. Verify physical response on the A10X after the hold. |
 | R1247 | UI response | Sample the Mac queue between audio opening and the transport request with scheduled layout. | [Four traces](r1247-scheduled-load-profile.md) locate most first and repeat samples in view updates and layer commits. [R1248](r1248-unchanged-cue-import.md) removes one redundant publication. |

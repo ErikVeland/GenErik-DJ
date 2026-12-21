@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, source wait.** [R1250](r1250-source-wait-replay.md) recorded gaps over 16.67 ms in 21 of 28 Mac repeats while the provider held its reply. Each gap began at selection. The pending deck and simulated cue still updated before the source arrived.
+
 **21 December, loop readouts.** [R1249](r1249-loop-readouts.md) isolated loop-size updates in the trial. The worst repeat queue gap grew in all four Mac comparisons. The app keeps the current readouts.
 
 **21 December, cue imports.** [R1248](r1248-unchanged-cue-import.md) skips publication when the cue import leaves the saved state unchanged. The tests retained edited keys and deleted cues. Replay timing remained mixed.

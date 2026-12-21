@@ -31,10 +31,15 @@ private struct ReplaySource: Decodable {
 @MainActor private final class ReplayProvider: LocalMusicLibraryProviding, ConcurrentMusicPlaybackSource {
     let started: DispatchSemaphore?
     let temporary: URL?
+    let sourceWait: (duration: Duration, files: Set<URL>)?
     var savedCatalogue = MusicLibraryCatalog(items: [], playlists: [])
-    init(started: DispatchSemaphore? = nil, temporary: URL? = nil) {
+    init(
+        started: DispatchSemaphore? = nil, temporary: URL? = nil,
+        sourceWait: (duration: Duration, files: Set<URL>)? = nil
+    ) {
         self.started = started
         self.temporary = temporary
+        self.sourceWait = sourceWait
     }
 
     func catalog() async throws -> MusicLibraryCatalog { savedCatalogue }
@@ -44,6 +49,9 @@ private struct ReplaySource: Decodable {
     nonisolated func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? {
         started?.signal()
         guard let url = item.assetURL, url.isFileURL else { throw MusicLibraryError.missingAudio }
+        if let sourceWait, sourceWait.duration > .zero, sourceWait.files.contains(url) {
+            try await Task.sleep(for: sourceWait.duration)
+        }
         return .init(url: url, metadata: .init(item: item), temporary: url == temporary)
     }
 }
@@ -559,6 +567,24 @@ private final class ReplayRead: @unchecked Sendable {
             return (worst.from, worst.gap, indices.count, worst.first, worst.last)
         }
 
+        /**
+         * Reports queue intervals that end before the provider returns, with the unfinished interval separate.
+         */
+        func reportSourceWait(load: Int, start: Double, stages: [NativeLoadStage], delayMS: Int) throws {
+            let requested = try #require(stages.first { $0.name == "providerRequested" })
+            let resolved = try #require(stages.first { $0.name == "sourceResolved" })
+            let mounted = try #require(stages.first { $0.name == "pendingMounted" })
+            let resolution = resolved.uptimeSeconds
+            #expect(!requested.mainThread && !resolved.mainThread)
+            #expect(resolution - requested.uptimeSeconds >= Double(delayMS) / 1000)
+            let times = [start] + ticks.filter { $0 > start && $0 <= resolution }
+            let gap = zip(times, times.dropFirst()).map { $1 - $0 }.max() ?? 0
+            let tail = resolution - (times.last ?? start)
+            print("Mac source wait load=\(load) requestMS=\((requested.uptimeSeconds - start) * 1000) "
+                + "resolvedMS=\((resolution - start) * 1000) mountMS=\((mounted.uptimeSeconds - start) * 1000) "
+                + "callbacks=\(times.count - 1) gapMS=\(gap * 1000) tailMS=\(tail * 1000)")
+        }
+
         func finish(from start: Double, commit: Double, writesFinished: Double, load: Int) {
             timer.cancel()
             if let mounted, let renderStart, let renderEnd, let firstTick {
@@ -692,6 +718,11 @@ private enum ReplayBrowserStart: String {
             try #require(ReplaySelectionLayout(rawValue: value))
         }
         try #require(selectionLayout == nil || (windowed && !layoutAfterRefresh))
+        let sourceWaitMS = try ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_SOURCE_DELAY_MS"].map { value in
+            let delay = try #require(Int(value))
+            try #require(selectionLayout == .scheduled && delay >= 0)
+            return delay
+        }
     #else
         let windowed = false
     #endif
@@ -718,7 +749,12 @@ private enum ReplayBrowserStart: String {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let playback = try PlaybackController(offline: true)
-        let provider = ReplayProvider()
+        #if os(macOS)
+            let provider = ReplayProvider(sourceWait: sourceWaitMS.map { (.milliseconds($0), Set(mixes.map(\.url))) })
+            if let sourceWaitMS { print("Mac replay source delay ms=\(sourceWaitMS)") }
+        #else
+            let provider = ReplayProvider()
+        #endif
         var registered: MusicLibraryItem?
         var hasArrangement = false
         #if os(macOS)
@@ -1016,6 +1052,9 @@ private enum ReplayBrowserStart: String {
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             #if os(macOS)
                 monitor?.finish(from: start, commit: finish, writesFinished: writesFinished, load: ordinal)
+                if let sourceWaitMS {
+                    try monitor?.reportSourceWait(load: ordinal, start: start, stages: report.stages, delayMS: sourceWaitMS)
+                }
                 if refreshDuringLoad {
                     print("Mac playback refreshes load=\(ordinal) count=\(refreshes.count) firstDelayMS=\(firstDelay)")
                     for sample in refreshes { monitor?.report(sample, start: start, load: ordinal) }
