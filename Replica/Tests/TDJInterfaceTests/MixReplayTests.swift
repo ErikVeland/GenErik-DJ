@@ -315,6 +315,48 @@ private final class ReplayRead: @unchecked Sendable {
         }
     }
 
+    private enum ReplaySelectionLayout: String {
+        case forced, scheduled
+    }
+
+    @MainActor private final class ReplayHostLayoutProbe {
+        private var passes: [(start: Double, end: Double, cpu: UInt64)] = []
+        private var recording = false
+
+        func begin() {
+            passes.removeAll(keepingCapacity: true)
+            recording = true
+        }
+
+        func measure(_ layout: () -> Void) {
+            guard recording else { return layout() }
+            let start = ProcessInfo.processInfo.systemUptime
+            let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            layout()
+            let spent = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu
+            passes.append((start, ProcessInfo.processInfo.systemUptime, spent))
+        }
+
+        func report(from start: Double, through end: Double, load: Int) throws {
+            recording = false
+            let completed = passes.filter { $0.start >= start && $0.end <= end }
+            try #require(!completed.isEmpty)
+            for pass in completed {
+                print("Mac host layout load=\(load) atMS=\((pass.start - start) * 1000) "
+                    + "endMS=\((pass.end - start) * 1000) cpuNS=\(pass.cpu)")
+            }
+        }
+    }
+
+    @MainActor private final class ReplayLayoutHost<Content: View>: NSHostingView<Content> {
+        var probe: ReplayHostLayoutProbe?
+
+        override func layout() {
+            guard let probe else { return super.layout() }
+            probe.measure { super.layout() }
+        }
+    }
+
     @MainActor private struct ReplayRefresh {
         let time: Double
         let before: ReplayLayoutSample
@@ -524,11 +566,11 @@ private final class ReplayRead: @unchecked Sendable {
                     + renderStart.interval(since: mounted, name: "checks") + " "
                     + renderEnd.interval(since: renderStart, name: "render") + " "
                     + firstTick.interval(since: renderEnd, name: "dispatch"))
-                if let selection {
-                    print("Mac callback after selection load=\(load) "
-                        + firstTick.interval(since: selection, name: "total") + " "
-                        + firstTick.interval(since: mounted, name: "afterLayout"))
-                }
+            }
+            if let selection, let firstTick {
+                let afterLayout = mounted.map { " " + firstTick.interval(since: $0, name: "afterLayout") } ?? ""
+                print("Mac callback after selection load=\(load) "
+                    + firstTick.interval(since: selection, name: "total") + afterLayout)
             }
             let worst = Self.longestInterval(ticks: ticks, start: start, end: commit, endingAfter: start)
             print("Mac main queue load=\(load) callbacks=\(worst.count) "
@@ -569,7 +611,9 @@ private final class ReplayRead: @unchecked Sendable {
         #expect(tail.firstTick == 4 && tail.lastTick == nil && tail.gap == 21)
     }
 
-    @MainActor private func makeReplayWindow(model: ReplicaModel, cue: ReplayCueProbe?) throws -> NSWindow {
+    @MainActor private func makeReplayWindow(
+        model: ReplicaModel, cue: ReplayCueProbe?, layoutProbe: ReplayHostLayoutProbe?
+    ) throws -> NSWindow {
         let size = CGSize(width: 1112, height: 774)
         let window = NSWindow(
             contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
@@ -578,13 +622,19 @@ private final class ReplayRead: @unchecked Sendable {
         try #require(model.controlDisplay[.b].phase.active)
         print("Replay tablet panel policy=\(view.usesTabletPanelPolicy)")
         let root = view.frame(width: size.width, height: size.height)
+        func makeHost<Content: View>(_ content: Content) -> NSView {
+            guard let layoutProbe else { return NSHostingView(rootView: content) }
+            let host = ReplayLayoutHost(rootView: content)
+            host.probe = layoutProbe
+            return host
+        }
         let host: NSView
         if let cue {
-            host = NSHostingView(rootView: root.overlay {
+            host = makeHost(root.overlay {
                 ReplayCueReadback(mixer: model.controlDisplay[.b].mixer, probe: cue)
             })
         } else {
-            host = NSHostingView(rootView: root)
+            host = makeHost(root)
         }
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: size)
@@ -638,6 +688,10 @@ private enum ReplayBrowserStart: String {
         let advancePeer = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_PREROLL"] == "1"
         let layoutAfterRefresh = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_REFRESH_LAYOUT"] == "1"
         try #require(!(advancePeer || layoutAfterRefresh) || (windowed && refreshDuringLoad))
+        let selectionLayout = try ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_LAYOUT"].map { value in
+            try #require(ReplaySelectionLayout(rawValue: value))
+        }
+        try #require(selectionLayout == nil || (windowed && !layoutAfterRefresh))
     #else
         let windowed = false
     #endif
@@ -785,7 +839,9 @@ private enum ReplayBrowserStart: String {
                 model.toggleHotcuePads(deck: .b)
                 print("Replay hotcue pads on deck B")
             }
-            let window = windowed ? try makeReplayWindow(model: model, cue: cue) : nil
+            let layoutProbe = selectionLayout.map { _ in ReplayHostLayoutProbe() }
+            let window = windowed ? try makeReplayWindow(model: model, cue: cue, layoutProbe: layoutProbe) : nil
+            if let selectionLayout { print("Mac replay selection layout=\(selectionLayout.rawValue)") }
             // Advance the offline loop during the existing wait for the window to settle.
             func settleWindow(milliseconds: Int) async throws {
                 guard advancePeer else {
@@ -887,6 +943,7 @@ private enum ReplayBrowserStart: String {
                     }
                 } : nil
                 defer { refresh?.cancel() }
+                layoutProbe?.begin()
                 if timing?.refreshNumber == nil { cue?.schedule(model: model, pass: pass) }
                 let selection = windowed ? ReplayLayoutSample() : nil
                 monitor?.selection = selection
@@ -895,15 +952,17 @@ private enum ReplayBrowserStart: String {
             else if let savedID { model.load(trackID: savedID, deck: .a) }
             else { model.loadNativeMusic(item, deck: .a) }
             #if os(macOS)
-                if let window, let selection {
-                    let returned = ReplayLayoutSample()
+                if selectionLayout != .scheduled, let window, let selection {
+                    let returned = selectionLayout == nil ? ReplayLayoutSample() : nil
                     let host = try #require(window.contentView)
                     host.layoutSubtreeIfNeeded()
                     let mounted = ReplayLayoutSample()
                     monitor?.mounted = mounted
-                    let elapsed = Double(mounted.uptime - selection.uptime) / 1e6
-                    mounted.report(selection: selection, returned: returned, load: ordinal)
-                    print("Selection to first Mac layout source=\(index) pass=\(pass) ms=\(elapsed)")
+                    if let returned {
+                        let elapsed = Double(mounted.uptime - selection.uptime) / 1e6
+                        mounted.report(selection: selection, returned: returned, load: ordinal)
+                        print("Selection to first Mac layout source=\(index) pass=\(pass) ms=\(elapsed)")
+                    }
                 }
             #endif
             #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
@@ -990,6 +1049,9 @@ private enum ReplayBrowserStart: String {
                     #expect(model.arrangementVersions[current.id] == MusicalStructureAnalyzer.version)
                 }
             }
+            #if os(macOS)
+                try layoutProbe?.report(from: start, through: writesFinished, load: ordinal)
+            #endif
         }
         if registered != nil {
             let parked = ReplayRead()
