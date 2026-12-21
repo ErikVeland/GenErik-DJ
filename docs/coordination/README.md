@@ -4,6 +4,8 @@
 
 **21 December, retained mix.** [R1237](r1237-browser-replay.md) restores the private replay and locates the repeat-load browser cost in first layout. The iPad and campaign holds continue.
 
+**21 December, pool matching.** [R1238](r1238-mp3-boundaries.md) reproduced both archived identities for seven MP3s. The common decoded samples matched exactly in all seven comparisons.
+
 **21 December, saved cues.** [R1236](r1236-arrangement-read.md) shares one saved-cue read during waveform handoff.
 
 **21 December, second Mac.** [R1235 handover](r1235-mix-handoff.md) covers the replay, pool matching and remaining A10X checks.
