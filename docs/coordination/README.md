@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, main actor pause.** [R1320](r1320-main-pause-replay.md) paused the Mac main actor for 13.23 seconds during eight real mix loads. The separate worker matched all 5,083,136 peer frames during the pauses. Each first supplied display callback read the current peer playhead.
+
 **22 December, arrangement source identity.** [R1319](r1319-arrangement-source-identity.md) rejected six crossed Music decodes with equal frame counts and kept the exact PCM for all six valid sources. The checks run on the arrangement worker.
 
 **22 December, diagnostic display gaps.** [R1318](r1318-longest-display-gaps.md) keeps the 32 longest Audio Check gaps with their clocks and audio frames. The archived 16.40-second load had a 174.44 ms display gap before registration. The original 13.23-second stall still lacks an individual event.

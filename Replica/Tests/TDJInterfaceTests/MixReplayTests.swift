@@ -1189,6 +1189,60 @@ private enum ReplayBrowserStart: String {
 }
 
 #if os(macOS)
+    private struct ReplayMainPause {
+        let started: Double
+        let released: Double
+        let frames: UInt64
+        let maxRenderGapMS: Double
+    }
+
+    /**
+     * Holds the main actor while a separate worker renders and compares the peer loop at the audio clock rate.
+     */
+    @MainActor private func pauseReplayMainActor(
+        milliseconds: Int, blockFrames: Int, trial: SampleTransport, control: SampleTransport
+    ) throws -> ReplayMainPause {
+        let started = ProcessInfo.processInfo.systemUptime
+        guard milliseconds > 0 else {
+            return ReplayMainPause(started: started, released: started, frames: 0, maxRenderGapMS: 0)
+        }
+        let complete = DispatchSemaphore(value: 0)
+        let result = OSAllocatedUnfairLock(initialState: (matchedFrames: UInt64(0), maxRenderGap: 0.0, hasSignal: false))
+        let interval = Double(blockFrames) / trial.sampleRate
+        let blocks = Int(ceil(Double(milliseconds) / (1000 * interval)))
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { complete.signal() }
+            var previous = started
+            var matchedFrames: UInt64 = 0
+            var maxRenderGap = 0.0
+            var hasSignal = false
+            for block in 0..<blocks {
+                let remaining = started + Double(block) * interval - ProcessInfo.processInfo.systemUptime
+                if remaining > 0 { Thread.sleep(forTimeInterval: remaining) }
+                let time = ProcessInfo.processInfo.systemUptime
+                maxRenderGap = max(maxRenderGap, time - previous)
+                previous = time
+                let actual = trial.renderBusesOffline(frames: blockFrames)
+                let expected = control.renderBusesOffline(frames: blockFrames)
+                guard actual.left == expected.left, actual.right == expected.right,
+                    actual.cueLeft.allSatisfy({ abs($0) < 0.0001 }), actual.cueRight.allSatisfy({ abs($0) < 0.0001 })
+                else { break }
+                if !hasSignal { hasSignal = actual.left.contains { $0 != 0 } }
+                matchedFrames += UInt64(blockFrames)
+            }
+            result.withLock { [matchedFrames, maxRenderGap, hasSignal] in
+                $0 = (matchedFrames, maxRenderGap, hasSignal)
+            }
+        }
+        try #require(complete.wait(timeout: .now() + .milliseconds(milliseconds + 3000)) == .success)
+        let measurement = result.withLock { $0 }
+        try #require(measurement.matchedFrames == UInt64(blocks * blockFrames) && measurement.hasSignal)
+        let remaining = started + Double(milliseconds) / 1000 - ProcessInfo.processInfo.systemUptime
+        if remaining > 0 { Thread.sleep(forTimeInterval: remaining) }
+        return ReplayMainPause(started: started, released: ProcessInfo.processInfo.systemUptime,
+            frames: measurement.matchedFrames, maxRenderGapMS: measurement.maxRenderGap * 1000)
+    }
+
     /// Reads the first incoming headphone signal while an identical control plays the peer loop.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIRST_AUDIO"] == "1"))
     @MainActor func retainedMixReachesHeadphonesWhilePeerLoopStaysExact() async throws {
@@ -1205,6 +1259,10 @@ private enum ReplayBrowserStart: String {
         try #require(delay >= 0)
         let registrationWait = try environment["TDJ_MIX_REPLAY_REGISTRATION_WAIT_MS"].map { try #require(Int($0)) }
         if let registrationWait { try #require((0...30_000).contains(registrationWait)) }
+        let mainPauseMS = try environment["TDJ_MIX_REPLAY_MAIN_PAUSE_MS"].map { try #require(Int($0)) }
+        if let mainPauseMS {
+            try #require((0...30_000).contains(mainPauseMS) && registrationWait == nil && delay == 0)
+        }
         let browser = try #require(ReplayBrowserStart(rawValue: environment["TDJ_MIX_REPLAY_BROWSER"] ?? "expanded"))
         let retained = URL(fileURLWithPath: try #require(environment["TDJ_MIX_REPLAY_LIBRARY"]), isDirectory: true)
         let registeredID = try #require(environment["TDJ_MIX_REPLAY_REGISTERED"])
@@ -1276,6 +1334,14 @@ private enum ReplayBrowserStart: String {
         let window = try makeReplayWindow(model: trial, cue: nil, layoutProbe: nil)
         defer { window.contentView = nil }
         let clock = ContinuousClock()
+        let display = mainPauseMS.map { _ in PerformanceDisplayFrames() }
+        let peerWaveform = display.map { frames in
+            let waveform = WaveformDisplayClock()
+            waveform.start(on: frames, deck: .b) {
+                trial.playback.core.waveformDisplayPosition(deck: .b, generation: initial.generation)
+            }
+            return waveform
+        }
         for pass in 0..<2 {
             trial.showLibrary(fullyExpanded: true)
             window.contentView?.layoutSubtreeIfNeeded()
@@ -1311,6 +1377,12 @@ private enum ReplayBrowserStart: String {
             }
             let monitor = registrationWait == nil ? nil : ReplayMainQueue(measureRefreshes: true)
             if let monitor { monitor.selection = ReplayLayoutSample() }
+            let beforeSelection = try display.map { display in
+                let snapshot = try #require(trial.playback.core.snapshot())
+                display.observePlayback(snapshot)
+                display.deliverFrame(at: ProcessInfo.processInfo.systemUptime)
+                return snapshot
+            }
             trial.loadNativeMusic(item, deck: .a)
             try #require(!trial.hasPendingPlay(.a))
             if let lookups { lookups.release(abandoned + [try #require(await lookupJobs?.next())]) }
@@ -1318,6 +1390,21 @@ private enum ReplayBrowserStart: String {
             let play = ProcessInfo.processInfo.systemUptime
             trial.pressPlay(deck: .a)
             try #require(trial.hasPendingPlay(.a))
+            var mainPause: ReplayMainPause?
+            if let mainPauseMS, let display, let peerWaveform, let beforeSelection {
+                let pause = try pauseReplayMainActor(milliseconds: mainPauseMS, blockFrames: frames,
+                    trial: trial.playback.core, control: control.playback.core)
+                mainPause = pause
+                let resumed = try #require(trial.playback.core.snapshot())
+                try #require(resumed.outputFrame == beforeSelection.outputFrame + pause.frames)
+                try #require(resumed.a.generation == before.generation && resumed.b.generation == initial.generation
+                    && resumed.b.phase == .playing && resumed.b.loopEnabled && trial.hasPendingPlay(.a))
+                try #require(resumed.b.loopStart == initial.loopStart && resumed.b.loopEnd == initial.loopEnd)
+                let latest = try #require(trial.playback.core.waveformDisplayPosition(deck: .b, generation: initial.generation))
+                display.loadRecorder = trial.performanceHealth
+                display.deliverFrame(at: ProcessInfo.processInfo.systemUptime)
+                try #require(peerWaveform.frame == latest.frame)
+            }
             let queuedPlayCheck = hold.map { _ in
                 let halfWait = waitMS / 2
                 let due = ProcessInfo.processInfo.systemUptime + Double(halfWait) / 1000
@@ -1341,6 +1428,7 @@ private enum ReplayBrowserStart: String {
             while clock.now < deadline, firstAudio == nil {
                 let time = ProcessInfo.processInfo.systemUptime
                 if let frame = try renderPair(frames) { firstAudio = (time, renderedFrames + frame) }
+                display?.deliverFrame(at: time)
                 renderedFrames += frames
                 if monitor != nil, renderedFrames.isMultiple(of: 3 * frames) { trial.refreshPlayback() }
                 nextBlock += blockTime
@@ -1358,6 +1446,29 @@ private enum ReplayBrowserStart: String {
             let committed = try #require(trace.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             let resolved = try #require(trace.stages.first { $0.name == "sourceResolved" }?.uptimeSeconds)
             try #require(output.time >= committed && committed >= play)
+            if let mainPause, let mainPauseMS {
+                let provider = try #require(trace.stages.first { $0.name == "providerRequested" })
+                let preview = try #require(trace.stages.first { $0.name == "previewReady" })
+                let gap = try #require(trace.worstDisplayIntervalSeconds)
+                let gapEnd = try #require(trace.worstDisplayIntervalEndUptimeSeconds)
+                if mainPauseMS > 0 {
+                    try #require(!provider.mainThread && !preview.mainThread && preview.uptimeSeconds >= mainPause.started
+                        && preview.uptimeSeconds < mainPause.released)
+                    try #require(committed >= mainPause.released && gap >= Double(mainPauseMS) / 1000)
+                }
+                print("Main pause pass=\(pass) requestedMS=\(mainPauseMS) "
+                    + "actualMS=\((mainPause.released - mainPause.started) * 1000) "
+                    + "heldMatchingFrames=\(mainPause.frames) maxRenderGapMS=\(mainPause.maxRenderGapMS) "
+                    + "gapMS=\(gap * 1000) gapEndAfterReleaseMS=\((gapEnd - mainPause.released) * 1000) "
+                    + "providerFromSelectionMS=\((provider.uptimeSeconds - selected) * 1000) "
+                    + "previewFromSelectionMS=\((preview.uptimeSeconds - selected) * 1000) "
+                    + "previewFromPauseMS=\((preview.uptimeSeconds - mainPause.started) * 1000) "
+                    + "commitFromReleaseMS=\((committed - mainPause.released) * 1000) "
+                    + "headphonesFromReleaseMS=\((output.time - mainPause.released) * 1000) "
+                    + "threads=\(provider.thread)/\(preview.thread)")
+                let recordedLoad = try JSONEncoder().encode(trace)
+                print("Main pause trace pass=\(pass) \(String(decoding: recordedLoad, as: UTF8.self))")
+            }
             if delay > 0 { try #require(play <= resolved) }
             if let lookups {
                 let reads = Array(lookups.readIDs.dropFirst(readCount))
@@ -1415,7 +1526,7 @@ private enum ReplayBrowserStart: String {
         for model in [trial, control] {
             let counts = model.playback.core.streamingSummary()
             #expect(counts.sourceReadMisses == 0 && counts.missingOutputFrames == 0 && counts.ioErrors == 0)
-            if registrationWait != nil {
+            if registrationWait != nil || mainPauseMS != nil {
                 print("First output streaming readMisses=\(counts.sourceReadMisses) "
                     + "missingFrames=\(counts.missingOutputFrames) ioErrors=\(counts.ioErrors)")
             }
