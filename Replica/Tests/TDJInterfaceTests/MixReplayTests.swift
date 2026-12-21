@@ -1365,6 +1365,9 @@ private enum ReplayBrowserStart: String {
                 print("Mac load stages in ms", ordinal, stages.joined(separator: " "))
                 let contexts = report.stages.map { "\($0.name)=\($0.thread)/\($0.mainThread ? "main" : "worker")" }
                 print("Mac load threads", ordinal, contexts.joined(separator: " "))
+                let handoff = report.stages.filter { $0.name == "loadRequested" || $0.name.hasPrefix("transport") }
+                let precise = handoff.map { "\($0.name)=\(($0.uptimeSeconds - start) * 1000)" }
+                print("Mac transport stages in ms", ordinal, precise.joined(separator: " "))
             }
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             #if os(macOS)

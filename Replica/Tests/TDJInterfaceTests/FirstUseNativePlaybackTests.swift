@@ -310,7 +310,15 @@ import Testing
     #expect(trace.audioFingerprint != nil)
     let stages = trace.stages.map(\.name)
     #expect(stages.starts(with: ["selection", "pendingPublished", "providerRequested", "sourceResolved"]))
-    #expect(stages.suffix(3) == ["transportRequested", "transportCommitted", "loadReturned"])
+    let transportStages = trace.stages.filter { $0.name.hasPrefix("transport") }
+    #expect(transportStages.map(\.name) == [
+        "transportRequested", "transportAssetWorkerStarted", "transportAssetWorkerFinished", "transportAssetReady",
+        "transportSourceRequested", "transportSourceReady", "transportCommandSubmitted", "transportCommitted",
+    ])
+    #expect(transportStages.filter { !$0.mainThread }.map(\.name) == [
+        "transportAssetWorkerStarted", "transportAssetWorkerFinished",
+    ])
+    #expect(stages.last == "loadReturned")
     #expect(trace.stages.allSatisfy { $0.thread != 0 })
     #expect(trace.stages.first { $0.name == "readStart" }?.mainThread == false)
     #expect(trace.stages.first { $0.name == "transportCommitted" }?.mainThread == true)

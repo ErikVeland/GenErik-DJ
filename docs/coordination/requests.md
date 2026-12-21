@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1272 | UI response | Trace asset creation, read-ahead and command submission during a native Music load. | [The Mac recorded 64 revised loads](r1272-transport-load-trace.md). The longest first wait before the transport task was 17.58 ms. The trace can capture the same stages in the next authorised A10X replay. |
 | R1271 | UI response | Reduce arrangement cue calculation during playback. | [The Mac matched 4,626 readouts](r1271-arrangement-cue-work.md) and reduced the calculation time. All 128 mix loads kept the peer loop. First-load queue gaps and physical timing remain open. |
 | R1270 | UI and audio response | Replay cold overview jumps in the retained mix while the peer loops. | [Six Mac jumps](r1270-retained-cold-stripe-replay.md) kept the requested source bars and matched the peer master output. Verify physical touch and output on the A10X after the hold. |
 | R1269 | UI and audio response | Measure first headphone output when Play waits for the retained mix. | [Eight Mac replays](r1269-first-mix-output.md) reached the headphone bus and matched the peer master sample for sample. Physical touch and output timing remain open. |

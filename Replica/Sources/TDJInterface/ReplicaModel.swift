@@ -2041,6 +2041,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 guard let requested = loadPreparations[deck], requested.token == token else { return }
                 let sourceTrack = requested.track
                 let preparedSourceTrack = sourceTrack
+                let reportStages: (([NativeLoadStage]) -> Void)? = nativeLoadOwner.map { owner in
+                    { [performanceHealth] stages in performanceHealth.recordLoadStages(stages, owner: owner) }
+                }
                 if let nativeLoadOwner {
                     if nativeMusic.loadOwners[deck] == nativeLoadOwner { pendingNativeWaveforms[deck] = nil }
                     performanceHealth.markLoad(nativeLoadOwner, "transportRequested")
@@ -2051,7 +2054,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     synced: recallState?.synced ?? syncPreference(deck), cloneSource: cloneSource,
                     sourceFrame: sourceFrame, loop: recallState?.loop?.bounds(frameCount: track.analysis.frameCount),
                     armLoop: !recalling, recalledKeylock: recallState?.keylock,
-                    fluxEnabled: recallState?.fluxEnabled ?? false,
+                    fluxEnabled: recallState?.fluxEnabled ?? false, reportStages: reportStages,
                     committed: { [weak self = self] generation in
                         guard let self else { return }
                         if let nativeLoadOwner { self.performanceHealth.markLoad(nativeLoadOwner, "transportCommitted") }

@@ -774,7 +774,7 @@ extension ReplicaModel {
                 if !recalling, selection?.title != item.title { status = "Preparing \(item.title)…" }
                 let direct: NativeSourceOpening.Playback?
                 if let started {
-                    performanceHealth.recordSourceStages(started.stages, owner: token)
+                    performanceHealth.recordLoadStages(started.stages, owner: token)
                     direct = try started.result.get()
                 } else {
                     performanceHealth.markLoad(token, "providerRequested")
@@ -819,7 +819,7 @@ extension ReplicaModel {
                         let registration = try await service.registerNativeSelection(
                             analysis: opening.analysis, metadata: source.metadata,
                             audioFingerprint: opening.audioFingerprint)
-                        performanceHealth.recordSourceStages(registration.stages, owner: token)
+                        performanceHealth.recordLoadStages(registration.stages, owner: token)
                         performanceHealth.markLoad(token, "registrationReturned")
                         adoptLibrary(registration.snapshot)
                         performanceHealth.markLoad(token, "registrationAdopted")

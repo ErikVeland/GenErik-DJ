@@ -388,6 +388,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         opening: NativePlaybackOpening? = nil, synced: Bool = true,
         cloneSource: PCMAsset? = nil, sourceFrame: Double = 0,
         loop: Range<Double>? = nil, armLoop: Bool = true, recalledKeylock: Bool? = nil, fluxEnabled: Bool = false,
+        reportStages: (([NativeLoadStage]) -> Void)? = nil,
         committed: @escaping (UInt64) -> Void = { _ in }
     ) async throws {
         guard core.snapshot()?[deck].phase.active != true else { throw TransportError.protectedDeck }
@@ -417,15 +418,25 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         } else if let opening {
             let rate = core.sampleRate
             let maximum = core.configuredMaximumOutputFrames == 0 ? 4096 : core.configuredMaximumOutputFrames
-            asset = try await Task.detached(priority: .userInitiated) {
-                try opening.asset(outputSampleRate: rate, maximumOutputFrames: maximum, compactPool: deck.transportIndex >= 2)
+            let traceOpening = reportStages != nil
+            let (result, stages) = await Task.detached(priority: .userInitiated) {
+                let started = traceOpening ? NativeLoadStage("transportAssetWorkerStarted") : nil
+                let result = Result {
+                    try opening.asset(
+                        outputSampleRate: rate, maximumOutputFrames: maximum, compactPool: deck.transportIndex >= 2)
+                }
+                let stages = started.map { [$0, NativeLoadStage("transportAssetWorkerFinished")] } ?? []
+                return (result, stages)
             }.value
+            reportStages?(stages)
+            asset = try result.get()
         } else {
             asset = try await PCMCache.prepareAsync(
                 track: track, store: store, streamed: streamingPlayback, outputSampleRate: core.sampleRate,
                 maximumOutputFrames: core.configuredMaximumOutputFrames == 0
                     ? 4096 : core.configuredMaximumOutputFrames, sourceURL: sourceURL, compactPool: deck.transportIndex >= 2)
         }
+        reportStages?([NativeLoadStage("transportAssetReady")])
         try Task.checkCancellation()
         if deck.transportIndex >= 2 || asset.hasStems {
             let core = core
@@ -445,7 +456,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                     asset: asset, track: track, deck: deck, synced: synced, sourceFrame: sourceFrame,
                     loop: loop, armLoop: armLoop, recalledKeylock: recalledKeylock, fluxEnabled: fluxEnabled,
                     openingFrames: opening?.analysis.waveformDecodedFrames,
-                    committed: committed)
+                    reportStages: reportStages, committed: committed)
                 return
             } catch TransportError.sourceCold where attempt < 2 { try Task.checkCancellation() }
         }
@@ -453,7 +464,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private func submitLoad(
         asset: PCMAsset, track: Track, deck: DeckID, synced: Bool, sourceFrame: Double,
         loop: Range<Double>?, armLoop: Bool, recalledKeylock: Bool?, fluxEnabled: Bool,
-        openingFrames: Int64?,
+        openingFrames: Int64?, reportStages: (([NativeLoadStage]) -> Void)?,
         committed: @escaping (UInt64) -> Void
     ) async throws {
         let snapshot = core.snapshot()
@@ -488,11 +499,13 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let target = PCMSourceTarget(
             position: sourceFrame, speed: preloadSpeed, loopStart: activeLoop?.lowerBound ?? 0,
             loopEnd: activeLoop?.upperBound ?? 0, keylock: keylock, reserveContinuing: fluxEnabled && activeLoop != nil)
+        reportStages?([NativeLoadStage("transportSourceRequested")])
         if let openingFrames, sourceFrame == 0, activeLoop == nil, snapshot?[deck.opposite].phase == .playing {
             ownedTicket = try await asset.prepareOpeningSource(target, generation: generation, decodedFrames: openingFrames)
         } else {
             ownedTicket = try await asset.prepareSource(target, generation: generation)
         }
+        reportStages?([NativeLoadStage("transportSourceReady")])
         let deadline = ContinuousClock.now + .seconds(2)
         while true {
             try Task.checkCancellation()
@@ -520,6 +533,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         submitted = true
         loadResults[generation] = .waiting
+        reportStages?([NativeLoadStage("transportCommandSubmitted")])
         defer { loadResults[generation] = nil }
         if let loadCheckpoint { try await loadCheckpoint(.submitted(generation)) }
         if !outputActive { core.processControlsWhileIdle() }

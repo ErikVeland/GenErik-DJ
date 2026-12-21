@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, transport timing.** [R1272](r1272-transport-load-trace.md) measured up to 17.58 ms before the transport task started on the Mac. The command took at most 0.07 ms to reach observed commit. Both versions had one late simulated cue.
+
 **21 December, arrangement cues.** [R1271](r1271-arrangement-cue-work.md) matched 4,626 cue readouts. The median calculation fell from 19.07 to 1.14 µs near the mix opening. All 128 Mac loads kept the peer loop. First-load queue gaps still reached 23.06 ms.
 
 **21 December, cold overview jumps.** [R1270](r1270-retained-cold-stripe-replay.md) reached three distant bars in the retained mix in both Mac runs. Four jumps landed on the queued bar and two kept their target after late preparation. All 386,048 compared master frames matched the peer loop control.
