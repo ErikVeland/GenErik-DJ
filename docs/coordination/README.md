@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, loading indicator.** [The dock shows progress around Play](r1225-selection-components.md). Each version missed two cues in 192 saved loads. All eight first registrations had a long gap before transport.
+
 **21 December, pool retry.** [The two readers now keep the longer retry delay](r1224-pool-retry.md). The six Mac storage replays matched the previous results. The crate copy still has 19 flagged recordings.
 
 **21 December, dock display.** [Moving the dock cut redraws from 24 layers to one](r1223-dock-position.md). Both display changes reduced long gaps on the Mac. The worst cue delay rose to 59.18 ms.

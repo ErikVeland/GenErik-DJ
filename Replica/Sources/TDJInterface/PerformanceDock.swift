@@ -55,7 +55,9 @@ import TDJCore
                     ? PerformancePalette.syncGreen : PerformancePalette.text
             ).disabled(model.track(deck) == nil).accessibilityLabel("Loop on deck \(deck.rawValue.uppercased())")
                 .dockTarget(buttons[2], originX: geometry.workArea.width)
-            DeckPlaybackButton(model: model, deck: deck).dockTarget(buttons[3], originX: geometry.workArea.width)
+            DeckPlaybackButton(model: model, deck: deck)
+                .progressViewStyle(DockLoadProgressStyle())
+                .dockTarget(buttons[3], originX: geometry.workArea.width)
         }.font(.system(size: 22, weight: .heavy)).buttonStyle(DeckRailButtonStyle(grouped: grouped))
     }
 
@@ -80,6 +82,31 @@ import TDJCore
     }
 
     private func localX(_ rectangle: CGRect) -> CGFloat { rectangle.midX - geometry.workArea.width }
+}
+
+private struct DockLoadProgressStyle: ProgressViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Ring().allowsHitTesting(false)
+    }
+
+    private struct Ring: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var spinning = false
+
+        var body: some View {
+            Circle().trim(from: 0, to: 0.75)
+                .stroke(PerformancePalette.cyan, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .frame(width: 36, height: 36)
+                .rotationEffect(.degrees(spinning ? 360 : 0))
+                .onChange(of: reduceMotion, initial: true) { _, reduce in
+                    if reduce {
+                        spinning = false
+                    } else {
+                        withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { spinning = true }
+                    }
+                }
+        }
+    }
 }
 
 extension View {

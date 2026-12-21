@@ -64,6 +64,65 @@
         try check(Image(systemName: "plus"), x: 328, name: "Double loop length")
     }
 
+    @Test @MainActor func dockShowsLoadingAroundPlayOnThePreparingDeckOnly() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+        let size = CGSize(width: PerformanceDockGeometry.dockWidth, height: PerformanceDockGeometry.minimumHeight)
+        let geometry = PerformanceDockGeometry(width: 1112, height: size.height)
+        let view = PerformanceDock(
+            model: model, panelsA: DeckPanelPresentation(), panelsB: DeckPanelPresentation(), geometry: geometry
+        ).frame(width: size.width, height: size.height).environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        func check(_ preparing: Set<DeckID>) throws {
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            if let output = ProcessInfo.processInfo.environment["DECK_RENDER_OUTPUT"] {
+                let folder = URL(fileURLWithPath: output, isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let data = try #require(bitmap.representation(using: .png, properties: [:]))
+                try data.write(to: folder.appendingPathComponent("dock-loading-\(preparing.count).png"))
+            }
+            let scale = CGFloat(bitmap.pixelsWide) / size.width
+            for (deck, button) in [(DeckID.a, geometry.aButtons[3]), (.b, geometry.bButtons[3])] {
+                var ring = 0, play = 0
+                for y in -20...20 {
+                    for x in -20...20 {
+                        let pixel = try #require(bitmap.colorAt(
+                            x: Int((size.width / 2 + CGFloat(x)) * scale),
+                            y: Int((button.midY + CGFloat(y)) * scale))?.usingColorSpace(.sRGB))
+                        let radius = hypot(Double(x), Double(y))
+                        if pixel.blueComponent - pixel.redComponent > 0.2 {
+                            ring += 1
+                            #expect(radius > 14 && radius < 21)
+                        } else if radius < 13 && pixel.blueComponent > 0.45 {
+                            play += 1
+                        }
+                    }
+                }
+                if preparing.contains(deck) {
+                    #expect(ring > 50)
+                    #expect(play > 60)
+                } else {
+                    #expect(ring == 0)
+                }
+            }
+        }
+        model.preparingNativeMusic = [.a]
+        try check([.a])
+        model.preparingPlayback = [.a, .b]
+        model.preparingNativeMusic = []
+        try check([.a, .b])
+        model.preparingPlayback = []
+        try check([])
+        await model.finishForShutdown()
+    }
+
     @Test(arguments: [DeckID.a, .b]) @MainActor
     func pendingDeckShowsOneArtistAndIdentifiesLongMixes(deck: DeckID) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
