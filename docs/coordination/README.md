@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, saved cues.** [The deck can read saved sections during other library file operations](r1227-saved-cues.md). Both held replays restored all eight cues. The worst revised gap in 96 untraced Mac loads was 23.15 ms. Trace the first load before transport.
+
 **21 December, first registration.** [The Mac replay caught a saved track with no sections or cues at the first check](r1226-first-registration.md). Both returned on the next load. The original pad code remains in place. Isolate the saved file read and the deck update.
 
 **21 December, loading indicator.** [The dock shows progress around Play](r1225-selection-components.md). Each version missed two cues in 192 saved loads. All eight first registrations had a long gap before transport.

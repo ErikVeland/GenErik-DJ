@@ -162,7 +162,7 @@ extension ReplicaModel {
         await arrangementWriters[track.id]?.flush()
         try Task.checkCancellation()
         let url = arrangementURL(track.id)
-        let previous = await nativeMusic.files.run {
+        let previous = await nativeMusic.arrangementFiles.run {
             (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(ArrangementCache.self, from: $0) }
         }
         if let previous,
@@ -190,7 +190,7 @@ extension ReplicaModel {
         guard saved.arrangement.isValid(fileEnd: Double(current.analysis.frameCount)) else { return }
         let store = store
         let performance = performance
-        try await nativeMusic.files.run {
+        try await nativeMusic.arrangementFiles.run {
             Result {
                 if previous != nil {
                     let history = try CloudPreparationVault(root: store.root.appendingPathComponent("RecoveryVersions"))

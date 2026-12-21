@@ -102,6 +102,43 @@ func sharedCatalogueStopsReadingAtTheNextTrack(cancelTask: Bool) async throws {
     #expect(retry.nextIndex == 0)
 }
 
+@Test @MainActor func loadedDeckReadsSavedCuesWhileLibraryFilesAreBusy() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let end = Double(track.analysis.frameCount)
+    let arrangement = TrackArrangement(sections: [
+        .init(start: 0, end: end / 2, role: .instrumental, name: "Intro"),
+        .init(start: end / 2, end: end, role: .instrumental, name: "Break"),
+    ], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
+    let cache = ArrangementCache(
+        version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
+        configuration: track.analysis.configurationID, context: .init(track: track), arrangement: arrangement,
+        automaticCues: SectionCueAllocator.allocate(sections: arrangement.sections, existing: [:], alreadyPrepared: false))
+    try cache.write(to: model.arrangementURL(track.id))
+    model.loaded[.a] = track.id
+    let manual = PerformanceCue(frame: 1234)
+    model.performance.cues[track.id] = [3: manual]
+
+    let gate = WorkGate()
+    let other = Task { await model.nativeMusic.files.run { gate.pause() } }
+    await gate.waitUntilPaused()
+    let read = Task { await model.prepareArrangement(deck: .a) }
+    let deadline = ContinuousClock.now + .seconds(2)
+    while model.arrangementVersions[track.id] == nil && ContinuousClock.now < deadline && !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    let sections = model.arrangements[track.id]
+    let cues = model.performance.cues[track.id] ?? [:]
+    gate.release()
+    await other.value
+    await read.value
+    #expect(!gate.timedOut)
+    #expect(sections == arrangement)
+    #expect(cues[3] == manual)
+    #expect(cues.values.contains { $0.sectionName == "Break" })
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func enforcedFileWorkStaysBackgroundUnderHighPriorityMainActorAwait() async {
     let observations = WorkObservations()
     let gate = WorkGate()

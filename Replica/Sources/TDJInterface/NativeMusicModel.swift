@@ -42,6 +42,8 @@ import TDJCore
 
     let projection = BackgroundFileWork(label: "org.generikdj.native-music-index")
     let files = BackgroundFileWork(label: "org.generikdj.native-music-files")
+    // Keep saved sections in write order. A deck can read them while other library files are busy.
+    let arrangementFiles = BackgroundFileWork(label: "org.generikdj.saved-arrangements")
 }
 
 @MainActor private final class NativeMusicLoadAttempt { var failure: Error? }

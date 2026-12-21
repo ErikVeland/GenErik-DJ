@@ -103,7 +103,7 @@ extension ReplicaModel {
     private func readArrangementCache(track: Track) async -> ArrangementCache? {
         let url = arrangementURL(track.id)
         let analysis = track.analysis
-        return await nativeMusic.files.run {
+        return await nativeMusic.arrangementFiles.run {
             guard let data = try? Data(contentsOf: url),
                 let cache = try? JSONDecoder().decode(ArrangementCache.self, from: data),
                 cache.content == analysis.contentSHA256,
@@ -171,7 +171,7 @@ extension ReplicaModel {
         do {
             let span = AnalysisMeasurement.begin("structurePersistence")
             defer { span?.finish() }
-            try await nativeMusic.files.run { Result { try cache.write(to: url) } }.get()
+            try await nativeMusic.arrangementFiles.run { Result { try cache.write(to: url) } }.get()
         }
         try Task.checkCancellation()
         showLibraryArrangement(cache, track: track)
