@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, load handoff.** [R1247](r1247-scheduled-load-profile.md) found view graph or layer work in 65 of 68 first-load samples between the load and transport requests. The Mac used scheduled layout.
+
 **21 December, scheduled layout.** [R1246](r1246-scheduled-layout-replay.md) added a separate Mac replay mode. The first layout pass used about 1.5 ms of CPU. One queue gap before transport still reached 24.24 ms.
 
 **21 December, host layout.** [R1245](r1245-view-body-profile.md) measured under 1 ms in view bodies during the first gap. Layout and constraint updates used about 4.4 ms after commit.
