@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, host layout.** [R1245](r1245-view-body-profile.md) measured under 1 ms in view bodies during the first gap. Layout and constraint updates used about 4.4 ms after commit.
+
 **21 December, cue display.** [R1244](r1244-cue-display.md) keeps cue changes on the decks that hold the recording. The Mac verified the observation change. First-load and cue timing still vary by layout.
 
 **21 December, cue save.** [R1243](r1243-cue-save-path.md) removed a main-thread file lookup in the trial. The first gap grew in six of eight Mac pairs. The app keeps the existing cue saver.
