@@ -551,11 +551,23 @@ private final class ReplayRead: @unchecked Sendable {
 
     private let replayProfileLog = OSLog(subsystem: "local.generikdj.replay", category: .pointsOfInterest)
 
+    private enum ReplayCueDispatch: String, Sendable {
+        case main, worker
+    }
+
     // Schedule one input per load. The observer reads the same value as the headphone button.
     @MainActor private final class ReplayCueProbe {
+        private struct Submission {
+            let handler: NativeLoadStage
+            let started: UInt64
+            let native: NativeControlSubmissionTiming
+        }
+
         private let timing: ReplayCueTiming
         private let sourceDelayMS: Int
         private let firstCommitDeadlineMS: Int?
+        private let dispatch: ReplayCueDispatch?
+        private let worker: DispatchQueue?
         private var due = 0.0
         private var expected = false
         private var handled: Double?
@@ -564,11 +576,17 @@ private final class ReplayRead: @unchecked Sendable {
         private var observed: Double?
         private var commitOffsetMS: Int?
         private var armedAt: Double?
+        private var wake: OSAllocatedUnfairLock<NativeLoadStage?>?
+        private var submission: Submission?
 
-        init(timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int? = nil) {
+        init(
+            timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int?, dispatch: ReplayCueDispatch?
+        ) {
             self.timing = timing
             self.sourceDelayMS = sourceDelayMS
             self.firstCommitDeadlineMS = firstCommitDeadlineMS
+            self.dispatch = dispatch
+            worker = dispatch.map { _ in DispatchQueue(label: "local.generikdj.replay.cue", qos: .userInitiated) }
         }
 
         func schedule(model: ReplicaModel, pass: Int) {
@@ -601,15 +619,64 @@ private final class ReplayRead: @unchecked Sendable {
             observed = nil
             commitOffsetMS = nil
             armedAt = nil
+            wake = nil
+            submission = nil
         }
 
         private func enqueue(model: ReplicaModel, delay: DispatchTimeInterval) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak model] in
+            let deadline = DispatchTime.now() + delay
+            let handle: @MainActor @Sendable () -> Void = { [weak self, weak model] in
                 guard let self, let model else { return }
+                handleCue(model: model)
+            }
+            if let worker, let dispatch {
+                let witness = OSAllocatedUnfairLock(initialState: NativeLoadStage?.none)
+                wake = witness
+                worker.asyncAfter(deadline: deadline) {
+                    let stage = NativeLoadStage("cueDeadline")
+                    witness.withLock { $0 = stage }
+                    if dispatch == .worker { DispatchQueue.main.async { handle() } }
+                }
+            }
+            if dispatch != .worker { DispatchQueue.main.asyncAfter(deadline: deadline) { handle() } }
+        }
+
+        private func handleCue(model: ReplicaModel) {
+            if dispatch == nil {
                 handled = ProcessInfo.processInfo.systemUptime
                 model.toggleHeadphoneCue(deck: .b)
-                returned = ProcessInfo.processInfo.systemUptime
+            } else {
+                let handler = NativeLoadStage("cueHandler")
+                let started = mach_absolute_time()
+                handled = handler.uptimeSeconds
+                if let native = model.playback.core.captureFirstControlSubmission({ model.toggleHeadphoneCue(deck: .b) }) {
+                    submission = Submission(handler: handler, started: started, native: native)
+                }
             }
+            returned = ProcessInfo.processInfo.systemUptime
+        }
+
+        private func reportDispatch(load: Int, returned: Double, observed: Double) throws {
+            guard let dispatch else { return }
+            let worker = try #require(wake?.withLock { $0 })
+            let submission = try #require(submission)
+            let handled = submission.handler.uptimeSeconds
+            #expect(!worker.mainThread && submission.handler.mainThread)
+            #expect(due <= worker.uptimeSeconds)
+            if dispatch == .worker { #expect(worker.uptimeSeconds <= handled) }
+            let native = submission.native
+            try #require(submission.started <= native.beganMachTicks && native.beganMachTicks <= native.acceptedMachTicks)
+            var timebase = mach_timebase_info_data_t()
+            try #require(mach_timebase_info(&timebase) == KERN_SUCCESS && timebase.denom > 0)
+            let tickSeconds = 1e-9 * Double(timebase.numer) / Double(timebase.denom)
+            let accepted = handled + Double(native.acceptedMachTicks - submission.started) * tickSeconds
+            #expect(handled <= accepted && accepted <= returned)
+            print("Mac cue dispatch load=\(load) route=\(dispatch.rawValue) "
+                + "workerLateMS=\((worker.uptimeSeconds - due) * 1000) "
+                + "handlerAfterWorkerMS=\((handled - worker.uptimeSeconds) * 1000) "
+                + "nativeAfterHandlerMS=\((accepted - handled) * 1000) "
+                + "observerAfterNativeMS=\((observed - accepted) * 1000) "
+                + "workerThread=\(worker.thread) handlerThread=\(submission.handler.thread) commandID=\(native.commandID)")
         }
 
         func read(_ value: Bool) {
@@ -631,6 +698,7 @@ private final class ReplayRead: @unchecked Sendable {
             #expect(actual == expected)
             #expect(start <= due && due <= handled && handled <= returned)
             #expect(handled <= firstRead && firstRead <= observed)
+            try reportDispatch(load: load, returned: returned, observed: observed)
             let request = try #require(stages.first { $0.name == "loadRequested" })
             let transport = try #require(stages.first { $0.name == "transportRequested" })
             #expect(request.mainThread && transport.mainThread)
@@ -1680,8 +1748,14 @@ private enum ReplayBrowserStart: String {
                 try #require(timing == .commitWindow && firstCommitDeadlineMS == nil && (1...500).contains(milliseconds))
                 return milliseconds
             }
+            let cueDispatch = try environment["TDJ_MIX_REPLAY_CUE_DISPATCH"].map { value in
+                try #require(cueAfterCommitMS != nil)
+                return try #require(ReplayCueDispatch(rawValue: value))
+            }
             let cue = timing.map {
-                ReplayCueProbe(timing: $0, sourceDelayMS: sourceWaitMS ?? 0, firstCommitDeadlineMS: firstCommitDeadlineMS)
+                ReplayCueProbe(
+                    timing: $0, sourceDelayMS: sourceWaitMS ?? 0, firstCommitDeadlineMS: firstCommitDeadlineMS,
+                    dispatch: cueDispatch)
             }
             try #require(cue == nil || windowed)
             try #require(timing?.refreshNumber == nil || refreshDuringLoad)

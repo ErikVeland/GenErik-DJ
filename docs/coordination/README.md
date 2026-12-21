@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, cue timing.** [R1314](r1314-cue-deadline-witness.md) measured the first cue on a worker, the main queue and the native command queue. All eight first cues reached the native queue before 16.67 ms. All eight SwiftUI observations exceeded that limit.
+
 **22 December, fixed hotcue slots.** [R1313](r1313-fixed-hotcue-slots.md) replaced the dynamic list for a Mac trial. Both immediate first cues took longer. Host layout and layer display still occupied the first cue wait. The app keeps the existing list.
 
 **22 December, archived preparation.** [R1312](r1312-cross-decoder-preparation-audit.md) reopened 24 exact-identity rhythm records and rebuilt 23 waveforms from verified audio. Two deep analyses disagreed by up to 13.93 ms on adaptive downbeats over identical PCM. The original iPad AAC waveform source remains missing.
