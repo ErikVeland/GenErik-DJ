@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, shared section alignment.** [R1292](r1292-shared-section-alignment.md) tested one alignment for cue restore and waveform drawing. The longest first queue gap rose from 17.04 to 25.52 ms in the closed-browser repeat. The app keeps the current path.
+
 **22 December, Traktor cue load.** [R1291](r1291-traktor-cue-load-reuse.md) reused the validated cue bank on 48 of 56 revised reloads in the main private replay. A changed invalid reference still failed validation. The timing of first cues remains mixed.
 
 **22 December, grid cue publication.** [R1290](r1290-grid-cue-publication.md) published zero preparation updates for unchanged markers in the private catalogue check. The native-grid mix replay kept the exact marker and reduced the worst held first queue gap from 25.12 to 18.88 ms. Immediate first cue delays remain open.
