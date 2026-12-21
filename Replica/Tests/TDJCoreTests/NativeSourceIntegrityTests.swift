@@ -31,6 +31,37 @@ private func nativeIntegrityAudio(_ url: URL, sample: Float, frames: AVAudioFram
     #expect(throws: TransportError.self) { _ = try PCMCache.prepare(track: track, store: store, sourceURL: b) }
 }
 
+@Test func structurePCMRequiresTheExactAudioSource() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let original = root.appendingPathComponent("original.caf")
+    let replacement = root.appendingPathComponent("replacement.caf")
+    let destination = root.appendingPathComponent("structure.pcm")
+    try nativeIntegrityAudio(original, sample: 0.125)
+    try nativeIntegrityAudio(replacement, sample: 0.25)
+
+    let analysis = try AudioAnalyzer.waveformOnly(url: original)
+    let other = try await AnalysisWorker.shared.audioIdentity(url: replacement)
+    try #require(other.sha256 != analysis.contentSHA256)
+    try #require(other.sampleRate == analysis.sampleRate && other.frameCount == analysis.frameCount)
+    try #require(other.channels == analysis.channelCount)
+    await #expect(throws: TransportError.nativeSourceChanged) {
+        try await PCMCache.writeStructurePCM(source: replacement, destination: destination, matching: analysis)
+    }
+    #expect(!FileManager.default.fileExists(atPath: destination.path))
+
+    let pcm = Array(repeating: Float(0.125), count: Int(analysis.frameCount) * 2).withUnsafeBytes { Data($0) }
+    try Data("prior result".utf8).write(to: destination)
+    try await PCMCache.writeStructurePCM(source: original, destination: destination, matching: analysis)
+    #expect(try Data(contentsOf: destination) == pcm)
+    await #expect(throws: TransportError.nativeSourceChanged) {
+        try await PCMCache.writeStructurePCM(source: replacement, destination: destination, matching: analysis)
+    }
+    #expect(try Data(contentsOf: destination) == pcm)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy { !$0.hasSuffix(".partial") })
+}
+
 @Test func filesImportPromotesAnExistingNativeReferenceToManagedMedia() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

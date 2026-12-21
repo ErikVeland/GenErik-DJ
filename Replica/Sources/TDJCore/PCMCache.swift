@@ -83,18 +83,33 @@ public enum PCMCache {
     }
     public static func writeStructurePCM(source: URL, destination: URL, matching analysis: AudioAnalysis) async throws {
         try await AnalysisWorker.shared.run { check in
-            try writeStereoPCM(source: source, destination: destination, matching: analysis, checkCancellation: check)
+            let files = FileManager.default
+            let temporary = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".partial")
+            defer { try? files.removeItem(at: temporary) }
+            try verifyNativeSource(source, identity: analysis.contentSHA256, checkCancellation: check)
+            try writeStereoPCM(source: source, destination: temporary, matching: analysis,
+                expectedChannels: analysis.channelCount, checkCancellation: check)
+            try verifyNativeSource(source, identity: analysis.contentSHA256, checkCancellation: check)
+            try check()
+            if files.fileExists(atPath: destination.path) {
+                _ = try files.replaceItemAt(destination, withItemAt: temporary)
+            } else {
+                try files.moveItem(at: temporary, to: destination)
+            }
         }
     }
 
     private static func writeStereoPCM(
-        source: URL, destination: URL, matching: AudioAnalysis, checkCancellation: @Sendable () throws -> Void
+        source: URL, destination: URL, matching: AudioAnalysis, expectedChannels: Int? = nil,
+        checkCancellation: @Sendable () throws -> Void
     ) throws {
         let frames = matching.frameCount
         let file = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
-        guard file.processingFormat.sampleRate == matching.sampleRate, file.length == frames,
-            file.processingFormat.channelCount > 0, file.processingFormat.channelCount <= 2,
-            let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 32768)
+        let format = file.processingFormat
+        let channels = Int(format.channelCount)
+        guard format.sampleRate == matching.sampleRate, file.length == frames, (1...2).contains(channels),
+            expectedChannels.map({ channels == $0 }) ?? true,
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32768)
         else { throw TransportError.cache("This decoder format needs a reference-compatible mapping.") }
         guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
             throw TransportError.allocation
@@ -111,7 +126,7 @@ public enum PCMCache {
             guard count > 0, let channels = buffer.floatChannelData else {
                 throw TransportError.cache("Unexpected decoder end.")
             }
-            let right = file.processingFormat.channelCount == 2 ? 1 : 0
+            let right = format.channelCount == 2 ? 1 : 0
             for frame in 0..<count {
                 let l = channels[0][frame]
                 let r = channels[right][frame]
