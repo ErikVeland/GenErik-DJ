@@ -460,6 +460,8 @@ private final class ReplayRead: @unchecked Sendable {
         private var ticks: [Double] = []
         private var callbacks: [ReplayLayoutSample] = []
         private let timer = DispatchSource.makeTimerSource(queue: .main)
+        var selection: ReplayLayoutSample?
+        var writesCompleted: ReplayLayoutSample?
         var mounted: ReplayLayoutSample?
         var renderStart: ReplayLayoutSample?
         var renderEnd: ReplayLayoutSample?
@@ -498,13 +500,18 @@ private final class ReplayRead: @unchecked Sendable {
 
         static func longestInterval(
             ticks: [Double], start: Double, end: Double, endingAfter: Double
-        ) -> (from: Double, gap: Double, count: Int) {
-            let times = [start] + ticks.filter { $0 > start && $0 < end } + [end]
-            var worst = (from: start, gap: 0.0)
-            for (from, to) in zip(times, times.dropFirst()) where to > endingAfter && to - from > worst.gap {
-                worst = (from, to - from)
+        ) -> (from: Double, gap: Double, count: Int, firstTick: Int?, lastTick: Int?) {
+            // Keep the original sample indices even if a tick falls outside the load.
+            let indices = ticks.indices.filter { ticks[$0] > start && ticks[$0] < end }
+            let times = [start] + indices.map { ticks[$0] } + [end]
+            var worst = (from: start, gap: 0.0, first: Int?.none, last: Int?.none)
+            for index in 0...indices.count {
+                let from = times[index], to = times[index + 1]
+                guard to > endingAfter, to - from > worst.gap else { continue }
+                worst = (from, to - from, index == 0 ? nil : indices[index - 1],
+                         index == indices.count ? nil : indices[index])
             }
-            return (worst.from, worst.gap, times.count - 2)
+            return (worst.from, worst.gap, indices.count, worst.first, worst.last)
         }
 
         func finish(from start: Double, commit: Double, writesFinished: Double, load: Int) {
@@ -522,6 +529,20 @@ private final class ReplayRead: @unchecked Sendable {
             let later = Self.longestInterval(ticks: ticks, start: start, end: writesFinished, endingAfter: commit)
             print("Mac queue through writes load=\(load) durationMS=\((writesFinished - start) * 1000) "
                 + "gapMS=\(later.gap * 1000) atMS=\((later.from - start) * 1000)")
+            if let selection, let writesCompleted {
+                guard callbacks.count == ticks.count else {
+                    Issue.record("The callback count differs from the CPU sample count.")
+                    return
+                }
+                // Only the full interval has measured endpoints. Commit can split a callback interval.
+                let full = Self.longestInterval(ticks: ticks, start: start, end: writesFinished, endingAfter: start)
+                let first = full.firstTick.map { callbacks[$0] } ?? selection
+                let last = full.lastTick.map { callbacks[$0] } ?? writesCompleted
+                #expect(abs(full.gap - max(worst.gap, later.gap)) < 1e-9)
+                print("Mac longest interval load=\(load) atMS=\((full.from - start) * 1000) gapMS=\(full.gap * 1000) "
+                    + "fromSelection=\(full.firstTick == nil) toWrites=\(full.lastTick == nil) "
+                    + last.interval(since: first, name: "sample"))
+            }
         }
     }
 
@@ -529,10 +550,15 @@ private final class ReplayRead: @unchecked Sendable {
         let ticks = [1.0, 14, 19, 27, 28, 50]
         let early = ReplayMainQueue.longestInterval(ticks: ticks, start: 4, end: 24, endingAfter: 4)
         #expect(early.from == 4 && early.gap == 10 && early.count == 2)
+        #expect(early.firstTick == nil && early.lastTick == 1)
         let later = ReplayMainQueue.longestInterval(ticks: ticks, start: 4, end: 32, endingAfter: 24)
         #expect(later.from == 19 && later.gap == 8 && later.count == 4)
+        #expect(later.firstTick == 2 && later.lastTick == 3)
         let final = ReplayMainQueue.longestInterval(ticks: [], start: 4, end: 32, endingAfter: 24)
         #expect(final.from == 4 && final.gap == 28 && final.count == 0)
+        #expect(final.firstTick == nil && final.lastTick == nil)
+        let tail = ReplayMainQueue.longestInterval(ticks: ticks, start: 14, end: 49, endingAfter: 14)
+        #expect(tail.firstTick == 4 && tail.lastTick == nil && tail.gap == 21)
     }
 
     @MainActor private func makeReplayWindow(model: ReplicaModel, cue: ReplayCueProbe?) throws -> NSWindow {
@@ -829,6 +855,7 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
                 defer { refresh?.cancel() }
                 if timing?.refreshNumber == nil { cue?.schedule(model: model, pass: pass) }
                 let selection = windowed ? ReplayLayoutSample() : nil
+                if refreshDuringLoad { monitor?.selection = selection }
             #endif
             if let detail { model.loadLibraryEntry(detail, deck: .a) }
             else if let savedID { model.load(trackID: savedID, deck: .a) }
@@ -862,6 +889,7 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
             let writesFinished = ProcessInfo.processInfo.systemUptime
             #if os(macOS)
                 if let refresh {
+                    monitor?.writesCompleted = ReplayLayoutSample()
                     refresh.cancel()
                     #expect(refreshes.count >= 2)
                 }
@@ -888,6 +916,8 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
                 #expect(report.audioFingerprint == source.fingerprint)
                 let stages = report.stages.map { "\($0.name)=\(Int(($0.uptimeSeconds - start) * 1000))" }
                 print("Mac load stages in ms", ordinal, stages.joined(separator: " "))
+                let contexts = report.stages.map { "\($0.name)=\($0.thread)/\($0.mainThread ? "main" : "worker")" }
+                print("Mac load threads", ordinal, contexts.joined(separator: " "))
             }
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             #if os(macOS)

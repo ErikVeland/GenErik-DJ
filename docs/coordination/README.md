@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, main thread timing.** [The Mac measured CPU time across the full queue interval](r1220-queue-samples.md). The worst gap was 39.58 ms. One of 192 simulated cues missed 16.67 ms.
+
 **21 December, hotcue row.** [The Mac kept the pads mounted and cancelled held contacts when hiding them](r1219-deck-handoff.md). The 20 ms cue missed 4 of 48 deadlines, down from 28. The worst queue gap rose to 50.85 ms.
 
 **21 December, overview touches.** [Cancelling a Music selection could move the previous track by eight or twelve seconds](r1218-pending-overview.md). The Mac kept frame zero in all four cases. Timing still varies.
