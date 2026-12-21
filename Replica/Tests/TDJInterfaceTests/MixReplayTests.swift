@@ -526,10 +526,13 @@ private final class ReplayRead: @unchecked Sendable {
             == [156, 132, 140, 148, 156, 132, 140, 148, 156])
     }
 
+    private let replayProfileLog = OSLog(subsystem: "local.generikdj.replay", category: .pointsOfInterest)
+
     // Schedule one input per load. The observer reads the same value as the headphone button.
     @MainActor private final class ReplayCueProbe {
         private let timing: ReplayCueTiming
         private let sourceDelayMS: Int
+        private let firstCommitDeadlineMS: Int?
         private var due = 0.0
         private var expected = false
         private var handled: Double?
@@ -537,13 +540,15 @@ private final class ReplayRead: @unchecked Sendable {
         private var firstRead: Double?
         private var observed: Double?
 
-        init(timing: ReplayCueTiming, sourceDelayMS: Int) {
+        init(timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int? = nil) {
             self.timing = timing
             self.sourceDelayMS = sourceDelayMS
+            self.firstCommitDeadlineMS = firstCommitDeadlineMS
         }
 
         func schedule(model: ReplicaModel, pass: Int) {
-            let delay = timing.milliseconds(pass: pass, sourceDelayMS: sourceDelayMS)
+            let scheduled = timing.milliseconds(pass: pass, sourceDelayMS: sourceDelayMS)
+            let delay = pass == 0 ? firstCommitDeadlineMS ?? scheduled : scheduled
             expected = !model.controlDisplay[.b].mixer.cue
             handled = nil
             returned = nil
@@ -602,6 +607,13 @@ private final class ReplayRead: @unchecked Sendable {
                 + "handlingMS=\((handled - due) * 1000) responseMS=\((observed - due) * 1000) "
                 + "beforeCommit=\(observed <= commit)")
             queue?.reportCueInterval(load: load, start: start, end: end, due: due, handled: handled)
+            if timing == .commitWindow, replayProfileLog.signpostsEnabled {
+                let marker = ProcessInfo.processInfo.systemUptime
+                os_signpost(.event, log: replayProfileLog, name: "Mix replay cue window",
+                            "load=%{public}d startAgoNS=%{public}lld commitAgoNS=%{public}lld dueAgoNS=%{public}lld handledAgoNS=%{public}lld observerAgoNS=%{public}lld",
+                            Int32(load), Int64((marker - start) * 1e9), Int64((marker - commit) * 1e9),
+                            Int64((marker - due) * 1e9), Int64((marker - handled) * 1e9), Int64((marker - observed) * 1e9))
+            }
         }
     }
 
@@ -618,8 +630,6 @@ private final class ReplayRead: @unchecked Sendable {
 
     // The offscreen window has no display link. Measure main queue service separately from presentation.
     @MainActor private final class ReplayMainQueue {
-        private static let profileLog = OSLog(subsystem: "local.generikdj.replay", category: .pointsOfInterest)
-
         private var ticks: [Double] = []
         private var callbacks: [ReplayLayoutSample] = []
         private let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -712,10 +722,9 @@ private final class ReplayRead: @unchecked Sendable {
             print("Mac source wait load=\(load) requestMS=\((requested.uptimeSeconds - start) * 1000) "
                 + "resolvedMS=\((resolution - start) * 1000) mountMS=\((mounted.uptimeSeconds - start) * 1000) "
                 + "callbacks=\(times.count - 1) gapMS=\(gap * 1000) tailMS=\(tail * 1000)")
-            let log = Self.profileLog
-            if log.signpostsEnabled, let callback = times.dropFirst().first, let renderEnd {
+            if replayProfileLog.signpostsEnabled, let callback = times.dropFirst().first, let renderEnd {
                 let observed = ProcessInfo.processInfo.systemUptime
-                os_signpost(.event, log: log, name: "Mix replay held source",
+                os_signpost(.event, log: replayProfileLog, name: "Mix replay held source",
                             "load=%{public}d startAgoNS=%{public}lld requestAgoNS=%{public}lld mountAgoNS=%{public}lld callbackAgoNS=%{public}lld sourceAgoNS=%{public}lld renderEndAgoNS=%{public}lld",
                             Int32(load), Int64((observed - start) * 1e9),
                             Int64((observed - requested.uptimeSeconds) * 1e9),
@@ -1577,7 +1586,14 @@ private enum ReplayBrowserStart: String {
                 print("Peer writes ms=\((ProcessInfo.processInfo.systemUptime - started) * 1000)")
             }
             let timing = ReplayCueTiming(rawValue: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_CUE"] ?? "")
-            let cue = timing.map { ReplayCueProbe(timing: $0, sourceDelayMS: sourceWaitMS ?? 0) }
+            let firstCommitDeadlineMS = try ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIRST_COMMIT_CUE_MS"].map { value in
+                let milliseconds = try #require(Int(value))
+                try #require(timing == .commitWindow && (1...500).contains(milliseconds))
+                return milliseconds
+            }
+            let cue = timing.map {
+                ReplayCueProbe(timing: $0, sourceDelayMS: sourceWaitMS ?? 0, firstCommitDeadlineMS: firstCommitDeadlineMS)
+            }
             try #require(cue == nil || windowed)
             try #require(timing?.refreshNumber == nil || refreshDuringLoad)
             try #require(timing != .heldHandoff || sourceWaitMS == 100)
