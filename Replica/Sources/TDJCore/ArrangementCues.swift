@@ -111,55 +111,48 @@ extension TrackArrangement {
         if slip { ending.heldByLoop = false }
 
         var next: ArrangementCue?
-        var region: ArrangementCue?
-        func consider(_ candidate: ArrangementCue) {
-            guard candidate.frame > frame + 1, rate >= 0 else { return }
-            guard let previous = next else {
-                next = candidate
-                return
+        var region: ArrangementLandmark?
+        func consider(
+            kind: ArrangementCueKind, label: @autoclosure () -> String, at target: Double,
+            end: Double? = nil, estimated: Bool
+        ) {
+            guard target > frame + 1, rate >= 0 else { return }
+            if let previous = next, target >= previous.frame - 1 {
+                guard abs(target - previous.frame) <= 1,
+                    previous.estimated && !estimated
+                        || previous.estimated == estimated && kind.priority > previous.kind.priority
+                else { return }
             }
-            if candidate.frame < previous.frame - 1 {
-                next = candidate
-            } else if abs(candidate.frame - previous.frame) <= 1 {
-                if previous.estimated && !candidate.estimated
-                    || previous.estimated == candidate.estimated && candidate.kind.priority > previous.kind.priority
-                {
-                    next = candidate
-                }
-            }
+            next = cue(kind: kind, label: label(), at: target, end: end, estimated: estimated)
         }
         for section in sections where section.start > frame + 1 {
             guard section.role != .unknown || section.behaviour != .sustaining || !section.name.isEmpty else {
                 continue
             }
-            consider(
-                cue(
-                    kind: section.cueKind, label: section.cueLabel, at: section.start,
-                    estimated: !section.locked))
+            consider(kind: section.cueKind, label: section.cueLabel, at: section.start, estimated: !section.locked)
         }
         for landmark in landmarks where landmark.state != .dismissed && landmark.kind != .downbeat {
-            let candidate = cue(
-                kind: landmark.kind.cueKind, label: landmark.cueLabel, at: landmark.frame, end: landmark.end,
-                estimated: !landmark.locked && landmark.state != .accepted)
-            consider(candidate)
+            consider(kind: landmark.kind.cueKind, label: landmark.cueLabel, at: landmark.frame, end: landmark.end,
+                     estimated: !landmark.locked && landmark.state != .accepted)
             if let end = landmark.end, landmark.frame <= frame, end > frame,
                 region == nil || landmark.kind == .vocal
             {
-                region = candidate
+                region = landmark
             }
         }
         if let rhythmicEnd, rhythmicEnd > frame, rhythmicEnd < musicalEnd {
-            consider(
-                cue(
-                    kind: .drumsEnd, label: "Drums end", at: rhythmicEnd,
-                    estimated: !landmarks.contains {
-                        $0.kind == .rhythmicEnd && $0.state != .dismissed && ($0.locked || $0.state == .accepted)
-                    }))
+            consider(kind: .drumsEnd, label: "Drums end", at: rhythmicEnd, estimated: !landmarks.contains {
+                $0.kind == .rhythmicEnd && $0.state != .dismissed && ($0.locked || $0.state == .accepted)
+            })
         }
-        consider(cue(kind: .musicEnd, label: "Music end", at: musicalEnd, estimated: endIsEstimated))
+        consider(kind: .musicEnd, label: "Music end", at: musicalEnd, estimated: endIsEstimated)
+        let activeRegion = region.map {
+            cue(kind: $0.kind.cueKind, label: $0.cueLabel, at: $0.frame, end: $0.end,
+                estimated: !$0.locked && $0.state != .accepted)
+        }
         return ArrangementCueTimeline(
             currentLabel: current?.cueLabel ?? "", currentKind: current?.cueKind ?? .section,
-            next: next, region: region, ending: ending, reverse: rate < 0,
+            next: next, region: activeRegion, ending: ending, reverse: rate < 0,
             tail: endPosition >= musicalEnd && endPosition < fileEnd, ended: endPosition >= fileEnd, slip: slip)
     }
 }

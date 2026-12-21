@@ -121,6 +121,26 @@ final class ArrangementCueTests: XCTestCase {
         XCTAssertEqual(result.next?.label, "My chorus")
         XCTAssertEqual(result.next?.estimated, false)
     }
+    func testAcceptedCueWithinOneFrameWinsAndTheVocalRegionSurvivesReverse() throws {
+        let value = TrackArrangement(
+            sections: [.init(start: 8000, end: 16000, role: .chorus)],
+            landmarks: [
+                .init(frame: 1000, end: 7000, name: "Mix", kind: .mixIn, state: .accepted),
+                .init(frame: 2000, end: 6000, name: "Vocal", kind: .vocal, state: .accepted),
+                .init(frame: 8001, name: "Breakdown", kind: .breakdown, state: .accepted),
+                .init(frame: 8001, name: "Estimated return", kind: .mainReturn),
+            ], musicalEnd: 16000, rhythmicEnd: nil)
+        let forward = try timeline(value, frame: 4000)
+        XCTAssertEqual(forward.next?.kind, .breakdown)
+        XCTAssertEqual(forward.next?.frame, 8001)
+        XCTAssertEqual(forward.region?.kind, .vocal)
+        XCTAssertEqual(forward.region?.frame, 2000)
+        XCTAssertFalse(try XCTUnwrap(forward.region).estimated)
+        let reverse = try timeline(value, frame: 4000, rate: -1)
+        XCTAssertNil(reverse.next)
+        XCTAssertEqual(reverse.region?.frame, forward.region?.frame)
+        XCTAssertEqual(reverse.region?.end, forward.region?.end)
+    }
     func testBeatMarksCountDownOnlyToAnAlignedEntry() throws {
         let value = arrangement([.init(frame: 6000, name: "Vocal", kind: .vocal, state: .accepted)])
         XCTAssertEqual(try timeline(value, frame: 4000).next?.remainingBeatMarks, 4)

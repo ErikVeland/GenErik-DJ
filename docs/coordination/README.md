@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, arrangement cues.** [R1271](r1271-arrangement-cue-work.md) matched 4,626 cue readouts. The median calculation fell from 19.07 to 1.14 µs near the mix opening. All 128 Mac loads kept the peer loop. First-load queue gaps still reached 23.06 ms.
+
 **21 December, cold overview jumps.** [R1270](r1270-retained-cold-stripe-replay.md) reached three distant bars in the retained mix in both Mac runs. Four jumps landed on the queued bar and two kept their target after late preparation. All 386,048 compared master frames matched the peer loop control.
 
 **21 December, first mix output.** [R1269](r1269-first-mix-output.md) queued Play and measured the first headphone signal on eight private mix loads. All 198,656 compared master frames matched the peer loop control. Headphone output followed transport commit by 74.07 to 81.41 ms.
