@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1275 | UI response | Check whether per-recording highlight observation reduces the early load gap. | [The same-binary replay](r1275-row-highlight-observation.md) removed ten row background updates per load. Its worst held repeat gap grew from 20.70 to 23.21 ms. The app keeps the shared selection ID. The rest of the early queue gap remains open. |
 | R1274 | UI response | Check hidden browser rendering and song highlight updates during a retained mix load. | [The Mac kept the current browser rendering](r1274-hidden-browser-display.md). Highlighted selections raised median main-thread CPU to the first callback from 17.21 to 17.96 ms on repeats. Isolate the row updates and verify on A10X after the hold. |
 | R1273 | UI and audio response | Check native opening readiness when the first worker pass ends. | [The Mac reached read-ahead readiness sooner in 56 of 64 pairs](r1273-opening-read-ahead.md). The held cancellation test kept the replacement usable. Queue gaps before the source reply and A10X response remain open. |
 | R1272 | UI response | Trace asset creation, read-ahead and command submission during a native Music load. | [The Mac recorded 64 revised loads](r1272-transport-load-trace.md). The longest first wait before the transport task was 17.58 ms. The trace can capture the same stages in the next authorised A10X replay. |
