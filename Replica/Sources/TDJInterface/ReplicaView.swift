@@ -2302,7 +2302,7 @@ enum RecordingOutputIndicator {
 
     var body: some View {
         let preview = model.pendingNativeWaveforms[deck]
-        if let track = preview ?? model.waveformTrack(deck) {
+        if let track = preview ?? (model.pendingNativeSelection[deck] == nil ? model.waveformTrack(deck) : nil) {
             // Keep the waveform index through the handoff. Each load owns its gestures and markers.
             WaveformView(
                 track: track, grid: nil, centerFrame: Double(track.analysis.frameCount) / 2,

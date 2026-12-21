@@ -358,6 +358,53 @@ func stripePinchKeepsTheCentreAndHandsOffEitherFinger(lifted: Int, playing: Bool
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true], [false, true]) @MainActor
+func pendingMusicOverviewRejectsOutgoingTouches(held: Bool, moved: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let session = StripeGestureSession()
+    func send(_ phase: SurfaceEvent.Phase, _ x: Double) {
+        let point = SurfacePoint(id: 1, x: x, y: 0.5)
+        session.handle(.init(phase: phase, points: [point], ending: phase == .ended ? [1] : []),
+            model: model, deck: .a, visibleSeconds: 2, width: 400, height: 40) { _ in }
+    }
+    let center = model.viewport[.a]
+    if held {
+        send(.began, 0.75)
+        try #require(model.viewport[.a] != center)
+    }
+    model.loadNativeMusic(.init(
+        source: .init(platform: .iosMusic, persistentID: "new"), title: "New selection", artist: "",
+        assetURL: model.store.mediaDirectory.appendingPathComponent(track.mediaFilename),
+        availability: .available), deck: .a)
+    try #require(model.pendingNativeSelection[.a] != nil && model.pendingNativeWaveforms[.a] == nil)
+    if !held { send(.began, 0.75) }
+    if moved { send(.moved, 0.5) }
+    if moved || !held {
+        #expect(model.viewport[.a] == center && !model.previewing.contains(.a))
+        #expect(model.stoppedStripePlayheads[.a] == nil)
+    }
+    model.cancelNativeMusicLoad(deck: .a)
+    send(.ended, moved ? 0.5 : 0.75)
+    #expect(model.viewport[.a] == center && !model.previewing.contains(.a))
+    #expect(model.stoppedStripePlayheads[.a] == nil)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == 0)
+    // A fresh cue on A must survive a new selection on B.
+    send(.began, 0.75)
+    model.loadNativeMusic(.init(
+        source: .init(platform: .iosMusic, persistentID: "other"), title: "Other selection", artist: "",
+        assetURL: model.store.mediaDirectory.appendingPathComponent(track.mediaFilename),
+        availability: .available), deck: .b)
+    try #require(model.pendingNativeSelection[.b] != nil)
+    send(.ended, 0.75)
+    model.cancelNativeMusicLoad(deck: .b)
+    await model.playback.flushSourcePreparations()
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == Double(track.analysis.frameCount) * 0.75)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func stripeHeldContactCannotMoveAReloadedTrack() async throws {
     let (model, root, track) = try await loadPlayheadFixture()
     defer { try? FileManager.default.removeItem(at: root) }

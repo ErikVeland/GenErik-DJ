@@ -23,6 +23,8 @@ import TDJCore
     var analysisTotal = 0
     var analyses: [UUID: Task<Void, Never>] = [:]
     var loadOwners: [DeckID: UUID] = [:]
+    // Keep the last selection if the load starts and stops between two touch events.
+    var lastSelection: [DeckID: UUID] = [:]
     var loads: [UUID: Task<Void, Never>] = [:]
     var rootLoads: [UUID: Task<Void, Never>] = [:]
     var measurements: [AnalysisMeasurement.Record] = []
@@ -700,6 +702,7 @@ extension ReplicaModel {
         cancelDeckLoadIntent(deck: deck)
         let token = UUID()
         state.loadOwners[deck] = token
+        if selection != nil { state.lastSelection[deck] = token }
         performanceHealth.beginLoad(token, deck: deck, peerPlaying: snapshot?[deck.opposite].phase == .playing,
                                     stage: selectionStage)
         performanceDisplayFrames?.loadRecorder = performanceHealth

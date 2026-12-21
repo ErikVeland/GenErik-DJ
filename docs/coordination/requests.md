@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1218 | Touch and display | Discard touches on the old overview when Music changes selection. | [Both Mac decks hid the old overview and both unintended seeks stopped](r1218-pending-overview.md). The alternating comparison still had 45 long gaps on the revision. Check A10X after the hold. |
 | R1217 | UI and pool | Stop scanning between tracks when playback starts. | [All 12 interrupted Mac reads kept their page position](r1217-pool-cancellation.md). The separate load replay had 35 long gaps in 96 loads. Check the iPad after the hold. |
 | R1216 | Pool matching | Request another copy when the original arrangement reply is invalid. | [All 280 damaged replies triggered a replacement request with rhythm](r1216-check-saved-sections.md). Verify adoption on the iPad after the hold. |
 | R1215 | UI response | Skip the outgoing waveform when SwiftUI mounts the pending preview. | [The Mac removed the duplicate drawing on all 45 repeats](r1215-selection-layout.md). Across 312 loads the worst cue still took 20.53 ms. Check both screens and touch on A10X after the hold. |

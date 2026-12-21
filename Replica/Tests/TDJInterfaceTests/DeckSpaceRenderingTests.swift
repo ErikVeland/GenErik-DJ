@@ -110,6 +110,51 @@
         await model.finishForShutdown()
     }
 
+    @Test(arguments: [DeckID.a, .b]) @MainActor
+    func pendingMusicOverviewWaitsForItsOwnWaveform(deck: DeckID) async throws {
+        let (model, root, track) = try await loadPlayheadFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.load(trackID: track.id, deck: deck)
+        await model.playbackLoads?.value
+        await model.flushWaveforms()
+        model.viewport[deck] = Double(track.analysis.frameCount) / 2
+        model.previewing.insert(deck)
+        try #require(model.waveformTrack(deck)?.analysis.waveform.isEmpty == false)
+        let indexes = [WaveformIndexKey(track.analysis): WaveformRangeIndex(track.analysis.waveform)]
+        let panels = DeckPanelPresentation()
+        panels.configure(width: 1004, portrait: false, handleExtent: 12)
+        func overviewInk() throws -> Int {
+            let view = DeckView(model: model, deck: deck, panels: panels, sharedPreviewStripHeight: 36)
+                .frame(width: 1004, height: 344).environment(\.colorScheme, .dark)
+                .environment(\.snapshotWaveformIndexes, indexes)
+            let bitmap = NSBitmapImageRep(cgImage: try #require(ImageRenderer(content: view).cgImage))
+            var ink = 0
+            // Sample the waveform between the two clocks.
+            for y in 308..<332 {
+                for x in stride(from: 180, to: 824, by: 3) {
+                    if let p = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                        max(p.redComponent, p.greenComponent, p.blueComponent) > 0.4 { ink += 1 }
+                }
+            }
+            return ink
+        }
+        let original = try overviewInk()
+        try #require(original > 0)
+        model.loadNativeMusic(.init(
+            source: .init(platform: .iosMusic, persistentID: "new"), title: "New selection", artist: "",
+            assetURL: model.store.mediaDirectory.appendingPathComponent(track.mediaFilename),
+            availability: .available), deck: deck)
+        try #require(model.pendingNativeSelection[deck] != nil && model.pendingNativeWaveforms[deck] == nil)
+        let waiting = try overviewInk()
+        #expect(waiting == 0)
+        model.pendingNativeWaveforms[deck] = track
+        let preview = try overviewInk()
+        #expect(preview > 0)
+        model.cancelNativeMusicLoad(deck: deck)
+        #expect(try overviewInk() == original)
+        await model.finishForShutdown()
+    }
+
     @Test(arguments: [DeckID.a, .b], [false, true]) @MainActor
     func pendingWaveformKeepsHotcueHeight(deck: DeckID, pads: Bool) async throws {
         var base = URL(fileURLWithPath: #filePath)

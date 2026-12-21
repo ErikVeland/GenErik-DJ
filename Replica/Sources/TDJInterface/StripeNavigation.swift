@@ -23,6 +23,7 @@ import TDJCore
     private var active = false
     private var ignoring = false
     private var load: UUID?
+    private var selection: UUID?
     private var center = 0.0
     private var wasPreviewing = false
     private var wasReleased = false
@@ -57,7 +58,9 @@ import TDJCore
             ignoring = !event.remaining.isEmpty && event.phase != .cancelled
             return
         }
-        if event.phase == .cancelled {
+        if event.phase == .cancelled || model.pendingNativeSelection[deck] != nil
+            || model.pendingNativeWaveforms[deck] != nil || (active && selection != model.nativeMusic.lastSelection[deck])
+        {
             if active { cancel(model: model, deck: deck, onZoom: onZoom) }
             return
         }
@@ -74,6 +77,7 @@ import TDJCore
             model.stopGridInspectionMotion(deck: deck)
             active = true
             load = model.loadIdentity(deck)
+            selection = model.nativeMusic.lastSelection[deck]
             center = model.viewport[deck] ?? 0
             wasPreviewing = model.previewing.contains(deck)
             wasReleased = model.releasedStripePreviews.remove(deck) != nil
