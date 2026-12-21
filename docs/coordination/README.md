@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, fixed hotcue slots.** [R1313](r1313-fixed-hotcue-slots.md) replaced the dynamic list for a Mac trial. Both immediate first cues took longer. Host layout and layer display still occupied the first cue wait. The app keeps the existing list.
+
 **22 December, archived preparation.** [R1312](r1312-cross-decoder-preparation-audit.md) reopened 24 exact-identity rhythm records and rebuilt 23 waveforms from verified audio. Two deep analyses disagreed by up to 13.93 ms on adaptive downbeats over identical PCM. The original iPad AAC waveform source remains missing.
 
 **22 December, hotcue pad backgrounds.** [R1311](r1311-hotcue-pad-background.md) drew the same shape behind each label. All 16 Mac renders matched. Both immediate first cues took longer. The app keeps the existing pad layout.
