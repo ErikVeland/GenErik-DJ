@@ -1,6 +1,7 @@
 #if os(macOS)
     import AppKit
     import Darwin
+    import os
     import SwiftUI
 #endif
 import CryptoKit
@@ -617,6 +618,8 @@ private final class ReplayRead: @unchecked Sendable {
 
     // The offscreen window has no display link. Measure main queue service separately from presentation.
     @MainActor private final class ReplayMainQueue {
+        private static let profileLog = OSLog(subsystem: "local.generikdj.replay", category: .pointsOfInterest)
+
         private var ticks: [Double] = []
         private var callbacks: [ReplayLayoutSample] = []
         private let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -709,6 +712,16 @@ private final class ReplayRead: @unchecked Sendable {
             print("Mac source wait load=\(load) requestMS=\((requested.uptimeSeconds - start) * 1000) "
                 + "resolvedMS=\((resolution - start) * 1000) mountMS=\((mounted.uptimeSeconds - start) * 1000) "
                 + "callbacks=\(times.count - 1) gapMS=\(gap * 1000) tailMS=\(tail * 1000)")
+            let log = Self.profileLog
+            if log.signpostsEnabled, let callback = times.dropFirst().first, let renderEnd {
+                let observed = ProcessInfo.processInfo.systemUptime
+                os_signpost(.event, log: log, name: "Mix replay held source",
+                            "load=%{public}d startAgoNS=%{public}lld requestAgoNS=%{public}lld mountAgoNS=%{public}lld callbackAgoNS=%{public}lld sourceAgoNS=%{public}lld renderEndAgoNS=%{public}lld",
+                            Int32(load), Int64((observed - start) * 1e9),
+                            Int64((observed - requested.uptimeSeconds) * 1e9),
+                            Int64((observed - mounted.uptimeSeconds) * 1e9), Int64((observed - callback) * 1e9),
+                            Int64((observed - resolution) * 1e9), Int64(observed * 1e9) - Int64(renderEnd.uptime))
+            }
         }
 
         func finish(from start: Double, commit: Double, writesFinished: Double, load: Int) {
@@ -812,6 +825,7 @@ private final class ReplayRead: @unchecked Sendable {
 
             private let mode: Mode
             private let pages: Int
+            private let stepIntervalMS: Int?
             private var rows: Set<String> = []
             private var reads = 0
 
@@ -820,6 +834,13 @@ private final class ReplayRead: @unchecked Sendable {
                 self.mode = try #require(Mode(rawValue: mode))
                 pages = try #require(Int(environment["TDJ_MIX_REPLAY_BROWSE_PAGES"] ?? "256"))
                 try #require((1...2_000).contains(pages))
+                if let interval = environment["TDJ_MIX_REPLAY_BROWSE_STEP_MS"] {
+                    let milliseconds = try #require(Int(interval))
+                    try #require((16...100).contains(milliseconds))
+                    stepIntervalMS = milliseconds
+                } else {
+                    stepIntervalMS = nil
+                }
             }
 
             func begin() {
@@ -847,6 +868,7 @@ private final class ReplayRead: @unchecked Sendable {
                 let footprint = try Self.footprint()
                 let monitor = ReplayMainQueue(measureRefreshes: false)
                 let started = ProcessInfo.processInfo.systemUptime
+                let stepStart = ContinuousClock.now
                 let initialRows = rows.count
                 for index in 1...pages {
                     if mode == .scroll {
@@ -856,7 +878,11 @@ private final class ReplayRead: @unchecked Sendable {
                     }
                     host.layoutSubtreeIfNeeded()
                     _ = playback.core.renderOffline(frames: 512)
-                    try await Task.sleep(for: .milliseconds(16))
+                    if let stepIntervalMS {
+                        try await ContinuousClock().sleep(until: stepStart + .milliseconds(index * stepIntervalMS))
+                    } else {
+                        try await Task.sleep(for: .milliseconds(16))
+                    }
                 }
                 monitor.finishBrowsing(from: started, end: ProcessInfo.processInfo.systemUptime)
                 let reached = clip.bounds.minY

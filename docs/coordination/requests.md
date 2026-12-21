@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1298 | UI response | Locate first selection work after extended catalogue browsing. | [Matched-duration Mac traces](r1298-first-selection-profile.md) found song row construction before pending mount and host layout after it. An injected catalogue refresh produced two first gaps over 34 ms after scrolling. Row construction and physical A10X acceptance remain open. |
 | R1297 | UI response and background work | Defer song projection when live loading closes the retained tablet browser. | [The private Mac replay](r1297-closed-catalogue-requests.md) deferred catalogue refreshes until reopen. Factory display and pending browser commands keep their update path. First selection delays and physical A10X acceptance remain open. |
 | R1296 | Background work and audio continuity | Skip cover reads that have lost all callers before decoding. | [The Mac checks](r1296-abandoned-artwork.md) skipped both abandoned requests using a real embedded cover. All 48 paired loads kept the peer loop. Native artwork timing and A10X acceptance remain open. |
 | R1295 | UI response and audio continuity | Update only affected song highlights after extended browsing. | [The Mac replay](r1295-per-recording-row-selection.md) eliminated the unrelated row evaluations, with exact peer audio in six cold jumps. Three revised immediate first cues exceeded 16.67 ms. The reported freeze and A10X acceptance remain open. |
