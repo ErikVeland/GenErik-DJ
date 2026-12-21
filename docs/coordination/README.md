@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, archived sections.** [R1262](r1262-archived-arrangement-cache.md) restored sections and actionable cues for 57 exact recordings. Ten caches needed a distinct ID for a split section. The reopened copy has 1,896 usable arrangements.
+
 **21 December, retained load.** [R1261](r1261-retained-load-contention.md) verified both saved Music revisions. All four Mac loads reached transport with the library worker held. One simulated cue took 17.36 ms before the load request.
 
 **21 December, sustained replay.** [R1260](r1260-sustained-mac-replay.md) ran 512 real mix loads with zero audio read misses. The Mac footprint peaked at 662 MiB during startup. Seven simulated cues missed 16.67 ms. The replay now logs the timer interval at each cue deadline.

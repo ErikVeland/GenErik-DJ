@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1262 | Pool matching | Check the original plan's saved arrangement caches against the gaps in the private replay. | [The offline replay](r1262-archived-arrangement-cache.md) restored 57 arrangements with actionable cues. The Mac verified the exact audio identities, split ID repairs and reopened files. Current service and device adoption remain open. |
 | R1261 | UI response | Check the saved Music load while the library service is busy. | [The archive and Mac replay](r1261-retained-load-contention.md) verified both saved Music revisions and four held first loads. Transport committed at most 58.24 ms after selection with the worker held. The 13-second display freeze remains open. |
 | R1260 | Reliability | Measure Mac memory and cue timing across sustained real mix loads with the peer loop. | [The 512-load replay](r1260-sustained-mac-replay.md) recorded zero audio read misses and seven late simulated cues. Physical footprint peaked at startup. The replay now reports the queue interval at each cue deadline. The sustained iPad set remains open. |
 | R1259 | UI response | Test a shared layout for the pending and loaded detail waveform. | [The paired Mac replay](r1259-waveform-layout-handoff.md) matched the isolated renders and recorded two late held-source cues on the trial. Keep the current layout. Check other graph work at the handoff. |
