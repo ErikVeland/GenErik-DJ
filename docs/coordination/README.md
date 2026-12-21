@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, waveform worker.** [R1324](r1324-abandoned-waveform-indexes.md) skipped abandoned index builds in the real 388,443-bin waveform check. The trial added a late first cue in the held-source replay. The comparison rules out this version.
+
 **22 December, audio callback timing.** [R1323](r1323-late-callback-timing.md) keeps the largest later sample-clock gap and deadline overrun after the first 64 fault slots fill. Both events retain their exact callback times.
 
 **22 December, long-set resource history.** [R1322](r1322-hourly-resource-history.md) retains up to 24 sampled hours of memory and thermal summaries. The simulated eight-hour test kept the early resource readings after the detailed history wrapped. The Mac also checked 42 saved A10X samples.
