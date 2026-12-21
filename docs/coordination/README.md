@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**21 December, saved waveforms.** [R1265](r1265-private-waveform-replay.md) rebuilt 35 exact waveforms from the private transfer. The copied workspace reopened 135 full waveforms. One AAC file still lacks an exact decoded match.
+
 **21 December, detail waveform cursors.** [R1264](r1264-detail-waveform-observation.md) matched all 24 renders. Held repeat gaps over 16.67 ms rose from six to 19 per 28 loads. The app keeps the current detail cursor.
 
 **21 December, overview markers.** [R1263](r1263-stripe-observation.md) keeps the parked deck's marker quiet when the peer moves. All 64 revised simulated cues met 16.67 ms. A first queue gap after commit reached 24.08 ms.
