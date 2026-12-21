@@ -227,14 +227,14 @@ private func openingFixture() -> URL {
     }
 }
 
-@Test func nativeOpeningServesPlaybackBlocksWithoutRewindingTheDecoder() async throws {
+@Test(arguments: [false, true]) func nativeOpeningServesPlaybackBlocksWithoutRewindingTheDecoder(useAssetReader: Bool) async throws {
     let url = openingFixture()
-    let source = try await DecodedAudioSource.asset(url: url)
+    let source = try await (useAssetReader ? DecodedAudioSource.asset(url: url) : DecodedAudioSource.open(url: url, cleanup: {}))
     let reference = try DecodedAudioSource.file(url: url)
     let opening = try source.readOpening()
     let openingFrames = Int64(opening.count / 2)
     #expect(openingFrames == 22_050)
-    #expect(source.position == openingFrames)
+    if useAssetReader { #expect(source.position == openingFrames) }
 
     for (start, count, nextPosition) in [
         (Int64(0), 8192, openingFrames),
@@ -252,7 +252,7 @@ private func openingFixture() -> URL {
             try reference.read(first: start, count: count, into: $0.baseAddress!)
         }
         #expect(actual == expected)
-        #expect(source.position == nextPosition)
+        if useAssetReader { #expect(source.position == nextPosition) }
     }
 }
 

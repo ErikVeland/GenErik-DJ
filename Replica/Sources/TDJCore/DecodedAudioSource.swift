@@ -51,29 +51,28 @@ final class DecodedAudioSource: @unchecked Sendable {
         input.asset == nil ? .audioFile(input.url) : .referenceRateOnly
     }
 
-    private init(input: DecoderInput) throws {
+    private init(input: DecoderInput, file: AVAudioFile? = nil) {
         self.input = input
-        if input.asset == nil {
-            file = try AVAudioFile(forReading: input.url, commonFormat: .pcmFormatFloat32, interleaved: false)
-        }
+        self.file = file
+    }
+    private static func audioFile(at url: URL) throws -> AVAudioFile {
+        try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
     }
     static func file(url: URL) throws -> DecodedAudioSource {
-        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-        return try DecodedAudioSource(
+        try file(url: url, lease: DecodedSourceLease({}))
+    }
+    private static func file(url: URL, lease: DecodedSourceLease) throws -> DecodedAudioSource {
+        let file = try audioFile(at: url)
+        return DecodedAudioSource(
             input: DecoderInput(
                 url: url, rate: file.processingFormat.sampleRate, frames: file.length,
-                channels: Int(file.processingFormat.channelCount), lease: DecodedSourceLease({})))
+                channels: Int(file.processingFormat.channelCount), lease: lease),
+            file: file)
     }
     static func open(url: URL, cleanup: @escaping @Sendable () -> Void) async throws -> DecodedAudioSource {
         let lease = DecodedSourceLease(cleanup)
         try Task.checkCancellation()
-        if url.isFileURL {
-            let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-            return try DecodedAudioSource(
-                input: DecoderInput(
-                    url: url, rate: file.processingFormat.sampleRate, frames: file.length,
-                    channels: Int(file.processingFormat.channelCount), lease: lease))
-        }
+        if url.isFileURL { return try file(url: url, lease: lease) }
         guard url.scheme?.lowercased() == "ipod-library" else { throw MusicLibraryError.missingAudio }
         return try await asset(url: url, lease: lease)
     }
@@ -116,7 +115,7 @@ final class DecodedAudioSource: @unchecked Sendable {
         guard rate.isFinite, rate > 0, duration.isFinite, duration > 0, duration * rate < Double(Int64.max / 8) else {
             throw PCMStreamingError.invalid
         }
-        return try DecodedAudioSource(
+        return DecodedAudioSource(
             input: DecoderInput(
                 url: url, asset: asset, track: track, rate: rate, frames: Int64((duration * rate).rounded()),
                 channels: channels, lease: lease))
@@ -240,7 +239,10 @@ final class DecodedAudioSource: @unchecked Sendable {
             for n in 0..<count * 2 where !stereo[n].isFinite { throw PCMStreamingError.readFailed }
         }
     }
-    func duplicate() throws -> DecodedAudioSource { try DecodedAudioSource(input: input) }
+    func duplicate() throws -> DecodedAudioSource {
+        let file = input.asset == nil ? try Self.audioFile(at: input.url) : nil
+        return DecodedAudioSource(input: input, file: file)
+    }
     deinit { reader?.cancelReading() }
 }
 

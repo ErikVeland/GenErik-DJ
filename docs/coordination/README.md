@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, local decoder.** [R1285](r1285-local-decoder-reader.md) removed a duplicate file open and matched all 768 opening checks. The worst held first queue gap rose from 21.86 to 25.35 ms after the source reply. The transport handoff remains open.
+
 **22 December, Music lookup cancellation.** [R1284](r1284-queued-music-lookups.md) stopped 32 superseded reads in the private Mac replay. With four deliberately slow obsolete reads ahead of each selection, the latest source reply took at most 7.07 ms, down from 225.25 ms. The iPad Music service remains unverified.
 
 **22 December, section alignment.** [R1283](r1283-section-boundaries.md) reuses a shared section boundary. The private mix kept identical sections, landmarks and cue slots. Median adaptive alignment CPU fell from 46.52 to 34.05 µs. Held-source load gaps remain open.
