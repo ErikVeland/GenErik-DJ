@@ -1,5 +1,36 @@
 import Foundation
+import Observation
 import TDJCore
+
+/**
+ * Publishes the new selection to browser controls and to the rows whose highlights change.
+ */
+@MainActor final class LibraryTrackSelection: Observable {
+    private let observation = ObservationRegistrar()
+    private var selectedID: String?
+
+    var id: String? {
+        get {
+            observation.access(self, keyPath: \.id)
+            return selectedID
+        }
+        set {
+            guard selectedID != newValue else { return }
+            let previous = selectedID.map { id in \LibraryTrackSelection.[id] }
+            let next = newValue.map { id in \LibraryTrackSelection.[id] }
+            if let previous { observation.willSet(self, keyPath: previous) }
+            if let next { observation.willSet(self, keyPath: next) }
+            observation.withMutation(of: self, keyPath: \.id) { selectedID = newValue }
+            if let next { observation.didSet(self, keyPath: next) }
+            if let previous { observation.didSet(self, keyPath: previous) }
+        }
+    }
+
+    subscript(_ trackID: String) -> Bool {
+        observation.access(self, keyPath: \LibraryTrackSelection.[trackID])
+        return selectedID == trackID
+    }
+}
 
 /// Browser panes slide like the original: choosing a playlist, artist, album or genre slides its
 /// songs in from the right; a rightward swipe tracks the finger 1:1 and returns on release.

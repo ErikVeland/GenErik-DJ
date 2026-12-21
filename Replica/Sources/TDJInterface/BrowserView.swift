@@ -26,7 +26,7 @@ private let selectedTeal = Color(red: 0.17, green: 0.45, blue: 0.5)
         #if os(macOS) && DEBUG
             Self.replayRead?(id)
         #endif
-        return model.selectedTrackID == id ? selectedTeal.opacity(0.45) : Color.white.opacity(0.02)
+        return model.libraryTrackSelection[id] ? selectedTeal.opacity(0.45) : Color.white.opacity(0.02)
     }
 }
 

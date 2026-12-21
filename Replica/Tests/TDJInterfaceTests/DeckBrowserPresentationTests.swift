@@ -1,5 +1,7 @@
 #if os(macOS)
     import AppKit
+    import Observation
+    import os
     import SwiftUI
     import Testing
     import Vision
@@ -89,6 +91,12 @@
         defer { try? FileManager.default.removeItem(at: root) }
         let first = model.library.tracks[0].id
         let second = model.library.tracks[1].id
+        let unrelated = OSAllocatedUnfairLock(initialState: 0)
+        for index in 0..<148 {
+            withObservationTracking {
+                _ = LibraryRowBackground(model: model, id: "unrelated-\(index)").body
+            } onChange: { unrelated.withLock { $0 += 1 } }
+        }
         var changes: [String?] = []
         let view = HStack(spacing: 0) {
             LibraryRowBackground(model: model, id: first)
@@ -113,11 +121,14 @@
         #expect(try highlighted() == [false, false])
         model.selectedTrackID = first
         #expect(try highlighted() == [true, false])
+        model.selectedTrackID = first
+        #expect(changes == [first])
         model.selectedTrackID = second
         #expect(try highlighted() == [false, true])
         model.revealDeck(for: model.currentLibraryLoadPresentation())
         #expect(try highlighted() == [false, false])
         #expect(changes == [first, second, nil])
+        #expect(unrelated.withLock { $0 } == 0)
         window.contentView = nil
         await model.finishForShutdown()
     }

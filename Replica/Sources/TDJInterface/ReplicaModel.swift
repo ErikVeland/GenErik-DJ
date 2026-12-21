@@ -290,7 +290,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public private(set) var browserPresentationExpands = false
     public var helpVisible = false
     public var suggestionDestination: DeckID?
-    public var selectedTrackID: String?
+    let libraryTrackSelection = LibraryTrackSelection()
+    @ObservationIgnored public var selectedTrackID: String? {
+        get { libraryTrackSelection.id }
+        set { libraryTrackSelection.id = newValue }
+    }
     public var suggestions: [Suggestion] = []
     public var suggestionMessage: String?
     private var suggestionWork: Task<Void, Never>?

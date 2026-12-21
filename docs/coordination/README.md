@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, song highlight updates.** [R1295](r1295-per-recording-row-selection.md) removed all 148 background evaluations on highlight and 140 during load after a long catalogue walk. It kept the peer audio in 48 paired loads. Immediate first-cue timing remains open.
+
 **22 December, catalogue browsing.** [R1294](r1294-catalogue-scroll-replay.md) visited 3,594 rows in the private catalogue. After returning to the top, highlight reevaluated 148 backgrounds and load reevaluated 140. The stationary run reevaluated ten. The four first queue gaps grew after browsing.
 
 **22 December, overview drawing.** [R1293](r1293-overview-canvas.md) matched all 24 deck renders. All four first cues with a held source exceeded 16.67 ms with asynchronous drawing in the main comparison. The app keeps synchronous overview drawing.
