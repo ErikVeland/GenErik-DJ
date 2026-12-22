@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, browser drag at its limits.** Repeated moves at the closed limit went from 12 host layout calls to zero in each private mix check. All 48 regular loads kept peer audio exact. [R1410](r1410-clamped-browser-drag.md)
+
 **23 December, browser drag ownership.** The control that starts a browser drag keeps it through the load. The header kept its movement while both private mix loads reached headphones. All 32 regular loads kept peer audio exact. [R1409](r1409-browser-drag-ownership.md)
 
 **23 December, adaptive grid during Music loading.** The pending beat lines and section colours use the same accepted timing. Both header states passed the pixel check. All 64 private mix loads kept the peer loop exact. [R1408](r1408-pending-waveform-timing.md)

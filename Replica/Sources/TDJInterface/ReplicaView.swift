@@ -15,16 +15,25 @@ private let surface = PerformancePalette.panel
 @MainActor @Observable final class WorkspaceLibrary {
     enum DragOwner { case handle, header }
 
-    var panel = LibraryPanelState() {
-        didSet {
-            let closed = panel.isAtClosedStop
-            if closed != oldValue.isAtClosedStop { isAtClosedStop = closed }
-            let dragging = panel.isDragging
-            if !dragging { dragOwner = nil }
-            let startedDrag = dragging && !oldValue.isDragging
-            let settledHeightChanged = !dragging && panel.extent != oldValue.extent
-            if startedDrag || settledHeightChanged {
-                layoutRevision = UUID()
+    @ObservationIgnored private var storedPanel = LibraryPanelState()
+    var panel: LibraryPanelState {
+        get {
+            access(keyPath: \.panel)
+            return storedPanel
+        }
+        set {
+            withMutation(keyPath: \.panel) {
+                let previous = storedPanel
+                storedPanel = newValue
+                let closed = newValue.isAtClosedStop
+                if closed != previous.isAtClosedStop { isAtClosedStop = closed }
+                let dragging = newValue.isDragging
+                if !dragging { dragOwner = nil }
+                let startedDrag = dragging && !previous.isDragging
+                let settledHeightChanged = !dragging && newValue.extent != previous.extent
+                if startedDrag || settledHeightChanged {
+                    layoutRevision = UUID()
+                }
             }
         }
     }
@@ -41,7 +50,14 @@ private let surface = PerformancePalette.panel
 
     func updateDrag(translation: Double, from owner: DragOwner) {
         guard dragOwner == owner else { return }
-        panel.updateDrag(translation: translation)
+        var next = storedPanel
+        next.updateDrag(translation: translation)
+        if next.extent == storedPanel.extent {
+            // Keep the translation for release without updating the geometry.
+            storedPanel = next
+        } else {
+            panel = next
+        }
     }
 
     func endDrag(velocity: Double, from owner: DragOwner) -> Bool? {

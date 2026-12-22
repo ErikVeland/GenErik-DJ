@@ -117,6 +117,38 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     #expect(!library.panel.isDragging && library.panel.extent == original - 40)
 }
 
+@Test(arguments: [false, true]) @MainActor
+func browserDragPublishesOnlyHeightChanges(towardClosed: Bool) throws {
+    let library = WorkspaceLibrary()
+    library.panel.updateViewport(width: 1112, height: 774, presented: true)
+    let original = library.panel.extent
+    let height = towardClosed ? 0 : library.panel.maximumExtent
+    let direction = towardClosed ? -1.0 : 1.0
+    try #require(library.beginDrag(from: .handle))
+    let firstMove = BrowserFreezeCounter()
+    withObservationTracking { _ = library.panel.extent } onChange: { firstMove.increment() }
+    library.updateDrag(translation: height - original + direction, from: .handle)
+    #expect(firstMove.value == 1)
+    try #require(library.panel.extent == height && library.panel.isAtStop)
+
+    let clamped = BrowserFreezeCounter()
+    for distance in [10.0, 30.0, 20.0] {
+        withObservationTracking { _ = library.panel.extent } onChange: { clamped.increment() }
+        library.updateDrag(translation: height - original + direction * distance, from: .handle)
+    }
+    #expect(clamped.value == 0)
+    #expect(library.panel.extent == height && library.panel.isDragging)
+
+    let retreat = BrowserFreezeCounter()
+    withObservationTracking { _ = library.panel.extent } onChange: { retreat.increment() }
+    let half = library.panel.maximumExtent / 2
+    library.updateDrag(translation: half - original, from: .handle)
+    #expect(retreat.value == 1)
+    #expect(library.panel.extent == half)
+    #expect(library.endDrag(velocity: 0, from: .handle) == false)
+    #expect(!library.panel.isDragging && library.panel.extent == half)
+}
+
 @Suite(.serialized) struct BrowserFreezeRegressionTests {
     @Test @MainActor func observationControlDetectsTheLegacyMutationPath() async throws {
         let (model, root) = try await browserFreezeFixture()
