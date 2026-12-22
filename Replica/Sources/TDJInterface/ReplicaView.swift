@@ -205,7 +205,7 @@ private let surface = PerformancePalette.panel
     #endif
 
     private var skipLivePanelAnimation: Bool {
-        usesTabletPanelPolicy && DeckID.allCases.contains { model.controlDisplay[$0].phase.active }
+        usesTabletPanelPolicy && model.controlDisplay.hasActiveDeck
     }
 
     private func updateWaveformContact(_ deck: DeckID, active: Bool) {

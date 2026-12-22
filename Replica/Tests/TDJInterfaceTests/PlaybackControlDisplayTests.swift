@@ -152,6 +152,56 @@ private final class DisplayChangeCounter: @unchecked Sendable {
     #expect(filter.value == 1 && controls.value == 0)
 }
 
+@Test @MainActor func tabletLayoutPolicyChangesOnlyWhenTheFirstDeckStartsOrLastDeckStops() throws {
+    let core = try SampleTransport(sampleRate: 48000)
+    let display = PlaybackControlDisplay()
+    let asset = try PCMAsset(interleavedStereo: Array(repeating: 0.1, count: 96000), sampleRate: 48000)
+    let peer = try core.load(asset, deck: .b, grid: nil, synced: false)
+    try #require(core.processControlsWhileIdle())
+    display.update(try #require(core.snapshot()))
+    #expect(!display.hasActiveDeck)
+
+    let starts = DisplayChangeCounter()
+    withObservationTracking { _ = display.hasActiveDeck } onChange: { starts.changed() }
+    try core.play(deck: .b, generation: peer)
+    _ = core.renderOffline(frames: 128)
+    display.update(try #require(core.snapshot()))
+    try #require(display.hasActiveDeck && starts.value == 1)
+
+    let layoutChanges = DisplayChangeCounter()
+    let incomingChanges = DisplayChangeCounter()
+    withObservationTracking { _ = display.hasActiveDeck } onChange: { layoutChanges.changed() }
+    withObservationTracking { _ = display[.a].phase } onChange: { incomingChanges.changed() }
+    let incoming = try core.load(asset, deck: .a, grid: nil, synced: false)
+    _ = core.renderOffline(frames: 128)
+    display.update(try #require(core.snapshot()))
+    #expect(display[.a].phase == .ready && incomingChanges.value == 1)
+    #expect(display.hasActiveDeck && layoutChanges.value == 0)
+
+    try core.play(deck: .a, generation: incoming)
+    _ = core.renderOffline(frames: 128)
+    display.update(try #require(core.snapshot()))
+    try core.play(deck: .b, generation: peer)
+    _ = core.renderOffline(frames: 128)
+    display.update(try #require(core.snapshot()))
+    #expect(display[.a].phase == .playing && display[.b].phase == .paused)
+    #expect(display.hasActiveDeck && layoutChanges.value == 0)
+
+    try core.play(deck: .a, generation: incoming)
+    _ = core.renderOffline(frames: 128)
+    display.update(try #require(core.snapshot()))
+    #expect(!display.hasActiveDeck && layoutChanges.value == 1)
+
+    let auxiliary = try core.load(asset, deck: .d, grid: nil, synced: false)
+    try #require(core.processControlsWhileIdle())
+    try core.play(deck: .d, generation: auxiliary)
+    _ = core.renderOffline(frames: 128)
+    display.update(try #require(core.snapshot()))
+    #expect(display[.d].phase == .playing && display.hasActiveDeck)
+    display.update(nil)
+    #expect(!display.hasActiveDeck)
+}
+
 @Test(arguments: DeckID.allCases, [false, true]) @MainActor
 func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

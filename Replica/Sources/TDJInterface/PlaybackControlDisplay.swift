@@ -206,6 +206,7 @@ extension ReplicaModel {
 @MainActor @Observable final class PlaybackControlDisplay {
     private(set) var masterBPM = 120.0
     private(set) var crossfader = 0.5
+    private(set) var hasActiveDeck = false
     private let a = DeckControlDisplay()
     private let b = DeckControlDisplay()
     private let c = DeckControlDisplay()
@@ -230,10 +231,14 @@ extension ReplicaModel {
     ) {
         if masterBPM != (state?.masterBPM ?? 120) { masterBPM = state?.masterBPM ?? 120 }
         if crossfader != (state?.crossfader ?? 0.5) { crossfader = state?.crossfader ?? 0.5 }
+        var active = false
         for deck in state?.deckIDs ?? DeckID.primary {
+            let snapshot = state?[deck]
+            if snapshot?.phase.active == true { active = true }
             self[deck].update(
-                state?[deck], needsAlignment: state?.syncButtonNeedsAlignment(deck) == true,
+                snapshot, needsAlignment: state?.syncButtonNeedsAlignment(deck) == true,
                 pendingPlay: pendingPlay.contains(deck), pendingTouch: pendingTouch(deck))
         }
+        if hasActiveDeck != active { hasActiveDeck = active }
     }
 }
