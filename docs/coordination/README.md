@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, artwork paths.** [R1339](r1339-deferred-artwork-paths.md) cut worst descriptor time from 17.62 to 5.08 ms for 7,208 catalogue entries in a trial. Late selection cues rose from 21 to 26 per 32 loads. Set aside the trial.
+
 **22 December, transport read-ahead.** [R1338](r1338-stream-readiness-signal.md) signals a load when its read-ahead ticket is ready. A 17-block reserve on the private mix reached readiness within 1.78 ms across all signal trials. Polling took up to 6.43 ms. The early selection cue delays remain open.
 
 **22 December, retained recommendation rows.** [R1337](r1337-closed-recommendation-rows.md) kept the rows in the clipped browser during a trial. Late cues fell from 28 to 23 per 32 loads. The worst first cue rose to 32.13 ms, and the trial was set aside.
