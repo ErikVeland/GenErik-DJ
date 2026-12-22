@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, waveform observation.** The trial removed all 16 cross-deck zoom notifications. With the browser closed, late headphone cues rose from five to eight during zoom. Keep the existing observation. [R1393](r1393-waveform-position-observation.md)
+
 **23 December, idle section editor.** A deck skips editor geometry writes until it has a section-editor session. In both partly open Mac comparisons, the slowest repeat callback after pending mount arrived sooner. [R1392](r1392-idle-section-editor.md)
 
 **23 December, ready deck waveform.** A load with waveform bins already in memory reuses them without a preparation update. The private check kept all 388,443 bins and all 64 handoffs kept peer audio exact. [R1391](r1391-ready-deck-waveform.md)
