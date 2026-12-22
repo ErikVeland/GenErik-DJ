@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, dock column observation.** Keep the existing dock. The trial isolated track updates by deck and reduced late repeat cues after the deck request. Early repeat cue response took longer in both partly open pairs. [R1382](r1382-dock-deck-observation.md)
+
 **22 December, cue after the deck request.** The Mac replay can now place a cue in the same load phase across browser positions. The cue missed six of eight times with the browser closed and two of eight when partly open. [R1381](r1381-deck-request-cue.md)
 
 **22 December, section-editor resize trial.** Keep the current editor state. The trial added a late first cue. The Mac replay located that delay between the deck and transport requests. [R1380](r1380-section-editor-observation.md)
