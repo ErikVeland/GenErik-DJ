@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, first control interval.** [R1352](r1352-first-control-interval-profile.md) found a graph flush in all 50 first-load samples before mount. All 21 samples after mount contained a Core Animation commit. The earlier 11.03 ms increase did not recur under Instruments.
+
 **22 December, waveform publication after mount.** [R1351](r1351-waveform-publication-after-mount.md) moved the full overview draw past the first callback. Three of four first callbacks still took longer. Set aside the trial.
 
 **22 December, highlighted mix waveform.** [R1350](r1350-highlighted-mix-waveform.md) drew the full overview earlier in all four first-load pairs. The first callback took longer in all four. Set aside immediate publication of the prepared waveform.

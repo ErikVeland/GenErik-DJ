@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1352 | Browser layout and first control response | Profile the main thread before the first queue callback. | [The paired Mac captures](r1352-first-control-interval-profile.md) located graph work before mount and layer commits after mount. The earlier 11.03 ms increase and physical A10X response remain open. |
 | R1351 | Browser layout and waveform handoff | Queue the prepared waveform after the pending view mounts. | [The three-way Mac replay](r1351-waveform-publication-after-mount.md) placed the full draw after the first callback. Three of four first callbacks took longer. Set aside the trial. The first queue interval and physical A10X response remain open. |
 | R1350 | Browser layout and waveform handoff | Try preparing the exact saved waveform while a downloaded mix is highlighted. | [The paired Mac replay](r1350-highlighted-mix-waveform.md) drew the full overview earlier. The first callback took longer in all four highlighted pairs. Set aside immediate publication. The original freeze and A10X response remain open. |
 | R1349 | Browser layout and waveform handoff | Skip the pending overview Canvas while it has no bins or progress to draw. | [The paired Mac replay](r1349-empty-pending-overview.md) preserved the overview pixels. The held closed-browser pair had a later first headphone buffer. Set aside the trial. The original freeze and physical A10X response remain open. |
