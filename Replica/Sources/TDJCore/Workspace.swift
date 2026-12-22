@@ -485,15 +485,22 @@ public actor LibraryService {
         return library
     }
 
-    public func updateNativeWaveform(trackID: String, analysis: AudioAnalysis) throws -> LibrarySnapshot {
-        guard let index = library.tracks.firstIndex(where: { $0.id == trackID }),
-            library.tracks[index].nativePlaybackIdentity != nil,
-            library.tracks[index].analysis.waveformDecodedFrames != nil,
-            library.tracks[index].analysis.sampleRate == analysis.sampleRate,
-            library.tracks[index].analysis.frameCount == analysis.frameCount
-        else { return library }
+    /// Publishes the completed waveform if its Music source and preview still match.
+    package func updateNativeWaveform(_ analysis: AudioAnalysis, matching selected: Track) throws -> LibrarySnapshot? {
+        guard let index = library.trackIndex(id: selected.id) else { return nil }
+        let current = library.tracks[index]
+        let preview = current.analysis
+        let binFrames = Int64(preview.waveformFramesPerBin)
+        guard current.hasSameNativePlayback(as: selected),
+            preview.configurationID == selected.analysis.configurationID, preview.waveformDecodedFrames != nil,
+            AnalysisAudioIdentity(preview) == AnalysisAudioIdentity(analysis),
+            analysis.waveformFramesPerBin == preview.waveformFramesPerBin,
+            analysis.configurationID == preview.configurationID + "-waveform", analysis.waveformDecodedFrames == nil,
+            preview.frameCount > 0, binFrames > 0, analysis.waveform.count == 1 + (preview.frameCount - 1) / binFrames
+        else { return nil }
         var changed = library
-        changed.tracks[index].analysis = analysis
+        changed.tracks[index].analysis = preview.replacingWaveform(
+            analysis.waveform, configurationID: analysis.configurationID, frameCount: preview.frameCount, decodedFrames: nil)
         changed.revision += 1
         library = try store.save(changed)
         return library

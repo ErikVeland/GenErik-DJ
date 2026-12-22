@@ -2290,7 +2290,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 ) { [weak self] value in
                     Task { @MainActor in
                         guard let self, self.loadTokens[deck] == token, !WaveformWork.isPaused(core),
-                            self.loadPreparations[deck]?.track.analysis.configurationID == value.configurationID
+                            let pin = self.loadPreparations[deck], pin.track.id == track.id,
+                            pin.track.hasSameNativePlayback(as: track),
+                            pin.track.analysis.configurationID == value.configurationID
                         else { return }
                         var value = value
                         value.waveformReference = track.analysis.waveformReference
@@ -2302,21 +2304,30 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 defer {
                     if self.loadTokens[deck] == token { self.nativeWaveformCacheReady[deck] = token }
                 }
-                guard includeWaveform else { return }
-                let snapshot = try await self.service.updateNativeWaveform(trackID: track.id, analysis: full)
+                guard includeWaveform, let snapshot = try await self.service.updateNativeWaveform(full, matching: track)
+                else { return }
                 self.adoptLibrary(snapshot)
-                guard snapshot.track(id: track.id)?.analysis.configurationID == full.configurationID else { return }
+                guard let current = self.storedLibrary.track(id: track.id),
+                    current.hasSameNativePlayback(as: track),
+                    current.analysis.configurationID == full.configurationID,
+                    current.analysis.waveformReference == snapshot.track(id: track.id)?.analysis.waveformReference
+                else { return }
                 for target in DeckID.allCases {
                     guard var pin = self.loadPreparations[target], pin.track.id == track.id,
+                        self.loadTokens[target] == pin.token,
+                        pin.track.hasSameNativePlayback(as: track),
                         pin.track.analysis.configurationID == track.analysis.configurationID
                     else { continue }
-                    pin.track.analysis = full
+                    pin.track.analysis = pin.track.analysis.replacingWaveform(
+                        full.waveform, configurationID: full.configurationID, frameCount: full.frameCount,
+                        decodedFrames: nil)
+                    pin.track.analysis.waveformReference = current.analysis.waveformReference
                     self.loadPreparations[target] = pin
                     if self.committedPreparations[target]?.token == pin.token {
                         self.committedPreparations[target] = pin
                     }
                 }
-                self.cacheWaveform(full, for: track.id)
+                self.cacheWaveform(current.analysis.replacingWaveform(full.waveform), for: track.id)
             } catch is CancellationError {} catch {
                 self.logAnalysis("Waveform unavailable for \(track.title): \(error.localizedDescription)")
             }

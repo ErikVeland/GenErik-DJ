@@ -136,8 +136,13 @@ import Testing
     let protected = core.performanceWorkGate.isProtected
     try #require(!protected, "End Performance must release full waveform preparation.")
     await model.flushNativeWaveforms()
-    #expect(model.track(.a)?.analysis.waveformDecodedFrames == nil)
-    #expect(model.track(.a)?.analysis.waveform.count ?? 0 > 50)
+    let displayed = try #require(model.track(.a))
+    var compact = displayed
+    compact.analysis = displayed.analysis.replacingWaveform([])
+    #expect(displayed.analysis.waveformDecodedFrames == nil)
+    #expect(displayed.analysis.waveform.count > 50)
+    #expect(displayed.analysis.waveformReference != nil)
+    #expect(try model.store.hydrate(compact).analysis.waveform == displayed.analysis.waveform)
     #expect(model.playback.generations[.a] == generation)
     await model.flushWrites()
     await model.flushDeckAnalysis()

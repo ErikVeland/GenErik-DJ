@@ -160,6 +160,60 @@ private func openingFixture() -> URL {
     }
 }
 
+@Test(arguments: [false, true])
+func nativeWaveformPublicationKeepsTheCurrentRecording(replaceSource: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let service = try LibraryService(store: store)
+    let url = openingFixture()
+    let item = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "background-waveform"), title: "Clock",
+        artist: "Fixture", assetURL: url, availability: .available)
+    let original = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
+    let registration = try await service.registerNativePlayback(
+        analysis: original.analysis, metadata: .init(item: item), audioFingerprint: original.audioFingerprint)
+    let selected = try #require(registration.track(for: item.source))
+    let full = try await original.waveform(
+        cache: root.appendingPathComponent("original.pcm"), matching: selected.analysis) { _ in }
+
+    if replaceSource {
+        let replacementURL = url.deletingLastPathComponent().appendingPathComponent("clock-b-120.wav")
+        let replacement = try await NativePlaybackOpening.open(url: replacementURL, sourceIdentity: item.id)
+        #expect(replacement.analysis.frameCount == original.analysis.frameCount)
+        #expect(replacement.analysis.sampleRate == original.analysis.sampleRate)
+        #expect(replacement.audioFingerprint != original.audioFingerprint)
+        let newer = try await service.registerNativePlayback(
+            analysis: replacement.analysis, metadata: .init(item: item), audioFingerprint: replacement.audioFingerprint)
+        let latest = try #require(newer.track(for: item.source))
+        #expect(latest.id == selected.id)
+        #expect(try await service.updateNativeWaveform(full, matching: selected) == nil)
+        #expect(await service.snapshot() == newer)
+        let reopened = try #require(try store.load().track(for: item.source))
+        #expect(reopened.analysis.waveform == replacement.analysis.waveform)
+        #expect(reopened.analysis.waveformDecodedFrames == replacement.analysis.waveformDecodedFrames)
+        let replacementFull = try await replacement.waveform(
+            cache: root.appendingPathComponent("replacement.pcm"), matching: latest.analysis) { _ in }
+        let completed = try #require(try await service.updateNativeWaveform(replacementFull, matching: latest))
+        #expect(completed.track(for: item.source)?.analysis.waveformDecodedFrames == nil)
+        #expect(try store.load().track(for: item.source)?.analysis.waveform == replacementFull.waveform)
+    } else {
+        var preparation = selected.preparation
+        preparation.grid = try BeatGrid(bpm: 123, anchorFrame: 441, sampleRate: selected.analysis.sampleRate)
+        preparation.gridIsManual = true
+        preparation.correctedKey = .init(tonic: 1, mode: .minor)
+        _ = try await service.updatePreparation(trackID: selected.id, preparation: preparation)
+        let short = full.replacingWaveform(Array(full.waveform.dropLast()))
+        #expect(try await service.updateNativeWaveform(short, matching: selected) == nil)
+        let completed = try #require(try await service.updateNativeWaveform(full, matching: selected))
+        let reopened = try #require(try store.load().track(for: item.source))
+        #expect(reopened.analysis.waveform == full.waveform)
+        #expect(reopened.analysis.waveformDecodedFrames == nil)
+        #expect(reopened.preparation == preparation)
+        #expect(reopened.analysis.waveformReference == completed.track(for: item.source)?.analysis.waveformReference)
+    }
+}
+
 @Test func existingNativeTrackKeepsIdentityPreparationAndBarVersionAcrossMetadataLengthChanges() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

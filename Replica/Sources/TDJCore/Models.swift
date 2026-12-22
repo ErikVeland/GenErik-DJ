@@ -205,6 +205,11 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
     package var hasRegisteredNativePlayback: Bool {
         nativeLibraryOnly == true && nativePlaybackIdentity != nil && nativeAudioFingerprint != nil
     }
+    /// Compares Music registrations after a background task finishes.
+    package func hasSameNativePlayback(as other: Track) -> Bool {
+        nativePlaybackIdentity != nil && nativePlaybackIdentity == other.nativePlaybackIdentity
+            && nativeAudioFingerprint == other.nativeAudioFingerprint
+    }
     public var bpm: Double? { grid?.bpm ?? analysis.bpm }
     public var key: MusicalKey? { keyDecision.key }
     public var adaptiveMap: BeatGridMap? {
