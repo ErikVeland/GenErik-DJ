@@ -1307,13 +1307,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private struct LoadPreparation {
         let token: UUID
         var track: Track
-        let openingPreview: (bins: [WaveformBin], frames: Int64)?
+        let openingPreview: OpeningWaveformPreview?
         let artworkFile: ArtworkSource.OpenedFile?
         private let playbackGeneration: PlaybackGeneration
         var generation: UInt64? { playbackGeneration.value }
 
         init(token: UUID, track: Track, generation: UInt64? = nil,
-             openingPreview: (bins: [WaveformBin], frames: Int64)? = nil,
+             openingPreview: OpeningWaveformPreview? = nil,
              artworkFile: ArtworkSource.OpenedFile? = nil) {
             self.token = token
             self.track = track
@@ -1478,14 +1478,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         return track
     }
     func waveformTrack(_ deck: DeckID) -> Track? {
-        guard var display = track(deck) else { return nil }
+        guard let display = track(deck) else { return nil }
         guard display.analysis.waveform.isEmpty, let pin = loadPreparations[deck],
             pin.track.id == display.id, let preview = pin.openingPreview
         else { return display }
         // The full read needs the original empty waveform and its saved reference.
-        display.analysis = display.analysis.replacingWaveform(preview.bins)
-        display.analysis.waveformDecodedFrames = preview.frames
-        return display
+        return preview.displayTrack(from: display)
     }
 
     func deckArtworkSource(_ deck: DeckID, track: Track?, selection: MusicLibraryItem?) -> ArtworkSource? {
@@ -1500,11 +1498,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
 
     private func openingPreview(
         for track: Track, opening: NativePlaybackOpening?, source: MusicLibrarySource?
-    ) -> (bins: [WaveformBin], frames: Int64)? {
+    ) -> OpeningWaveformPreview? {
         guard let opening, track.analysis.waveform.isEmpty, track.analysis.waveformReference != nil,
-            track.analysis.waveformDecodedFrames == nil, !opening.analysis.waveform.isEmpty,
-            let frames = opening.analysis.waveformDecodedFrames, frames > 0, frames < track.analysis.frameCount,
-            opening.analysis.waveformFramesPerBin == track.analysis.waveformFramesPerBin,
+            track.analysis.waveformDecodedFrames == nil,
+            let waveform = opening.waveformOnSameClock(as: track.analysis),
             cachedNativePreview(for: track) == nil
         else { return nil }
         if !opening.matchesRegisteredSource(of: track) {
@@ -1512,7 +1509,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 opening.matchesLinkedMusic(of: track, item: item, catalog: musicLibraryCatalog)
             else { return nil }
         }
-        return (opening.analysis.waveform, frames)
+        return waveform
     }
 
     func prepareLoadedWaveforms() async throws {

@@ -76,6 +76,36 @@ private struct NativeSourceOpening: Sendable {
     }
 }
 
+/**
+ * Keeps decoded opening bins separate from the saved waveform.
+ */
+struct OpeningWaveformPreview {
+    let bins: [WaveformBin]
+    let frames: Int64
+    let configuration: String
+
+    func displayTrack(from track: Track) -> Track {
+        var display = track
+        display.analysis = track.analysis.replacingWaveform(
+            bins, configurationID: configuration, frameCount: track.analysis.frameCount, decodedFrames: frames)
+        display.analysis.waveformReference = nil
+        return display
+    }
+}
+
+extension NativePlaybackOpening {
+    /**
+     * Returns the opening bins in the saved waveform's frame and bin units.
+     */
+    func waveformOnSameClock(as saved: AudioAnalysis) -> OpeningWaveformPreview? {
+        guard analysis.sampleRate == saved.sampleRate, analysis.waveformFramesPerBin == saved.waveformFramesPerBin,
+            let frames = analysis.waveformDecodedFrames, frames > 0, frames <= saved.frameCount,
+            !analysis.waveform.isEmpty
+        else { return nil }
+        return .init(bins: analysis.waveform, frames: frames, configuration: analysis.configurationID)
+    }
+}
+
 private enum LibraryMatchingSource: String {
     case traktorBoth = "traktor"
     case traktorGrid, traktorKey, saved, fresh, failed
@@ -859,13 +889,19 @@ extension ReplicaModel {
                         nativePreviewTasks.removeValue(forKey: deck)?.cancel()
                     }
                     if !previewMatchesOpening || savedPreview?.analysis.waveform.isEmpty != false {
-                        var preview = try Track(
-                            title: item.title, artist: item.artist,
-                            mediaFilename: opening.analysis.contentSHA256 + ".native", analysis: opening.analysis)
-                        preview.nativeLibraryOnly = true
-                        preview.musicLibrarySources = [item.source]
-                        preview.nativeAudioFingerprint = opening.audioFingerprint
-                        pendingNativeWaveforms[deck] = preview
+                        if previewMatchesOpening, let savedPreview,
+                            let waveform = opening.waveformOnSameClock(as: savedPreview.analysis)
+                        {
+                            pendingNativeWaveforms[deck] = waveform.displayTrack(from: savedPreview)
+                        } else {
+                            var preview = try Track(
+                                title: item.title, artist: item.artist,
+                                mediaFilename: opening.analysis.contentSHA256 + ".native", analysis: opening.analysis)
+                            preview.nativeLibraryOnly = true
+                            preview.musicLibrarySources = [item.source]
+                            preview.nativeAudioFingerprint = opening.audioFingerprint
+                            pendingNativeWaveforms[deck] = preview
+                        }
                     }
                     revealDeck(for: libraryPresentation)
                 }
