@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, section-editor resize trial.** Keep the current editor state. The trial added a late first cue. The Mac replay located that delay between the deck and transport requests. [R1380](r1380-section-editor-observation.md)
+
 **22 December, partly open browser.** Dismissal from the partly open browser added 7.16 to 16.01 ms before the first main-queue callback in the Mac replay. All 36 loads kept the peer loop exact. [R1379](r1379-browser-start-geometry.md)
 
 **22 December, waveform cache ownership.** The playing deck keeps its waveform when Music replaces the audio under the same ID. Two recordings with the same Music revision can now keep separate waveform files. All 40 private replay loads kept the peer loop exact. [R1378](r1378-native-waveform-cache-ownership.md)
