@@ -353,6 +353,16 @@ func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Boo
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
+func sharedCatalogueRetainsAnOpeningUntilOlderRhythmUpgrades(version: Int, earlierApp: Bool) async throws {
+    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original, olderRhythm: true)
+}
+
+@Test(arguments: [6, 8]) @MainActor
+func sharedCatalogueRecoversAnUpgradedOpeningAfterWaveformRepair(version: Int) async throws {
+    try await checkLateRhythm(version: version, saved: .original, waveform: .damaged, offline: true, olderRhythm: true)
+}
+
+@Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRecoversSectionsAfterTheDeckWriteFails(version: Int, offline: Bool) async throws {
     try await checkSharedWriteFailure(version: version, offline: offline, partial: false)
 }
@@ -447,7 +457,7 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
 
 @MainActor private func checkLateRhythm(
     version: Int, saved: SavedOpening, waveform: RecoveryWaveform = .none, offline: Bool = false,
-    interrupted: Bool = false
+    interrupted: Bool = false, olderRhythm: Bool = false
 ) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -460,6 +470,15 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
         bpm: 120, beatAnchorFrame: 0,
         tempoConfidence: 1, key: .init(tonic: 0, mode: .major), keyConfidence: 1, chroma: [], timbre: [])
     var track = try Track(title: "Opening", mediaFilename: "opening.wav", analysis: analysis)
+    if olderRhythm {
+        let profile = DeepAnalysisProfile.current
+        let older = DeepAnalysisProfile(
+            generation: profile.generation - 1, model: profile.model, weightsSHA256: profile.weightsSHA256,
+            conversion: profile.conversion, preprocessing: profile.preprocessing, decisionPolicy: profile.decisionPolicy - 1,
+            upgradeBenefit: "Fixture")
+        track.analysis.deepBeatAnalysis = .init(audio: .init(analysis), profile: older,
+            coveredFrames: analysis.frameCount, windowCount: 1, candidate: nil)
+    }
     let source = MusicLibrarySource(platform: .iosMusic, persistentID: "7")
     track.musicLibrarySources = [source]
     let item = MusicLibraryItem(source: source, title: track.title, artist: "", assetURL: root, availability: .available)
@@ -488,9 +507,10 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
     #expect(initial.arrangement.sections.count == 1)
     await first.finishForShutdown()
     let pending = root.appendingPathComponent(".shared-analysis-pending")
-    let originals = try FileManager.default.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil)
+    let originals = (try? FileManager.default.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil)) ?? []
     try #require(originals.count == 1)
     let sourceFile = try #require(originals.first)
+    #expect(try Data(contentsOf: sourceFile) == sections[name])
     switch saved {
     case .original: break
     case .missing: try FileManager.default.removeItem(at: sourceFile)

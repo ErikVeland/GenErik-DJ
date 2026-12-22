@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, original arrangement replies.** [R1334](r1334-arrangement-replies-through-rhythm-upgrade.md) retains an original until the rhythm upgrade and arrangement save finish. Both sections-first Mac replays kept all 139 required originals, including 13 that the baseline discarded.
+
 **22 December, shared rhythm upgrades.** [R1333](r1333-pool-rhythm-upgrades.md) applies the existing profile upgrade policy when the catalogue selects and saves a reply. Two private replays upgraded all 13 seeded older results and preserved the current results. One run covered 17 simulated record failures.
 
 **22 December, retained FX selectors.** [R1332](r1332-retained-effect-selectors.md) shortened both immediate-source first headphone cues during ordinary dismissal. In the held-source profile, all four cue handlers took longer to start. The trial was set aside.

@@ -154,8 +154,12 @@ struct PendingSharedArrangement: Sendable {
         return SharedTrackArrangement.lookupNames(for: track.analysis).contains { files.fileExists(atPath: file($0).path) }
     }
 
+    var needsRhythm: Bool {
+        DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
+    }
+
     func needsOriginal(for cache: ArrangementCache) -> Bool {
-        guard track.analysis.deepBeatAnalysis == nil, track.mayRefreshAutomaticGrid else { return false }
+        guard needsRhythm, track.mayRefreshAutomaticGrid else { return false }
         let names = cache.migratedFromVersion == nil
             ? [SharedTrackArrangement.recordName(for: track.analysis)]
             : SharedTrackArrangement.lookupNames(for: track.analysis)
@@ -182,7 +186,7 @@ struct PendingSharedArrangement: Sendable {
                 if saved.version > (remote?.version ?? 0) { return saved }
             }
         }
-        if let remote, track.analysis.deepBeatAnalysis == nil { try retain(remote) }
+        if let remote, needsRhythm { try retain(remote) }
         return remote
     }
 
@@ -417,7 +421,7 @@ extension ReplicaModel {
                 let fileError = error as? CocoaError
                 if let fileError, fileError.filePath == arrangementURL(track.id).path {
                     // Keep the verified reply for an offline retry. Report the original deck error.
-                    if fileError.code != .fileWriteOutOfSpace, track.analysis.deepBeatAnalysis != nil {
+                    if fileError.code != .fileWriteOutOfSpace, !pending.needsRhythm {
                         await cloudFiles.run { try? pending.retain(result) }
                     }
                     throw error
@@ -432,7 +436,7 @@ extension ReplicaModel {
                 try await cloudFiles.run { Result { try pending.retain(result) } }.get()
                 continue
             }
-            if track.analysis.deepBeatAnalysis != nil { await cloudFiles.run { pending.remove() } }
+            if !pending.needsRhythm { await cloudFiles.run { pending.remove() } }
         }
         try Task.checkCancellation()
         guard lookupSucceeded, canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }

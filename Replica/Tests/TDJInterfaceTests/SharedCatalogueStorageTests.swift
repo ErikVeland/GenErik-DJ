@@ -64,8 +64,25 @@
                 pages += 1
             } while start != 0
         }
-        for prefix in sectionsFirst ? ["structure-", "deep-"] : [""] {
-            try await scan(model, prefix: prefix)
+        if sectionsFirst {
+            try await scan(model, prefix: "structure-")
+            var expected = 0, retained = 0
+            for track in model.library.tracks {
+                let pending = PendingSharedArrangement(root: root, track: track)
+                guard DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis),
+                    track.musicLibrarySources?.contains(where: catalog.containsPlaylistDownload) == true,
+                    SharedTrackArrangement.lookupNames(for: track.analysis).contains(where: {
+                        available.contains($0 + ".payload")
+                    })
+                else { continue }
+                expected += 1
+                if pending.hasSavedReply { retained += 1 }
+            }
+            print("Original arrangement replies expected=\(expected) retained=\(retained)")
+            #expect(retained == expected)
+            try await scan(model, prefix: "deep-")
+        } else {
+            try await scan(model, prefix: "")
         }
         if partial {
             try #require(retries > 0)
