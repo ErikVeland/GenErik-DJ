@@ -259,6 +259,71 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test @MainActor func sharedCatalogueRecoversCurrentRhythmSectionsAfterAnInterruptedSave() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    var analysis = AudioAnalysis(
+        implementation: "fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
+        sampleRate: 44100, frameCount: 441000, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    analysis.deepBeatAnalysis = .init(audio: .init(analysis), profile: .current,
+                                     coveredFrames: analysis.frameCount, windowCount: 1, candidate: nil)
+    var track = try Track(title: "Prepared", mediaFilename: "prepared.caf", analysis: analysis)
+    track.preparation.gridLocked = true
+    track.preparation.correctedKey = .init(tonic: 4, mode: .minor)
+    let source = MusicLibrarySource(platform: .iosMusic, persistentID: "7")
+    track.musicLibrarySources = [source]
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let item = MusicLibraryItem(source: source, title: track.title, artist: "", assetURL: root, availability: .available)
+    let catalog = MusicLibraryCatalog(items: [item], playlists: [.init(id: "set", name: "Set", itemIDs: [item.id])])
+    let arrangement = TrackArrangement(sections: [
+        .init(start: 0, end: 88200, role: .intro, name: "Rhythmic intro"),
+        .init(start: 88200, end: Double(analysis.frameCount), role: .verse),
+    ], landmarks: [], musicalEnd: Double(analysis.frameCount), rhythmicEnd: nil)
+    let shared = SharedTrackArrangement(analysis: analysis, arrangement: arrangement)
+    let payloads = [shared.recordName: try shared.encoded()]
+    let pending = PendingSharedArrangement(root: root, track: track)
+    let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
+
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    model.musicLibraryCatalog = catalog
+    let cue = PerformanceCue(frame: 22050, sectionName: "Manual")
+    model.performance.cues[track.id] = [3: cue]
+    let file = model.arrangementURL(track.id)
+    try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: {
+        // A deck load starts after the verified reply reaches disk and before the section save.
+        if pending.hasSavedReply { model.preparingPlayback.insert(.b) }
+        return true
+    }) { names in
+        #expect(names.contains(shared.recordName))
+        #expect(!names.contains(SharedAnalysisCatalogue.recordName(for: analysis)))
+        return payloads
+    }
+    #expect(model.preparingPlayback.contains(.b))
+    model.preparingPlayback.remove(.b)
+    await model.finishForShutdown()
+    #expect(!FileManager.default.fileExists(atPath: cursor.path))
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    try #require(pending.hasSavedReply)
+
+    let retry = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    retry.musicLibraryCatalog = catalog
+    try await retry.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { _ in
+        throw URLError(.notConnectedToInternet)
+    }
+    let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+    let expected = try #require(SharedTrackArrangement.resolve(payloads, for: track))
+    #expect(saved.arrangement == expected.arrangement && saved.automaticCues?.isEmpty == false)
+    #expect(retry.library.track(id: track.id)?.preparation == track.preparation)
+    #expect(retry.library.track(id: track.id)?.analysis.deepBeatAnalysis == analysis.deepBeatAnalysis)
+    #expect(retry.performance.cues[track.id]?[3] == cue)
+    #expect(!pending.hasSavedReply && !FileManager.default.fileExists(atPath: cursor.path))
+    await retry.finishForShutdown()
+}
+
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRepairsEmptySectionsAndKeepsManualEdits(version: Int, empty: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, interrupted arrangement save.** The catalogue retains an exact section reply before saving it, including when rhythm is current. A private R1235 restart recovered five sections and five cues without a service response. Both private replays reopened 152 arrangements. [R1401](r1401-interrupted-arrangement-save.md)
+
 **23 December, dock control layout.** The trial matched all 13 captures and kept peer audio exact across 64 loads. Half-open first callbacks took longer in both selection pairs. The deck-request cue had one more late buffer overall. Set aside the trial. [R1400](r1400-dock-control-layout.md)
 
 **23 December, separate browser dismissal.** Delaying the resize shortened the first queue gap. All eight cues due near the later dismissal missed the limit. The equivalent cues met it with ordinary dismissal. Keep the current timing. [R1399](r1399-split-dismissal-replay.md)

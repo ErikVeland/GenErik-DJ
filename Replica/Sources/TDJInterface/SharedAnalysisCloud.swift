@@ -176,7 +176,9 @@ struct PendingSharedArrangement: Sendable {
         try result.source.write(to: url, options: .atomic)
     }
 
-    func resolve(_ replies: [String: Data]) throws -> SharedTrackArrangement.Resolution? {
+    func resolve(
+        _ replies: [String: Data], checkWorkAllowed: () throws -> Void
+    ) throws -> SharedTrackArrangement.Resolution? {
         let remote = SharedTrackArrangement.resolve(replies, for: track)
         // A load can interrupt the cache write after the original reply reaches disk.
         if remote?.version != MusicalStructureAnalyzer.version {
@@ -186,7 +188,10 @@ struct PendingSharedArrangement: Sendable {
                 if saved.version > (remote?.version ?? 0) { return saved }
             }
         }
-        if let remote, needsRhythm { try retain(remote) }
+        if let remote {
+            try checkWorkAllowed()
+            try retain(remote)
+        }
         return remote
     }
 
@@ -226,7 +231,9 @@ extension ReplicaModel {
         }
         guard jobIsCurrent(), cloudPlaybackIsIdle, !loaded.values.contains(track.id) else { return nil }
         let workGate = playback.core.performanceWorkGate
-        let result = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { _ in try pending.resolve([:]) }
+        let result = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
+            try pending.resolve([:], checkWorkAllowed: check)
+        }
         guard let result, jobIsCurrent() else { return nil }
         guard let saved = try await saveSharedArrangement(pending.cache(for: result), track: track,
                                                           libraryJobIsCurrent: jobIsCurrent)
@@ -441,31 +448,25 @@ extension ReplicaModel {
             guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
             guard !sharedAnalysisTrackIsProtected(candidate.id), let track = library.track(id: candidate.id) else { continue }
             let pending = PendingSharedArrangement(root: root, track: track)
-            guard let result = try await cloudFiles.run({ Result { try pending.resolve(payloads) } }).get()
-            else { continue }
+            let resolved = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
+                try pending.resolve(payloads, checkWorkAllowed: check)
+            }
+            guard let result = resolved else { continue }
             try Task.checkCancellation()
             guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
             do {
-                try await saveSharedArrangement(pending.cache(for: result), track: track)
+                guard try await saveSharedArrangement(pending.cache(for: result), track: track) != nil else { continue }
             } catch {
                 guard !Task.isCancelled, canReadSharedAnalysis, version == musicLibraryCatalogVersion,
                     !sharedAnalysisTrackIsProtected(track.id) else { throw error }
                 let fileError = error as? CocoaError
-                if let fileError, fileError.filePath == arrangementURL(track.id).path {
-                    // Keep the verified reply for an offline retry. Report the original deck error.
-                    if fileError.code != .fileWriteOutOfSpace, !pending.needsRhythm {
-                        await cloudFiles.run { try? pending.retain(result) }
-                    }
-                    throw error
-                }
                 let waveformPath = track.analysis.waveformReference.map {
                     store.waveformDirectory.appendingPathComponent($0).path
                 }
                 let missingWaveform = fileError?.code == .fileReadNoSuchFile && waveformPath != nil
                     && fileError?.filePath == waveformPath
                 guard error is DamagedWaveformCache || missingWaveform else { throw error }
-                // Keep the previous sections until waveform repair allows a complete recovery copy.
-                try await cloudFiles.run { Result { try pending.retain(result) } }.get()
+                // Retry the saved reply after waveform repair.
                 continue
             }
             if !pending.needsRhythm { await cloudFiles.run { pending.remove() } }
