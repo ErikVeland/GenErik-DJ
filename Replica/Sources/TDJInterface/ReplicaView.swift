@@ -2257,11 +2257,8 @@ enum RecordingOutputIndicator {
                 Group {
                     if let preview = model.pendingNativeWaveforms[deck], !preview.analysis.waveform.isEmpty {
                         let timing = preview.timing
-                        let sections: [ArrangementSection] = if sectionColours, let timing {
-                            model.sectionReadout(deck: deck, track: preview, timing: timing)?.arrangement.sections ?? []
-                        } else {
-                            []
-                        }
+                        let sections = sectionColours
+                            ? model.pendingSectionColourRanges(deck: deck, track: preview, timing: timing) : []
                         WaveformView(
                             track: preview, grid: timing?.fixed, centerFrame: 0, visibleSeconds: visibleSeconds,
                             adaptiveMap: timing?.adaptive, playheadFrame: 0, sections: sections, pendingOpening: true)
@@ -2443,10 +2440,15 @@ enum RecordingOutputIndicator {
     var body: some View {
         let preview = model.pendingNativeWaveforms[deck]
         if let track = preview ?? (model.pendingNativeSelection[deck] == nil ? model.waveformTrack(deck) : nil) {
+            let sections = if let preview {
+                model.pendingSectionColourRanges(deck: deck, track: preview, timing: preview.timing)
+            } else {
+                model.sectionColourRanges(deck: deck, track: track)
+            }
             // Keep the waveform index through the handoff. Each load owns its gestures and markers.
             WaveformView(
                 track: track, grid: nil, centerFrame: Double(track.analysis.frameCount) / 2,
-                visibleSeconds: track.analysis.duration, sections: model.sectionColourRanges(deck: deck, track: track)
+                visibleSeconds: track.analysis.duration, sections: sections
             ).equatable().overlay {
                 if preview == nil {
                     StripeControls(model: model, deck: deck, track: track, visibleSeconds: $visibleSeconds,

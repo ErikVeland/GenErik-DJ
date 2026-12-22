@@ -386,6 +386,60 @@
     }
 
     @Test(arguments: [true, false]) @MainActor
+    func pendingOverviewKeepsItsOwnSectionTiming(adaptive: Bool) async throws {
+        let (model, root, fixture) = try await loadPlayheadFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bin = try JSONDecoder().decode(
+            WaveformBin.self, from: Data(#"{"minimum":-0.8,"maximum":0.8,"rms":0.4}"#.utf8))
+        var preview = fixture
+        let rate = preview.analysis.sampleRate
+        let frames = Double(preview.analysis.frameCount)
+        preview.analysis = fixture.analysis.replacingWaveform(
+            Array(repeating: bin, count: fixture.analysis.waveform.count))
+        preview.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+        if adaptive {
+            let map = BeatGridMap(anchors: [
+                .init(beat: 0, frame: 0), .init(beat: 16, frame: 7.6 * rate), .init(beat: 32, frame: 15.7 * rate),
+            ], sampleRate: rate)
+            try preview.preparation.acceptAdaptive(map, frameCount: preview.analysis.frameCount)
+        }
+        let boundary = 8.2 * rate
+        model.arrangements[preview] = TrackArrangement(
+            sections: [.init(start: 0, end: boundary, role: .verse),
+                       .init(start: boundary, end: frames, role: .chorus)], landmarks: [],
+            musicalEnd: frames, rhythmicEnd: frames)
+        model.loaded[.a] = fixture.id
+        model.gridDraft[.a] = try BeatGrid(bpm: 120, anchorFrame: rate, sampleRate: rate)
+        model.pendingNativeWaveforms[.a] = preview
+        model.pendingNativeSelection[.a] = .init(
+            source: .init(platform: .iosMusic, persistentID: "overview-timing"), title: preview.title, artist: "",
+            assetURL: model.store.mediaDirectory.appendingPathComponent(preview.mediaFilename), availability: .available)
+        let panels = DeckPanelPresentation()
+        panels.configure(width: 1004, portrait: false, handleExtent: 0)
+        let x = Int(4 + 996 * (adaptive ? 7.8 : 8.5) * rate / frames)
+        let indexes = [WaveformIndexKey(preview): WaveformRangeIndex(preview.analysis.waveform)]
+        func chorusSamples() throws -> Int {
+            let view = DeckView(
+                model: model, deck: .a, panels: panels, showsSideHandles: false, sharedPreviewStripHeight: 36
+            ).frame(width: 1004, height: 344).environment(\.colorScheme, .dark)
+                .environment(\.snapshotWaveformIndexes, indexes)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            return (308..<332).count { y in
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return pixel.redComponent > 0.3 && pixel.redComponent > pixel.greenComponent * 1.35
+                    && pixel.blueComponent > pixel.greenComponent * 1.20
+            }
+        }
+        let before = try chorusSamples()
+        try #require(before > 4)
+        model.pendingNativeSelection[.a] = nil
+        #expect(try chorusSamples() == before)
+        await model.finishForShutdown()
+    }
+
+    @Test(arguments: [true, false]) @MainActor
     func pendingWaveformObeysColourPreference(showsPendingHeader: Bool) async throws {
         let (model, root, fixture) = try await loadPlayheadFixture()
         defer { try? FileManager.default.removeItem(at: root) }

@@ -86,6 +86,11 @@ extension ReplicaModel {
         sectionPresentation(deck: deck, track: track, draft: draft)?.sections ?? []
     }
 
+    func pendingSectionColourRanges(deck: DeckID, track: Track, timing: BeatTiming?) -> [ArrangementSection] {
+        guard let timing else { return [] }
+        return sectionReadout(deck: deck, track: track, timing: timing)?.arrangement.sections ?? []
+    }
+
     func sectionPresentation(deck: DeckID, track: Track, draft: TrackArrangement? = nil) -> TrackArrangement? {
         guard let draft else { return sectionReadout(deck: deck, track: track)?.arrangement }
         guard track.arrangementSource != nil, let timing = sectionColourTiming(deck: deck, track: track) else {
