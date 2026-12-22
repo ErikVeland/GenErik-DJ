@@ -20,6 +20,52 @@ private final class DisplayChangeCounter: @unchecked Sendable {
     }
 }
 
+@Test @MainActor func trackHeadphoneBadgesObserveOnlyTheirAssignedDecks() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
+    let peer = TrackHeadphoneIndicator(model: model, trackID: "peer")
+    let incoming = TrackHeadphoneIndicator(model: model, trackID: "incoming")
+    let cueA: UInt32 = 1 << DeckID.a.transportIndex
+    let cueB: UInt32 = 1 << DeckID.b.transportIndex
+    model.loaded[.b] = "peer"
+    model.controlDisplay.updateHeadphoneCues(cueB)
+    #expect(peer.active && !incoming.active)
+
+    let unrelated = DisplayChangeCounter()
+    let oldLookup = DisplayChangeCounter()
+    for index in 0..<256 {
+        let id = "other-\(index)"
+        let badge = TrackHeadphoneIndicator(model: model, trackID: id)
+        withObservationTracking { _ = badge.active } onChange: { unrelated.changed() }
+        withObservationTracking {
+            _ = DeckID.allCases.contains { model.loaded[$0] == id && model.controlDisplay[$0].mixer.cue }
+        } onChange: { oldLookup.changed() }
+    }
+    let outgoingChanges = DisplayChangeCounter()
+    let incomingChanges = DisplayChangeCounter()
+    withObservationTracking { _ = peer.active } onChange: { outgoingChanges.changed() }
+    withObservationTracking { _ = incoming.active } onChange: { incomingChanges.changed() }
+    model.loaded[.b] = "incoming"
+    #expect(!peer.active && incoming.active)
+    #expect(outgoingChanges.value == 1 && incomingChanges.value == 1)
+    #expect(oldLookup.value == 256 && unrelated.value == 0)
+
+    model.loaded[.a] = "incoming"
+    model.controlDisplay.updateHeadphoneCues(cueA | cueB)
+    let sharedChanges = DisplayChangeCounter()
+    withObservationTracking { _ = incoming.active } onChange: { sharedChanges.changed() }
+    model.controlDisplay.updateHeadphoneCues(cueA)
+    #expect(incoming.active && sharedChanges.value == 0)
+    model.loaded[.a] = nil
+    #expect(!incoming.active && sharedChanges.value == 1)
+    model.controlDisplay.updateHeadphoneCues(cueB)
+    #expect(incoming.active)
+    model.loaded[.b] = nil
+    #expect(!incoming.active && unrelated.value == 0)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func hotcueDisplayObservesItsRecordingAcrossDeckChanges() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1362 | Browser observation and waveform handoff | Scope deck-assignment notifications for cue badges to their recording. | [The focused and paired Mac checks](r1362-track-cue-badges.md) removed 256 unrelated notifications. The first transport handoff was shorter in five of six pairs and five repeat cues still missed the deadline. The A10X freeze and physical response remain open. |
 | R1361 | Browser dismissal and tablet layout | Compare independent placement of the deck, divider and browser panes. | [The paired Mac replay](r1361-tablet-pane-placement.md) matched all eight render pairs. Both paths had four late repeats after the recheck. Keep the stack. Physical A10X response remains open. |
 | R1360 | Browser detail layout and waveform handoff | Check whether a separate recommendation task scope reduces detail layout work. | [The paired Mac replay](r1360-recommendation-task-scope.md) found the same detail evaluation counts. The first native cue took longer in all four pairs. Set aside the trial. The reported freeze and A10X response remain open. |
 | R1359 | Browser dismissal and headphone cue response | Separate main-thread command delay from the next audio buffer. | [The paired Mac replay](r1359-repeat-cue-buffer-phase.md) found six late signal changes in 16 loads at 512 frames and two at 256 frames. Main-thread dispatch and physical A10X response remain open. |

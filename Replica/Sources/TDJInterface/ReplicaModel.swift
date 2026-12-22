@@ -195,9 +195,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     let deckRecallWriter = CoalescingFileWriter<[DeckID: DeckRecall]>()
     var deckRecallURL: URL { store.root.appendingPathComponent(".deck-recall-v1.json") }
     @ObservationIgnored private let gridSyncDeckGeneration = OSAllocatedUnfairLock(initialState: UInt64(0))
+    let loadedTrackDecks = LoadedTrackDecks()
     public var loaded: [DeckID: String] = [:] {
         didSet {
-            if loaded != oldValue { gridSyncDeckGeneration.withLock { $0 &+= 1 } }
+            if loaded != oldValue {
+                gridSyncDeckGeneration.withLock { $0 &+= 1 }
+                loadedTrackDecks.update(loaded)
+            }
             for deck in DeckID.allCases where loaded[deck] != oldValue[deck] {
                 let trackID = loaded[deck]
                 loadedTrackCache[deck] = nil

@@ -2,6 +2,32 @@ import Foundation
 import Observation
 import TDJCore
 
+/**
+ * Publishes a recording's deck assignments independently of other recordings.
+ */
+@MainActor final class LoadedTrackDecks: Observable {
+    private let observation = ObservationRegistrar()
+    private var assignments: [String: [DeckID]] = [:]
+
+    subscript(_ trackID: String) -> [DeckID] {
+        observation.access(self, keyPath: \LoadedTrackDecks.[trackID])
+        return assignments[trackID] ?? []
+    }
+
+    func update(_ loaded: [DeckID: String]) {
+        var next: [String: [DeckID]] = [:]
+        for deck in DeckID.allCases {
+            if let trackID = loaded[deck] { next[trackID, default: []].append(deck) }
+        }
+        let changed = Set(assignments.keys).union(next.keys)
+            .filter { assignments[$0] != next[$0] }
+            .map { trackID in \LoadedTrackDecks.[trackID] }
+        for keyPath in changed { observation.willSet(self, keyPath: keyPath) }
+        assignments = next
+        for keyPath in changed { observation.didSet(self, keyPath: keyPath) }
+    }
+}
+
 struct WaveformTransportDisplay: Equatable {
     let generation: UInt64
     let phase: PlaybackPhase

@@ -230,9 +230,9 @@ struct SuperSlicerControls: View {
 @MainActor struct TrackHeadphoneIndicator: View {
     @Bindable var model: ReplicaModel
     let trackID: String?
-    private var active: Bool {
+    var active: Bool {
         guard let trackID else { return false }
-        return DeckID.allCases.contains { model.loaded[$0] == trackID && model.controlDisplay[$0].mixer.cue }
+        return model.loadedTrackDecks[trackID].contains { model.controlDisplay[$0].mixer.cue }
     }
     var body: some View {
         if active {

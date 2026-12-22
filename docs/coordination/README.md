@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, browser headphone badges.** [R1362](r1362-track-cue-badges.md) removed 256 unrelated badge notifications in the focused check. The first transport handoff took less time in five of six real-mix pairs. Five repeat cues still exceeded the Mac deadline. A10X acceptance remains open.
+
 **22 December, live tablet pane placement.** [R1361](r1361-tablet-pane-placement.md) matched the workspace pixels at each stop. The first headphone buffer changed sooner in all six Mac pairs. Main-thread timing varied and both layouts had four late repeats. Keep the stack.
 
 **22 December, browser detail layout.** [R1360](r1360-recommendation-task-scope.md) moved recommendation reads out of the detail layout in the Mac trial. Detail evaluations stayed the same. The first native cue took longer in all four pairs. Set aside the trial.
