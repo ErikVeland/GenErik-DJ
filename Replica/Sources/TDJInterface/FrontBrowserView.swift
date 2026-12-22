@@ -379,7 +379,10 @@ struct FrontBrowserView: View {
             presented: visible, maximumExtent: columnSizes.maximum(kind),
             presentationID: columnSizes.presentationID(for: kind), edge: edge, title: title,
             accessibilityName: kind == .detail ? "Track details" : "Sources", toggle: { closeDrawers() },
-            begin: { columnSizes.begin(kind) }, update: { columnSizes.update(kind, translation: $0) },
+            begin: {
+                columnSizes.begin(kind)
+                return true
+            }, update: { columnSizes.update(kind, translation: $0) },
             end: { velocity in
                 let reachedStop = columnSizes.end(kind, velocity: velocity)
                 if !columnSizes.isPresented(kind) { closeDrawers() }

@@ -13,19 +13,47 @@ private let deckBlue = PerformancePalette.cyan
 private let surface = PerformancePalette.panel
 
 @MainActor @Observable final class WorkspaceLibrary {
+    enum DragOwner { case handle, header }
+
     var panel = LibraryPanelState() {
         didSet {
             let closed = panel.isAtClosedStop
             if closed != oldValue.isAtClosedStop { isAtClosedStop = closed }
-            let startedDrag = panel.isDragging && !oldValue.isDragging
-            let settledHeightChanged = !panel.isDragging && panel.extent != oldValue.extent
+            let dragging = panel.isDragging
+            if !dragging { dragOwner = nil }
+            let startedDrag = dragging && !oldValue.isDragging
+            let settledHeightChanged = !dragging && panel.extent != oldValue.extent
             if startedDrag || settledHeightChanged {
                 layoutRevision = UUID()
             }
         }
     }
+    @ObservationIgnored private var dragOwner: DragOwner?
     @ObservationIgnored private(set) var layoutRevision = UUID()
     private(set) var isAtClosedStop = true
+
+    func beginDrag(from owner: DragOwner) -> Bool {
+        guard !panel.isDragging else { return false }
+        dragOwner = owner
+        panel.beginDrag()
+        return true
+    }
+
+    func updateDrag(translation: Double, from owner: DragOwner) {
+        guard dragOwner == owner else { return }
+        panel.updateDrag(translation: translation)
+    }
+
+    func endDrag(velocity: Double, from owner: DragOwner) -> Bool? {
+        guard dragOwner == owner else { return nil }
+        return panel.endDrag(velocity: velocity)
+    }
+
+    func cancelDrag(from owner: DragOwner) -> Bool {
+        guard dragOwner == owner else { return false }
+        panel.cancelDrag()
+        return true
+    }
 }
 
 // Keep the browser actions stable as the surrounding workspace moves.
@@ -42,16 +70,10 @@ private let surface = PerformancePalette.panel
             model: model, importAudio: { importPresented = true },
             linkCollection: { traktorImportPresented = true },
             retainedLibrary: keepsBrowserLayout ? library : nil,
-            beginHeaderPull: isPhone ? nil : {
-                guard !library.panel.isDragging else { return false }
-                library.panel.beginDrag()
-                return true
-            },
-            updateHeaderPull: { library.panel.updateDrag(translation: -$0) },
+            beginHeaderPull: isPhone ? nil : { library.beginDrag(from: .header) },
+            updateHeaderPull: { library.updateDrag(translation: -$0, from: .header) },
             finishHeaderPull: { close in
-                guard library.panel.isDragging else { return }
-                library.panel.cancelDrag()
-                if close {
+                if library.cancelDrag(from: .header), close {
                     library.panel.setPresented(false)
                     model.browserVisible = false
                 }
@@ -405,22 +427,25 @@ private let surface = PerformancePalette.panel
                                     presentationID: browserPresentationID,
                                     atStop: library.panel.isAtStop,
                                     toggle: {
+                                        guard !library.panel.isDragging else { return }
                                         TactileFeedback.selection(whenChanging: library.panel.extent) {
                                             library.panel.setPresented(library.panel.extent == 0)
                                             model.browserVisible = library.panel.extent > 0
                                         }
-                                    }, begin: { library.panel.beginDrag() },
-                                    update: { translation in library.panel.updateDrag(translation: translation) },
+                                    }, begin: { library.beginDrag(from: .handle) },
+                                    update: { library.updateDrag(translation: $0, from: .handle) },
                                     end: { velocity in
-                                        let reachedStop = library.panel.endDrag(velocity: velocity)
+                                        guard let reachedStop = library.endDrag(velocity: velocity, from: .handle)
+                                        else { return }
                                         model.browserVisible = library.panel.extent > 0
                                         if reachedStop { TactileFeedback.playPanelStop() }
                                     },
                                     cancel: {
-                                        library.panel.cancelDrag()
+                                        guard library.cancelDrag(from: .handle) else { return }
                                         model.browserVisible = library.panel.extent > 0
                                     },
                                     adjust: { delta in
+                                        guard !library.panel.isDragging else { return }
                                         library.panel.adjust(by: delta)
                                         model.browserVisible = library.panel.extent > 0
                                     }
@@ -930,7 +955,10 @@ private struct DeckPanelHorizontalBounds: Shape {
                         presentationID: sectionPanel.presentationID, title: "SECTIONS",
                         accessibilityName: "Section editor",
                         toggle: { sectionPanel.setPresented(!sectionPanel.isPresented) },
-                        begin: { sectionPanel.beginDrag() }, update: { sectionPanel.updateDrag(translation: $0) },
+                        begin: {
+                            sectionPanel.beginDrag()
+                            return true
+                        }, update: { sectionPanel.updateDrag(translation: $0) },
                         end: { sectionPanel.endDrag(velocity: $0) }, cancel: { sectionPanel.cancelDrag() },
                         adjust: { sectionPanel.adjust(by: $0) })
                     ArrangementEditor(
@@ -984,7 +1012,10 @@ private struct DeckPanelHorizontalBounds: Shape {
             atStop: TactileFeedback.isEnabled && panels.isAtStop(kind),
             toggle: {
                 TactileFeedback.selection(whenChanging: panels.isPresented(kind)) { panels.toggle(kind) }
-            }, begin: { panels.begin(kind) },
+            }, begin: {
+                panels.begin(kind)
+                return true
+            },
             update: { panels.update(kind, translation: $0) },
             end: { if panels.end(kind, velocity: $0) { TactileFeedback.playPanelStop() } },
             cancel: { panels.cancel(kind) }, adjust: { panels.adjust(kind, by: $0) }

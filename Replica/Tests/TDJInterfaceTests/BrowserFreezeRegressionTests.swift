@@ -75,6 +75,48 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     #expect(library.isAtClosedStop && opening.value == 1)
 }
 
+@Test @MainActor func browserHandleCannotTakeOverAHeaderDrag() throws {
+    let library = WorkspaceLibrary()
+    library.panel.updateViewport(width: 1112, height: 774, presented: true)
+    let original = library.panel.extent
+    try #require(library.beginDrag(from: .header))
+    library.updateDrag(translation: -40, from: .header)
+    try #require(library.panel.extent == original - 40)
+    let geometry = BrowserFreezeCounter()
+    withObservationTracking { _ = library.panel.extent } onChange: { geometry.increment() }
+
+    #expect(!library.beginDrag(from: .handle))
+    library.updateDrag(translation: -180, from: .handle)
+    #expect(library.endDrag(velocity: -800, from: .handle) == nil)
+    #expect(!library.cancelDrag(from: .handle))
+    #expect(geometry.value == 0)
+    #expect(library.panel.isDragging && library.panel.extent == original - 40)
+
+    library.updateDrag(translation: -60, from: .header)
+    #expect(library.panel.extent == original - 60)
+    #expect(library.cancelDrag(from: .header))
+    #expect(!library.panel.isDragging && library.panel.extent == original)
+}
+
+@Test @MainActor func interruptedBrowserHeaderCannotCancelTheNextHandleDrag() throws {
+    let library = WorkspaceLibrary()
+    library.panel.updateViewport(width: 1112, height: 774, presented: true)
+    try #require(library.beginDrag(from: .header))
+    library.updateDrag(translation: -60, from: .header)
+    library.panel.updateViewport(width: 834, height: 1052, presented: true)
+    let original = library.panel.extent
+    #expect(!library.panel.isDragging)
+    try #require(library.beginDrag(from: .handle))
+    #expect(!library.beginDrag(from: .header))
+    library.updateDrag(translation: -40, from: .handle)
+
+    library.updateDrag(translation: -180, from: .header)
+    #expect(!library.cancelDrag(from: .header))
+    #expect(library.panel.isDragging && library.panel.extent == original - 40)
+    #expect(library.endDrag(velocity: 0, from: .handle) == false)
+    #expect(!library.panel.isDragging && library.panel.extent == original - 40)
+}
+
 @Suite(.serialized) struct BrowserFreezeRegressionTests {
     @Test @MainActor func observationControlDetectsTheLegacyMutationPath() async throws {
         let (model, root) = try await browserFreezeFixture()

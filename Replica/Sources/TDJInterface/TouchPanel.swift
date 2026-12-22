@@ -10,7 +10,7 @@ struct TouchPanelHandle: View {
     var canToggle = true
     var atStop = false
     let toggle: () -> Void
-    let begin: () -> Void
+    let begin: () -> Bool
     let update: (Double) -> Void
     let end: (Double) -> Void
     let cancel: () -> Void
@@ -58,11 +58,13 @@ struct TouchPanelHandle: View {
             }.onChanged { value in
                 guard !ignoreUntilRelease else { return }
                 if !ownsDrag {
-                    ownsDrag =
+                    let aligned =
                         edge.horizontal
                         ? abs(value.translation.width) > abs(value.translation.height)
                         : abs(value.translation.height) >= abs(value.translation.width)
-                    if ownsDrag { begin() }
+                    guard aligned else { return }
+                    ownsDrag = begin()
+                    if !ownsDrag { ignoreUntilRelease = true }
                 }
                 if ownsDrag {
                     frames.move(
