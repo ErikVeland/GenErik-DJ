@@ -1,6 +1,13 @@
 import CryptoKit
 import Foundation
 
+package struct DamagedWaveformCache: LocalizedError {
+    package var errorDescription: String? {
+        CoreError.invalidWorkspace("Waveform data is damaged or does not match the track. Original audio was retained.")
+            .localizedDescription
+    }
+}
+
 /// Immutable per-track waveform payloads keep the library index small.
 enum WaveformStorage {
     private static let magic = Data("TDJWFM01".utf8)
@@ -48,13 +55,16 @@ enum WaveformStorage {
             try read(from: directory.appendingPathComponent(reference), analysis: track.analysis))
         return hydrated
     }
+    static func readAsync(_ track: Track, directory: URL) async throws -> Track {
+        try await worker.run { check in
+            try check()
+            return try hydrate(track, directory: directory)
+        }
+    }
     static func hydrateAsync(_ track: Track, directory: URL, preparedSource: URL? = nil) async throws -> Track {
         guard track.analysis.waveform.isEmpty, let reference = track.analysis.waveformReference else { return track }
         do {
-            return try await worker.run { check in
-                try check()
-                return try hydrate(track, directory: directory)
-            }
+            return try await readAsync(track, directory: directory)
         } catch is CancellationError { throw CancellationError() } catch {
             // A native registration can keep its library ID when the full analysis supplies the audio hash.
             let expected = track.analysis
@@ -115,10 +125,7 @@ enum WaveformStorage {
         return try decode(data, analysis: analysis)
     }
     static func decode(_ data: Data, analysis: AudioAnalysis) throws -> [WaveformBin] {
-        func invalid() -> CoreError {
-            .invalidWorkspace("Waveform data is damaged or does not match the track. Original audio was retained.")
-        }
-        guard data.count >= 72, data.prefix(8) == magic else { throw invalid() }
+        guard data.count >= 72, data.prefix(8) == magic else { throw DamagedWaveformCache() }
         func word(_ offset: Int) -> UInt64 {
             data.withUnsafeBytes { UInt64(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self)) }
         }
@@ -130,7 +137,7 @@ enum WaveformStorage {
                 == (UInt64(analysis.waveformDecodedFrames ?? analysis.frameCount)
                     + UInt64(analysis.waveformFramesPerBin) - 1) / UInt64(analysis.waveformFramesPerBin),
             data.suffix(32).elementsEqual(SHA256.hash(data: data.prefix(data.count - 32)))
-        else { throw invalid() }
+        else { throw DamagedWaveformCache() }
         var result: [WaveformBin] = []
         result.reserveCapacity(Int(count))
         try data.withUnsafeBytes { raw in
@@ -144,7 +151,7 @@ enum WaveformStorage {
                 let low = sample(0)
                 let high = sample(4)
                 let rms = sample(8)
-                guard low.isFinite, high.isFinite, rms.isFinite else { throw invalid() }
+                guard low.isFinite, high.isFinite, rms.isFinite else { throw DamagedWaveformCache() }
                 result.append(.init(minimum: low, maximum: high, rms: rms))
             }
         }
@@ -159,6 +166,14 @@ extension WorkspaceStore {
     }
     public func hydrateAsync(_ track: Track) async throws -> Track {
         try await WaveformStorage.hydrateAsync(track, directory: waveformDirectory)
+    }
+    package func waveformCacheIsDamaged(_ track: Track) async throws -> Bool {
+        do {
+            _ = try await WaveformStorage.readAsync(track, directory: waveformDirectory)
+            return false
+        } catch is DamagedWaveformCache {
+            return true
+        }
     }
     package func restoreNativeWaveform(_ track: Track, from source: URL) async throws {
         guard track.nativeLibraryOnly == true, track.analysis.waveformDecodedFrames == nil,

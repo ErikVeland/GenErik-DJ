@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1328 | Analysis pool recovery | Continue the catalogue scan when a damaged waveform blocks an arrangement replacement. | [The private Mac replay](r1328-damaged-waveform-recovery.md) kept the previous sections, advanced the page and restored the saved reply after repair. Both reply orders reopened 152 arrangements and cue sets. Actual service and iPad adoption remain open. |
 | R1327 | Audio continuity and UI response | Compare per-deck observation for the parked detail waveform. | [The private Mac trial](r1327-waveform-marker-observation.md) removed a peer-driven marker invalidation. Both immediate-source first headphone buffers arrived later, and late repeat cue reports rose from 1/12 to 3/12. The app keeps the current path. |
 | R1326 | Audio continuity and cue response | Measure the headphone signal on a clocked renderer and show its cue state sooner. | [The private Mac replay](r1326-clocked-headphone-cue.md) matched 8,515,584 stereo master frames and reduced late repeat cue reports from 8/12 to 1/12. The worst first headphone buffer took 22.09 ms. The first cue deadline and physical A10X acceptance remain open. |
 | R1325 | Waveform continuity and UI response | Use a ready full waveform index on the first draw after handoff. | [The private Mac comparison](r1325-waveform-index-handoff.md) removed 14 opening redraws. First cue deadlines and physical A10X acceptance remain open. |

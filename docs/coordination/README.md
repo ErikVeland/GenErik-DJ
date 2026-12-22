@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, saved arrangement recovery.** [R1328](r1328-damaged-waveform-recovery.md) lets the catalogue continue past a damaged waveform. Idle Music matching can repair the cache from exact audio. Both private reply orders reopened 152 arrangements and cue sets.
+
 **22 December, waveform markers.** [R1327](r1327-waveform-marker-observation.md) stopped peer motion from invalidating the parked detail markers. Both immediate-source first headphone buffers arrived later. The app keeps the current waveform path.
 
 **22 December, headphone cue report.** [R1326](r1326-clocked-headphone-cue.md) reads the native cue state on the control tick. The worst first SwiftUI cue report fell from 49.34 to 25.10 ms. The first cue deadline and physical acceptance remain open.

@@ -109,7 +109,8 @@ private func clockItem(_ id: String, duration: Double) -> MusicLibraryItem {
         duration: duration, assetURL: clockFixture(), availability: .available)
 }
 
-@Test @MainActor func idleMatchingRestoresOnlyMissingNativeWaveforms() async throws {
+@Test(arguments: [false, true]) @MainActor
+func idleMatchingRestoresUnavailableNativeWaveforms(damaged: Bool) async throws {
     let item = clockItem("repair", duration: 16)
     let files = FileManager.default
     let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -130,7 +131,23 @@ private func clockItem(_ id: String, duration: Double) -> MusicLibraryItem {
     snapshot.tracks = [track]
     let original = try #require(try store.save(snapshot).tracks.first)
     let cache = try #require(original.analysis.waveformReference)
-    try files.removeItem(at: store.waveformDirectory.appendingPathComponent(cache))
+    let wave = store.waveformDirectory.appendingPathComponent(cache)
+    var damagedBytes: Data?
+    if damaged {
+        // Keep a validated arrangement reply as the catalogue reader does when recovery needs the waveform.
+        let reply = SharedTrackArrangement(analysis: track.analysis, arrangement: .init(
+            sections: [.init(start: 0, end: Double(track.analysis.frameCount), role: .intro, name: "Rhythmic intro")],
+            landmarks: [], musicalEnd: Double(track.analysis.frameCount), rhythmicEnd: nil))
+        let name = SharedTrackArrangement.recordName(for: track.analysis)
+        let result = try #require(SharedTrackArrangement.resolve([name: try reply.encoded()], for: original))
+        try PendingSharedArrangement(root: root, track: original).retain(result)
+        var bytes = try Data(contentsOf: wave)
+        bytes[bytes.startIndex + 40] ^= 1
+        try bytes.write(to: wave)
+        damagedBytes = bytes
+    } else {
+        try files.removeItem(at: wave)
+    }
     enum Step { case cancelled, repair, reopen }
     for step in [Step.cancelled, .repair, .reopen] {
         let provider = ClockMusicLibrary([item])
@@ -151,7 +168,8 @@ private func clockItem(_ id: String, duration: Double) -> MusicLibraryItem {
         #expect(saved.preparation == original.preparation)
         #expect(saved.musicLibrarySources == original.musicLibrarySources)
         if step == .cancelled {
-            #expect(!files.fileExists(atPath: store.waveformDirectory.appendingPathComponent(cache).path))
+            if let damagedBytes { #expect(try Data(contentsOf: wave) == damagedBytes) }
+            else { #expect(!files.fileExists(atPath: wave.path)) }
             continue
         }
         #expect(try store.hydrate(saved).analysis.waveform == track.analysis.waveform)

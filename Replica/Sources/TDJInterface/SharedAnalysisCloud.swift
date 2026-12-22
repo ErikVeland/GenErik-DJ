@@ -138,7 +138,7 @@ enum SharedAnalysisCloud {
 }
 
 // Alignment can merge adjacent sections. Keep the original reply off the deck's read path.
-private struct PendingSharedArrangement: Sendable {
+struct PendingSharedArrangement: Sendable {
     let root: URL
     let track: Track
 
@@ -146,6 +146,12 @@ private struct PendingSharedArrangement: Sendable {
 
     private func file(_ name: String) -> URL {
         directory.appendingPathComponent(CloudPreparationVault.digest(Data(track.id.utf8)) + "." + name)
+    }
+
+    var hasSavedReply: Bool {
+        let files = FileManager.default
+        guard files.fileExists(atPath: directory.path) else { return false }
+        return SharedTrackArrangement.lookupNames(for: track.analysis).contains { files.fileExists(atPath: file($0).path) }
     }
 
     func needsOriginal(for cache: ArrangementCache) -> Bool {
@@ -406,19 +412,23 @@ extension ReplicaModel {
                 migratedFromVersion: result.version == MusicalStructureAnalyzer.version ? nil : result.version)
             do {
                 try await saveSharedArrangement(cache, track: track)
-            } catch let error as CocoaError {
+            } catch {
                 guard !Task.isCancelled, canReadSharedAnalysis, version == musicLibraryCatalogVersion,
                     !sharedAnalysisTrackIsProtected(track.id) else { throw error }
-                if error.filePath == arrangementURL(track.id).path {
+                let fileError = error as? CocoaError
+                if let fileError, fileError.filePath == arrangementURL(track.id).path {
                     // Keep the verified reply for an offline retry. Report the original deck error.
-                    if error.code != .fileWriteOutOfSpace, track.analysis.deepBeatAnalysis != nil {
+                    if fileError.code != .fileWriteOutOfSpace, track.analysis.deepBeatAnalysis != nil {
                         await cloudFiles.run { try? pending.retain(result) }
                     }
                     throw error
                 }
-                guard error.code == .fileReadNoSuchFile, let reference = track.analysis.waveformReference,
-                    error.filePath == store.waveformDirectory.appendingPathComponent(reference).path
-                else { throw error }
+                let waveformPath = track.analysis.waveformReference.map {
+                    store.waveformDirectory.appendingPathComponent($0).path
+                }
+                let missingWaveform = fileError?.code == .fileReadNoSuchFile && waveformPath != nil
+                    && fileError?.filePath == waveformPath
+                guard error is DamagedWaveformCache || missingWaveform else { throw error }
                 // Keep the previous sections until waveform repair allows a complete recovery copy.
                 try await cloudFiles.run { Result { try pending.retain(result) } }.get()
                 continue

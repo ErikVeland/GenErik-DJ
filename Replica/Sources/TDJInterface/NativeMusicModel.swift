@@ -557,17 +557,26 @@ extension ReplicaModel {
         return nil
     }
 
-    private func restoreMissingWaveform(_ track: Track, item: MusicLibraryItem) async throws {
+    private func restoreUnavailableWaveform(_ track: Track, item: MusicLibraryItem) async throws {
         guard track.nativeLibraryOnly == true, track.analysis.waveform.isEmpty,
             track.analysis.waveformDecodedFrames == nil, let reference = track.analysis.waveformReference,
             !loaded.values.contains(track.id) else { return }
         let file = store.waveformDirectory.appendingPathComponent(reference)
-        guard await nativeMusic.files.run({ !FileManager.default.fileExists(atPath: file.path) }) else { return }
+        let pending = PendingSharedArrangement(root: store.root, track: track)
+        let (hasWaveform, hasPendingReply) = await nativeMusic.files.run {
+            let exists = FileManager.default.fileExists(atPath: file.path)
+            return (exists, exists && pending.hasSavedReply)
+        }
 
         func checkIdle() throws {
             try Task.checkCancellation()
             guard libraryAnalysisPlaybackIsIdle, !arrangementPlaybackActive, nativeMusic.loadOwners.isEmpty,
                 preparingPlayback.isEmpty, !loaded.values.contains(track.id) else { throw CancellationError() }
+        }
+        if hasWaveform {
+            guard hasPendingReply else { return }
+            try checkIdle()
+            guard try await store.waveformCacheIsDamaged(track) else { return }
         }
         try checkIdle()
         try await withNativeAudio(item) { prepared in
@@ -597,7 +606,7 @@ extension ReplicaModel {
             if track == nil { track = await preparedNativeTrack(item) }
             lookup?.finish()
             if let track, CloudPreparationArchive.hasAudioIdentity(track), !track.needsCurrentLibraryAnalysis {
-                try await restoreMissingWaveform(track, item: item)
+                try await restoreUnavailableWaveform(track, item: item)
                 AnalysisMeasurement.current?.cacheHit("savedMatching")
                 return (track, .init(reusing: track))
             }

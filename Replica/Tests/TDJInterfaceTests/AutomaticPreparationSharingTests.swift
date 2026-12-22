@@ -264,24 +264,33 @@ private enum SavedOpening {
     case original, missing, truncated, differentAudio
 }
 
+private enum RecoveryWaveform {
+    case none, missing, damaged
+}
+
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRestoresAnOpeningAfterRhythmArrivesLater(version: Int, earlierApp: Bool) async throws {
-    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original, missingWaveform: false)
+    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original)
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRequestsAnotherOpeningWhenTheSavedReplyIsInvalid(version: Int, differentAudio: Bool) async throws {
-    try await checkLateRhythm(version: version, saved: differentAudio ? .differentAudio : .truncated, missingWaveform: false)
+    try await checkLateRhythm(version: version, saved: differentAudio ? .differentAudio : .truncated)
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRetriesAnOpeningAfterWaveformRepair(version: Int, earlierApp: Bool) async throws {
-    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original, missingWaveform: true)
+    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original, waveform: .missing)
+}
+
+@Test(arguments: [6, 8]) @MainActor
+func sharedCatalogueDefersADamagedWaveformUntilRepair(version: Int) async throws {
+    try await checkLateRhythm(version: version, saved: .original, waveform: .damaged, offline: true)
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueUsesTheSavedOpeningWhenOffline(version: Int, earlierApp: Bool) async throws {
-    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original, missingWaveform: true, offline: true)
+    try await checkLateRhythm(version: version, saved: earlierApp ? .missing : .original, waveform: .missing, offline: true)
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
@@ -374,12 +383,12 @@ func sharedCatalogueKeepsTheServiceDelayWhenAWriteFails(version: Int, offline: B
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offline: Bool) async throws {
-    try await checkLateRhythm(
-        version: version, saved: .original, missingWaveform: false, offline: offline, interrupted: true)
+    try await checkLateRhythm(version: version, saved: .original, offline: offline, interrupted: true)
 }
 
 @MainActor private func checkLateRhythm(
-    version: Int, saved: SavedOpening, missingWaveform: Bool, offline: Bool = false, interrupted: Bool = false
+    version: Int, saved: SavedOpening, waveform: RecoveryWaveform = .none, offline: Bool = false,
+    interrupted: Bool = false
 ) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -388,7 +397,7 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
         implementation: "Beat This small0 fitted grid", configurationID: "fixture",
         contentSHA256: String(repeating: "b", count: 64), sampleRate: 44100, frameCount: 441000,
         channelCount: 2, waveformFramesPerBin: 441,
-        waveform: missingWaveform ? Array(repeating: .init(minimum: -1, maximum: 1, rms: 0.5), count: 1000) : [],
+        waveform: waveform == .none ? [] : Array(repeating: .init(minimum: -1, maximum: 1, rms: 0.5), count: 1000),
         bpm: 120, beatAnchorFrame: 0,
         tempoConfidence: 1, key: .init(tonic: 0, mode: .major), keyConfidence: 1, chroma: [], timbre: [])
     var track = try Track(title: "Opening", mediaFilename: "opening.wav", analysis: analysis)
@@ -497,9 +506,16 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
         #expect(restored.automaticCues == initial.automaticCues)
         #expect(restored.migratedFromVersion == initial.migratedFromVersion)
     }
-    if missingWaveform {
+    var damaged: Data?
+    if waveform != .none {
         try FileManager.default.moveItem(at: wave, to: backup)
         try FileManager.default.removeItem(at: cursor)
+        if waveform == .damaged {
+            var data = try Data(contentsOf: backup)
+            data[data.startIndex + 40] ^= 1
+            try data.write(to: wave)
+            damaged = data
+        }
     }
     let second = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     second.musicLibraryCatalog = catalog
@@ -510,7 +526,7 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
         return replies
     }
     await second.finishForShutdown()
-    if missingWaveform {
+    if waveform != .none {
         #expect(try Data(contentsOf: cursor) == Data("0".utf8))
         let beforeRepair = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
         #expect(beforeRepair.arrangement == initial.arrangement)
@@ -518,7 +534,8 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
         #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).count == 1)
         let stored = try #require(try store.load(includeWaveforms: false).track(id: track.id))
         #expect(stored.analysis.deepBeatAnalysis == deep)
-        try FileManager.default.moveItem(at: backup, to: wave)
+        if let damaged { #expect(try Data(contentsOf: wave) == damaged) }
+        try Data(contentsOf: backup).write(to: wave, options: .atomic)
         let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
         restarted.musicLibraryCatalog = catalog
         if offline {

@@ -99,7 +99,32 @@
                     })
                     let position = try JSONEncoder().encode(index)
                     try position.write(to: cursor, options: .atomic)
-                    let names = SharedTrackArrangement.lookupNames(for: tracks[index].analysis)
+                    let track = tracks[index]
+                    let names = SharedTrackArrangement.lookupNames(for: track.analysis)
+                    if ProcessInfo.processInfo.environment["TDJ_POOL_CORRUPT_RECOVERY_WAVEFORM"] == "1" {
+                        let reference = try #require(track.analysis.waveformReference)
+                        let wave = store.waveformDirectory.appendingPathComponent(reference)
+                        let verified = try Data(contentsOf: wave)
+                        _ = try store.hydrate(track)
+                        var damaged = verified
+                        damaged[damaged.startIndex + 40] ^= 1
+                        try damaged.write(to: wave, options: .atomic)
+                        let arrangement = retry.arrangementURL(track.id)
+                        let original = try Data(contentsOf: arrangement)
+                        try await retry.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) {
+                            requested in
+                            #expect(requested.contains(where: names.contains))
+                            return [:]
+                        }
+                        #expect(try Data(contentsOf: cursor) != position)
+                        #expect(try Data(contentsOf: arrangement) == original)
+                        #expect(try Data(contentsOf: wave) == damaged)
+                        #expect(try files.contentsOfDirectory(atPath: pending.path).sorted() == waiting.sorted())
+                        try verified.write(to: wave, options: .atomic)
+                        try position.write(to: cursor, options: .atomic)
+                        retry.sharedAnalysisRetryAt = .distantPast
+                        print("Damaged waveform deferred index=\(index) pending=\(waiting.count)")
+                    }
                     try await retry.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) {
                         requested in
                         #expect(requested.contains(where: names.contains))
