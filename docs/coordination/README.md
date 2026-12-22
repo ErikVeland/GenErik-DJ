@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, Music preview publication.** Music now publishes waveform bins in memory once while the audio source opens. The complete preview still dismisses the browser as scheduled. [R1384](r1384-inline-waveform-publication.md)
+
 **22 December, waveform contour buffer.** Keep the existing contour builder. The trial built all 507 paths with less CPU. Both post-commit first cues from a partly open browser took longer. [R1383](r1383-waveform-contour-buffer.md)
 
 **22 December, dock column observation.** Keep the existing dock. The trial isolated track updates by deck and reduced late repeat cues after the deck request. Early repeat cue response took longer in both partly open pairs. [R1382](r1382-dock-deck-observation.md)

@@ -779,18 +779,19 @@ extension ReplicaModel {
                 if selection.isOnDevice, preview.hasRegisteredNativePlayback { revealDeck(for: libraryPresentation) }
             } else {
                 pendingNativeWaveforms[deck] = known
-                nativePreviewTasks[deck] = Task { [weak self] in
-                    guard let self else { return nil }
-                    defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
-                    guard let hydrated = try? await store.hydrateAsync(known), !Task.isCancelled else { return nil }
-                    guard state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil else { return hydrated }
-                    pendingNativeWaveforms[deck] = hydrated
-                    if selection.isOnDevice, hydrated.hasRegisteredNativePlayback,
-                        hydrated.analysis.waveformDecodedFrames == nil, !hydrated.analysis.waveform.isEmpty
-                    {
-                        revealDeck(for: libraryPresentation)
+                let needsRead = known.analysis.waveform.isEmpty && known.analysis.waveformReference != nil
+                let canReveal = selection.isOnDevice && known.hasRegisteredNativePlayback
+                    && known.analysis.waveformDecodedFrames == nil
+                if needsRead || (canReveal && !known.analysis.waveform.isEmpty) {
+                    nativePreviewTasks[deck] = Task { [weak self] in
+                        guard let self else { return nil }
+                        defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
+                        guard let hydrated = try? await store.hydrateAsync(known), !Task.isCancelled else { return nil }
+                        guard state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil else { return hydrated }
+                        if needsRead { pendingNativeWaveforms[deck] = hydrated }
+                        if canReveal, !hydrated.analysis.waveform.isEmpty { revealDeck(for: libraryPresentation) }
+                        return hydrated
                     }
-                    return hydrated
                 }
             }
         }

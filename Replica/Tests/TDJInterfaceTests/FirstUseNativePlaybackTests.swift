@@ -554,6 +554,60 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
 }
 
 @Test(arguments: [false, true]) @MainActor
+func inlineNativePreviewPublishesOnceWhileAudioOpens(complete: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let url: URL
+    if complete {
+        url = root.appendingPathComponent("opening.caf")
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 12_000))
+        buffer.frameLength = buffer.frameCapacity
+        try #require(buffer.floatChannelData)[0].initialize(repeating: 0.25, count: Int(buffer.frameLength))
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        try file.write(from: buffer)
+    } else {
+        var base = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { base.deleteLastPathComponent() }
+        url = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+    }
+    let provider = DirectNativeLibrary(url: url)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: provider.item.id)
+    var analysis = opening.analysis
+    try #require((analysis.waveformDecodedFrames == analysis.frameCount) == complete)
+    if complete { analysis.waveformDecodedFrames = nil }
+    let service = try await model.service
+    let registration = try await service.registerNativeSelection(
+        analysis: analysis, metadata: .init(item: provider.item), audioFingerprint: opening.audioFingerprint)
+    model.adoptLibrary(registration.snapshot)
+    let inline = try #require(model.preparedTrack(for: provider.item))
+    try #require(!inline.analysis.waveform.isEmpty && inline.analysis.waveformReference == nil)
+    let gate = AsyncStream<Void>.makeStream()
+    provider.openingGate = gate.stream
+    defer { gate.continuation.finish() }
+
+    model.showLibrary()
+    model.loadNativeMusic(provider.item, deck: .b)
+    try #require(model.pendingNativeWaveforms[.b]?.analysis.waveform == analysis.waveform)
+    #expect(model.browserVisible)
+    let publications = BrowserFreezeCounter()
+    withObservationTracking { _ = model.pendingNativeWaveforms[.b] } onChange: { publications.increment() }
+    await model.flushNativeWaveformPreviews()
+    #expect(publications.value == 0)
+    #expect(model.browserVisible == !complete)
+    #expect(model.pendingNativeSelection[.b]?.id == provider.item.id)
+    #expect(model.loaded[.b] == nil)
+
+    gate.continuation.finish()
+    await model.flushWrites()
+    #expect(model.track(.b)?.id == inline.id)
+    #expect(model.pendingNativeWaveforms[.b] == nil)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true]) @MainActor
 func savedNativeOpeningBridgesTheFirstWaveformRead(staleRead: Bool) async throws {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
