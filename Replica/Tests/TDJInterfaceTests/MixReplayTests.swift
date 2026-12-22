@@ -724,10 +724,14 @@ private final class ReplayRead: @unchecked Sendable {
             worker = dispatch.map { _ in DispatchQueue(label: "local.generikdj.replay.cue", qos: .userInitiated) }
         }
 
-        func schedule(model: ReplicaModel, pass: Int) {
+        func prepareSelection(model: ReplicaModel) {
+            reset(model: model)
+        }
+
+        func schedule(model: ReplicaModel, pass: Int, prepared: Bool = false) {
             let scheduled = timing.milliseconds(pass: pass, sourceDelayMS: sourceDelayMS)
             let delay = pass == 0 ? firstCommitDeadlineMS ?? scheduled : scheduled
-            reset(model: model)
+            if !prepared { reset(model: model) }
             due = ProcessInfo.processInfo.systemUptime + Double(delay) / 1000
             enqueue(model: model, delay: .milliseconds(delay))
         }
@@ -892,7 +896,7 @@ private final class ReplayRead: @unchecked Sendable {
                 + "handlingMS=\((handled - due) * 1000) responseMS=\((observed - due) * 1000) "
                 + "beforeCommit=\(observed <= commit)")
             queue?.reportCueInterval(load: load, start: start, end: end, due: due, handled: handled)
-            if timing == .commitWindow, replayProfileLog.signpostsEnabled {
+            if (timing == .commitWindow || audio != nil), replayProfileLog.signpostsEnabled {
                 let marker = ProcessInfo.processInfo.systemUptime
                 os_signpost(.event, log: replayProfileLog, name: "Mix replay cue window",
                             "load=%{public}d startAgoNS=%{public}lld commitAgoNS=%{public}lld dueAgoNS=%{public}lld handledAgoNS=%{public}lld observerAgoNS=%{public}lld",
@@ -2092,11 +2096,12 @@ private enum ReplayBrowserStart: String {
                 try #require(timing == .commitWindow && firstCommitDeadlineMS == nil && (1...500).contains(milliseconds))
                 return milliseconds
             }
+            let clockedSelectionCue = clockedAudio != nil && timing == .fixed
             let cueDispatch = try environment["TDJ_MIX_REPLAY_CUE_DISPATCH"].map { value in
-                try #require(cueAfterCommitMS != nil)
+                try #require(cueAfterCommitMS != nil || clockedSelectionCue)
                 return try #require(ReplayCueDispatch(rawValue: value))
             }
-            try #require(clockedAudio == nil || (cueAfterCommitMS != nil && cueDispatch != nil))
+            try #require(clockedAudio == nil || ((cueAfterCommitMS != nil || clockedSelectionCue) && cueDispatch != nil))
             let cue = timing.map {
                 ReplayCueProbe(
                     timing: $0, sourceDelayMS: sourceWaitMS ?? 0, firstCommitDeadlineMS: firstCommitDeadlineMS,
@@ -2192,6 +2197,8 @@ private enum ReplayBrowserStart: String {
             #endif
             if highlight { model.selectedTrackID = try #require(row?.id) }
             #if os(macOS)
+                // Capture the last cue state during the window's existing settle interval.
+                if clockedSelectionCue { cue?.prepareSelection(model: model) }
                 if let window {
                     window.contentView?.layoutSubtreeIfNeeded()
                     if let browserStart {
@@ -2249,7 +2256,7 @@ private enum ReplayBrowserStart: String {
                 if let cueAfterCommitMS, let cue {
                     cue.armAfterCommit(model: model, offsetMS: cueAfterCommitMS)
                 } else if timing?.refreshNumber == nil {
-                    cue?.schedule(model: model, pass: pass)
+                    cue?.schedule(model: model, pass: pass, prepared: clockedSelectionCue)
                 }
                 defer {
                     if cueAfterCommitMS != nil { model.performanceHealth.replayLoadCommit = nil }
