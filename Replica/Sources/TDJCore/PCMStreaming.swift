@@ -2,6 +2,16 @@ import CTDJTransport
 import Foundation
 
 final class PCMStreamWorker: @unchecked Sendable {
+    struct LoadReadiness: Sendable {
+        let status: Int32
+        let stage: NativeLoadStage?
+    }
+
+    private struct LoadWaiter {
+        let traceReady: Bool
+        let continuation: AsyncStream<LoadReadiness>.Continuation
+    }
+
     private final class State: @unchecked Sendable {
         let pointer: OpaquePointer
         let savedLoops: Bool
@@ -9,6 +19,7 @@ final class PCMStreamWorker: @unchecked Sendable {
             label: "org.generikdj.playback-read-ahead", qos: .userInitiated, autoreleaseFrequency: .workItem)
         var timer: DispatchSourceTimer?
         var disposed = false
+        var loadWaiters: [UInt64: LoadWaiter] = [:]
 
         init(pointer: OpaquePointer, savedLoops: Bool) {
             self.pointer = pointer
@@ -28,6 +39,15 @@ final class PCMStreamWorker: @unchecked Sendable {
                 tdj_service_saved_loop_files(pointer)
             } else {
                 _ = tdj_asset_service(pointer, 16)
+                for (ticket, waiter) in loadWaiters {
+                    let status = tdj_asset_prepare_status(pointer, ticket)
+                    guard status != Int32(TDJ_STREAM_PENDING.rawValue) else { continue }
+                    let stage = waiter.traceReady && status == Int32(TDJ_STREAM_READY.rawValue)
+                        ? NativeLoadStage("transportSourceWorkerReady") : nil
+                    loadWaiters[ticket] = nil
+                    waiter.continuation.yield(.init(status: status, stage: stage))
+                    waiter.continuation.finish()
+                }
             }
         }
         func stop() {
@@ -36,6 +56,8 @@ final class PCMStreamWorker: @unchecked Sendable {
             timer?.setEventHandler {}
             timer?.cancel()
             timer = nil
+            for waiter in loadWaiters.values { waiter.continuation.finish() }
+            loadWaiters.removeAll()
         }
         func dispose() {
             guard !disposed else { return }
@@ -48,13 +70,30 @@ final class PCMStreamWorker: @unchecked Sendable {
     init(pointer: OpaquePointer, savedLoops: Bool = false) {
         state = State(pointer: pointer, savedLoops: savedLoops)
     }
-    func wake(afterService: (@Sendable () -> Void)? = nil) {
+    func wake() {
         let state = state
         state.queue.async(qos: .userInitiated, flags: .enforceQoS) {
             state.start()
             state.service()
-            afterService?()
         }
+    }
+    func loadReadiness(ticket: UInt64, traceReady: Bool) -> AsyncStream<LoadReadiness> {
+        let (stream, continuation) = AsyncStream<LoadReadiness>.makeStream()
+        let state = state
+        state.queue.async(qos: .userInitiated, flags: .enforceQoS) {
+            guard !state.disposed else {
+                continuation.finish()
+                return
+            }
+            state.loadWaiters[ticket] = .init(traceReady: traceReady, continuation: continuation)
+            state.start()
+            state.service()
+        }
+        return stream
+    }
+    func cancelLoadWait(ticket: UInt64) {
+        let state = state
+        state.queue.async { state.loadWaiters.removeValue(forKey: ticket)?.continuation.finish() }
     }
     func dispose() {
         let state = state
@@ -151,14 +190,41 @@ extension PCMAsset {
     }
 
     /**
-     * Uses whole blocks from the decoded opening as the initial read-ahead.
+     * Waits for the read-ahead worker to publish the load ticket.
      */
-    @MainActor package func prepareOpeningSource(
-        _ target: PCMSourceTarget, generation: UInt64, decodedFrames: Int64
-    ) async throws -> UInt64 {
-        let blockFrames = UInt64(TDJ_STREAM_BLOCK_FRAMES)
-        let openingFrames = min(frames, UInt64(max(0, decodedFrames))) / blockFrames * blockFrames
-        return try await prepareSources([target], generation: generation, reserve: .opening(openingFrames))
+    @MainActor package func prepareLoadSource(
+        _ target: PCMSourceTarget, generation: UInt64, decodedFrames: Int64?, traceReady: Bool = false
+    ) async throws -> (ticket: UInt64, workerReady: NativeLoadStage?) {
+        guard let worker = streamingWorker else { return (0, nil) }
+        try Task.checkCancellation()
+        let reserve: Reserve
+        if let decodedFrames {
+            let blockFrames = UInt64(TDJ_STREAM_BLOCK_FRAMES)
+            let openingFrames = min(frames, UInt64(max(0, decodedFrames))) / blockFrames * blockFrames
+            reserve = .opening(openingFrames)
+        } else {
+            reserve = .full
+        }
+        let ticket = try sourceRequest([target], generation: generation, reserve: reserve)
+        var delivered = false
+        defer {
+            if !delivered {
+                releaseSourcePreparation(ticket)
+                worker.cancelLoadWait(ticket: ticket)
+            }
+        }
+        while true {
+            var readiness = worker.loadReadiness(ticket: ticket, traceReady: traceReady).makeAsyncIterator()
+            guard let result = await readiness.next() else { throw CancellationError() }
+            try Task.checkCancellation()
+            try PCMStreamingError.check(result.status)
+            let status = tdj_asset_prepare_status(pointer, ticket)
+            try PCMStreamingError.check(status)
+            if status == Int32(TDJ_STREAM_READY.rawValue) {
+                delivered = true
+                return (ticket, result.stage)
+            }
+        }
     }
 
     @MainActor private func prepareSources(
@@ -170,14 +236,7 @@ extension PCMAsset {
         let ticket = try sourceRequest(targets, generation: generation, reserve: reserve)
         var delivered = false
         defer { if !delivered { tdj_asset_release_preparation(pointer, ticket) } }
-        var waitingForFirstPass: AsyncStream<Void>?
-        if case .opening = reserve, nextSourceRequest == 1 {
-            let (stream, continuation) = AsyncStream<Void>.makeStream()
-            waitingForFirstPass = stream
-            worker.wake { continuation.finish() }
-        } else {
-            worker.wake()
-        }
+        worker.wake()
         while true {
             try Task.checkCancellation()
             try whileWaiting()
@@ -187,12 +246,7 @@ extension PCMAsset {
                 delivered = true
                 return ticket
             }
-            if let firstPass = waitingForFirstPass {
-                for await _ in firstPass {}
-                waitingForFirstPass = nil
-            } else {
-                try await Task.sleep(for: .milliseconds(5))
-            }
+            try await Task.sleep(for: .milliseconds(5))
         }
     }
     @MainActor public func requestOptionalWarming(_ targets: [PCMSourceTarget], generation: UInt64) throws -> UInt64 {

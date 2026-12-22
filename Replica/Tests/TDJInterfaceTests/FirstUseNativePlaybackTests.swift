@@ -313,10 +313,11 @@ import Testing
     let transportStages = trace.stages.filter { $0.name.hasPrefix("transport") }
     #expect(transportStages.map(\.name) == [
         "transportRequested", "transportAssetWorkerStarted", "transportAssetWorkerFinished", "transportAssetReady",
-        "transportSourceRequested", "transportSourceReady", "transportCommandSubmitted", "transportCommitted",
+        "transportSourceRequested", "transportSourceWorkerReady", "transportSourceReady", "transportCommandSubmitted",
+        "transportCommitted",
     ])
     #expect(transportStages.filter { !$0.mainThread }.map(\.name) == [
-        "transportAssetWorkerStarted", "transportAssetWorkerFinished",
+        "transportAssetWorkerStarted", "transportAssetWorkerFinished", "transportSourceWorkerReady",
     ])
     #expect(stages.last == "loadReturned")
     #expect(trace.stages.allSatisfy { $0.thread != 0 })

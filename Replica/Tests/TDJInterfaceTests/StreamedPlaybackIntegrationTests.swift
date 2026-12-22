@@ -74,11 +74,14 @@ private final class LiveSyncReadGate: @unchecked Sendable {
 }
 
 @Suite(.serialized) struct StreamedPlaybackIntegrationTests {
-    @Test(.timeLimit(.minutes(1))) @MainActor
-    func openingReadAheadCancelsWhileTheFirstReadIsHeld() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [0, 16]) @MainActor
+    func openingReadAheadCancelsWhileAReadIsHeld(completedBlocks: Int) async throws {
         let (streamed, reference, root, track, store) = try await fixture()
         let url = store.mediaDirectory.appendingPathComponent(track.mediaFilename)
-        let gate = try LiveSyncReadGate(decoder: .file(url: url), pauseFrom: 0)
+        let blockFrames = Int64(TDJ_STREAM_BLOCK_FRAMES)
+        let pauseFrom = UInt64(Int64(completedBlocks) * blockFrames)
+        let openingFrames = Int64(completedBlocks + 2) * blockFrames
+        let gate = try LiveSyncReadGate(decoder: .file(url: url), pauseFrom: pauseFrom)
         defer {
             gate.setPaused(false)
             streamed.stopAudio()
@@ -88,8 +91,11 @@ private final class LiveSyncReadGate: @unchecked Sendable {
         let rate = track.analysis.sampleRate
         let asset = try gate.makeAsset(frames: UInt64(track.analysis.frameCount), rate: rate, outputRate: rate)
         gate.setPaused(true)
+        var firstBecameReady = false
         let first = Task {
-            try await asset.prepareOpeningSource(.init(position: 0), generation: 1, decodedFrames: 22_050)
+            let ready = try await asset.prepareLoadSource(.init(position: 0), generation: 1, decodedFrames: openingFrames)
+            defer { asset.releaseSourcePreparation(ready.ticket) }
+            firstBecameReady = true
         }
         defer { first.cancel() }
         let deadline = ContinuousClock.now + .seconds(2)
@@ -97,14 +103,20 @@ private final class LiveSyncReadGate: @unchecked Sendable {
             try await Task.sleep(for: .milliseconds(1))
         }
         try #require(gate.hasWaitingRead)
+        #expect(!firstBecameReady)
         first.cancel()
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(gate.hasWaitingRead)
 
+        let released = NativeLoadStage("testReadReleased")
         gate.setPaused(false)
-        let replacement = try await asset.prepareOpeningSource(.init(position: 0), generation: 2, decodedFrames: 22_050)
-        defer { asset.releaseSourcePreparation(replacement) }
-        #expect(tdj_asset_prepare_status(asset.pointer, replacement) == TDJ_STREAM_READY.rawValue)
+        let ready = try await asset.prepareLoadSource(
+            .init(position: 0), generation: 2, decodedFrames: openingFrames, traceReady: true)
+        defer { asset.releaseSourcePreparation(ready.ticket) }
+        let workerReady = try #require(ready.workerReady)
+        #expect(!workerReady.mainThread && workerReady.thread != released.thread)
+        #expect(workerReady.uptimeSeconds >= released.uptimeSeconds)
+        #expect(tdj_asset_prepare_status(asset.pointer, ready.ticket) == TDJ_STREAM_READY.rawValue)
     }
 
     @Test(.timeLimit(.minutes(1))) @MainActor

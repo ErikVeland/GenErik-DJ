@@ -506,12 +506,15 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             position: sourceFrame, speed: preloadSpeed, loopStart: activeLoop?.lowerBound ?? 0,
             loopEnd: activeLoop?.upperBound ?? 0, keylock: keylock, reserveContinuing: fluxEnabled && activeLoop != nil)
         reportStages?([NativeLoadStage("transportSourceRequested")])
-        if let openingFrames, sourceFrame == 0, activeLoop == nil, snapshot?[deck.opposite].phase == .playing {
-            ownedTicket = try await asset.prepareOpeningSource(target, generation: generation, decodedFrames: openingFrames)
-        } else {
-            ownedTicket = try await asset.prepareSource(target, generation: generation)
+        let openingReserve = sourceFrame == 0 && activeLoop == nil && snapshot?[deck.opposite].phase == .playing
+            ? openingFrames : nil
+        let ready = try await asset.prepareLoadSource(
+            target, generation: generation, decodedFrames: openingReserve, traceReady: reportStages != nil)
+        ownedTicket = ready.ticket
+        if let reportStages {
+            let observed = NativeLoadStage("transportSourceReady")
+            reportStages(ready.workerReady.map { [$0, observed] } ?? [observed])
         }
-        reportStages?([NativeLoadStage("transportSourceReady")])
         let deadline = ContinuousClock.now + .seconds(2)
         while true {
             try Task.checkCancellation()
