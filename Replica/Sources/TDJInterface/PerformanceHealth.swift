@@ -193,6 +193,12 @@ struct PerformanceHealthReport: Encodable, Sendable {
     }
 }
 
+#if os(macOS)
+    enum ReplayLoadAnchor: String {
+        case loadRequested, transportCommitted
+    }
+#endif
+
 @MainActor final class PerformanceHealthRecorder {
     private(set) var report: PerformanceHealthReport
     private let sampleLimit: Int
@@ -204,7 +210,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
     private var musicCueGeneration: UInt64?
     private var musicCueChanged = false
     #if os(macOS)
-        var replayLoadCommit: (@MainActor (UUID, NativeLoadStage) -> Void)?
+        var replayLoadAnchor: (stage: ReplayLoadAnchor, publish: @MainActor (UUID, NativeLoadStage) -> Void)?
     #endif
     var filename: String { "performance-\(report.build)-\(report.id).json" }
 
@@ -296,8 +302,10 @@ struct PerformanceHealthReport: Encodable, Sendable {
         let deck = report.nativeLoads[index].deck
         if name == "pendingMounted", windows[deck]?.owner == owner { windows[deck]?.pendingMounted = true }
         #if os(macOS)
-            if let replayLoadCommit, name == "transportCommitted", let stage = report.nativeLoads[index].stages.last {
-                replayLoadCommit(owner, stage)
+            if let replayLoadAnchor, name == replayLoadAnchor.stage.rawValue,
+                let stage = report.nativeLoads[index].stages.last
+            {
+                replayLoadAnchor.publish(owner, stage)
             }
         #endif
     }

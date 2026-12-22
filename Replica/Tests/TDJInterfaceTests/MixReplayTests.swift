@@ -527,25 +527,26 @@ private final class ReplayRead: @unchecked Sendable {
             == [156, 132, 140, 148, 156, 132, 140, 148, 156])
     }
 
-    @Test @MainActor func replayLoadCommitReportsTheRecordedStageOncePerOwner() throws {
+    @Test(arguments: [ReplayLoadAnchor.loadRequested, .transportCommitted]) @MainActor
+    func replayLoadAnchorReportsTheRecordedStageOncePerOwner(anchor: ReplayLoadAnchor) throws {
         let recorder = PerformanceHealthRecorder()
         let first = UUID()
         let repeatLoad = UUID()
-        var commits: [(UUID, NativeLoadStage)] = []
-        recorder.replayLoadCommit = { owner, stage in commits.append((owner, stage)) }
+        var anchors: [(UUID, NativeLoadStage)] = []
+        recorder.replayLoadAnchor = (anchor, { owner, stage in anchors.append((owner, stage)) })
         recorder.beginLoad(first, deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
         recorder.markLoad(first, "transportRequested")
-        recorder.markLoad(UUID(), "transportCommitted")
-        #expect(commits.isEmpty)
-        recorder.markLoad(first, "transportCommitted")
-        recorder.markLoad(first, "transportCommitted")
+        recorder.markLoad(UUID(), anchor.rawValue)
+        #expect(anchors.isEmpty)
+        recorder.markLoad(first, anchor.rawValue)
+        recorder.markLoad(first, anchor.rawValue)
         recorder.beginLoad(repeatLoad, deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
-        recorder.markLoad(repeatLoad, "transportCommitted")
-        #expect(commits.map(\.0) == [first, repeatLoad])
-        for (owner, stage) in commits {
+        recorder.markLoad(repeatLoad, anchor.rawValue)
+        #expect(anchors.map(\.0) == [first, repeatLoad])
+        for (owner, stage) in anchors {
             let trace = try #require(recorder.report.nativeLoads.first { $0.owner == owner })
             let stored = try #require(trace.stages.last)
-            #expect(stage.name == "transportCommitted" && stored.name == stage.name)
+            #expect(stage.name == anchor.rawValue && stored.name == stage.name)
             #expect(stored.uptimeSeconds == stage.uptimeSeconds && stored.thread == stage.thread && stage.mainThread)
         }
     }
@@ -743,7 +744,7 @@ private final class ReplayRead: @unchecked Sendable {
         private var returned: Double?
         private var firstRead: Double?
         private var observed: Double?
-        private var commitOffsetMS: Int?
+        private var anchor: (stage: ReplayLoadAnchor, offsetMS: Int)?
         private var armedAt: Double?
         private var wake: OSAllocatedUnfairLock<NativeLoadStage?>?
         private var submission: Submission?
@@ -774,18 +775,18 @@ private final class ReplayRead: @unchecked Sendable {
             enqueue(model: model, delay: .milliseconds(delay))
         }
 
-        func armAfterCommit(model: ReplicaModel, offsetMS: Int) {
+        func arm(model: ReplicaModel, after stage: ReplayLoadAnchor, offsetMS: Int) {
             reset(model: model)
-            commitOffsetMS = offsetMS
-            model.performanceHealth.replayLoadCommit = { [weak self, weak model] owner, stage in
+            anchor = (stage, offsetMS)
+            model.performanceHealth.replayLoadAnchor = (stage, { [weak self, weak model] owner, recorded in
                 guard let self, let model, model.nativeMusic.loadOwners[.a] == owner else { return }
-                model.performanceHealth.replayLoadCommit = nil
-                due = stage.uptimeSeconds + Double(offsetMS) / 1000
+                model.performanceHealth.replayLoadAnchor = nil
+                due = recorded.uptimeSeconds + Double(offsetMS) / 1000
                 let now = ProcessInfo.processInfo.systemUptime
                 armedAt = now
                 let remainingNS = Int(max(0, (due - now) * 1e9).rounded(.up))
                 enqueue(model: model, delay: .nanoseconds(remainingNS))
-            }
+            })
         }
 
         private func reset(model: ReplicaModel) {
@@ -795,7 +796,7 @@ private final class ReplayRead: @unchecked Sendable {
             returned = nil
             firstRead = nil
             observed = nil
-            commitOffsetMS = nil
+            anchor = nil
             armedAt = nil
             wake = nil
             submission = nil
@@ -931,6 +932,16 @@ private final class ReplayRead: @unchecked Sendable {
             let request = try #require(stages.first { $0.name == "loadRequested" })
             let transport = try #require(stages.first { $0.name == "transportRequested" })
             #expect(request.mainThread && transport.mainThread)
+            if let anchor {
+                let armedAt = try #require(armedAt)
+                let anchorTime = anchor.stage == .transportCommitted ? commit : request.uptimeSeconds
+                #expect(due == anchorTime + Double(anchor.offsetMS) / 1000)
+                #expect(anchorTime <= armedAt && armedAt <= handled)
+                let name = anchor.stage == .transportCommitted ? "commit" : "deck"
+                let lag = anchor.stage == .transportCommitted ? "armedAfterCommitMS" : "armedAfterRequestMS"
+                print("Mac cue \(name) anchor load=\(load) targetMS=\(anchor.offsetMS) "
+                    + "\(lag)=\((armedAt - anchorTime) * 1000)")
+            }
             print("Mac cue phases load=\(load) callMS=\((returned - handled) * 1000) "
                 + "readMS=\((firstRead - due) * 1000) changeMS=\((observed - firstRead) * 1000) "
                 + "requestMS=\((request.uptimeSeconds - start) * 1000) "
@@ -943,13 +954,6 @@ private final class ReplayRead: @unchecked Sendable {
                     + "observerMS=\((observed - handled) * 1000)")
             } else if timing == .commitWindow {
                 #expect(due < end)
-                if let commitOffsetMS {
-                    let armedAt = try #require(armedAt)
-                    #expect(due == commit + Double(commitOffsetMS) / 1000)
-                    #expect(commit <= armedAt && armedAt <= handled)
-                    print("Mac cue commit anchor load=\(load) targetMS=\(commitOffsetMS) "
-                        + "armedAfterCommitMS=\((armedAt - commit) * 1000)")
-                }
                 print("Mac cue commit window load=\(load) dueAfterCommitMS=\((due - commit) * 1000) "
                     + "handlerAfterCommitMS=\((handled - commit) * 1000) "
                     + "observerAfterCommitMS=\((observed - commit) * 1000) afterWrites=\(observed > end)")
@@ -2217,7 +2221,13 @@ private enum ReplayBrowserStart: String {
                 try #require(timing == .commitWindow && firstCommitDeadlineMS == nil && (1...500).contains(milliseconds))
                 return milliseconds
             }
-            let clockedSelectionCue = clockedAudio != nil && timing == .fixed
+            let cueAfterDeckRequestMS = try environment["TDJ_MIX_REPLAY_CUE_AFTER_DECK_REQUEST_MS"].map { value in
+                let milliseconds = try #require(Int(value))
+                try #require(timing == .fixed && clockedAudio != nil && (1...500).contains(milliseconds))
+                print("Mac replay deck request cue ms=\(milliseconds)")
+                return milliseconds
+            }
+            let clockedSelectionCue = clockedAudio != nil && timing == .fixed && cueAfterDeckRequestMS == nil
             let fixedSelectionMS = try environment["TDJ_MIX_REPLAY_SELECTION_CUE_MS"].map { value in
                 let milliseconds = try #require(Int(value))
                 try #require(clockedSelectionCue && (1...500).contains(milliseconds))
@@ -2225,10 +2235,10 @@ private enum ReplayBrowserStart: String {
                 return milliseconds
             }
             let cueDispatch = try environment["TDJ_MIX_REPLAY_CUE_DISPATCH"].map { value in
-                try #require(cueAfterCommitMS != nil || clockedSelectionCue)
+                try #require(cueAfterCommitMS != nil || cueAfterDeckRequestMS != nil || clockedSelectionCue)
                 return try #require(ReplayCueDispatch(rawValue: value))
             }
-            try #require(clockedAudio == nil || ((cueAfterCommitMS != nil || clockedSelectionCue) && cueDispatch != nil))
+            try #require(clockedAudio == nil || cueDispatch != nil)
             let cue = timing.map {
                 ReplayCueProbe(
                     timing: $0, sourceDelayMS: sourceWaitMS ?? 0, firstCommitDeadlineMS: firstCommitDeadlineMS,
@@ -2397,12 +2407,16 @@ private enum ReplayBrowserStart: String {
                 defer { refresh?.cancel() }
                 layoutProbe?.begin()
                 if let cueAfterCommitMS, let cue {
-                    cue.armAfterCommit(model: model, offsetMS: cueAfterCommitMS)
+                    cue.arm(model: model, after: .transportCommitted, offsetMS: cueAfterCommitMS)
+                } else if let cueAfterDeckRequestMS, let cue {
+                    cue.arm(model: model, after: .loadRequested, offsetMS: cueAfterDeckRequestMS)
                 } else if timing?.refreshNumber == nil {
                     cue?.schedule(model: model, pass: pass, prepared: clockedSelectionCue)
                 }
                 defer {
-                    if cueAfterCommitMS != nil { model.performanceHealth.replayLoadCommit = nil }
+                    if cueAfterCommitMS != nil || cueAfterDeckRequestMS != nil {
+                        model.performanceHealth.replayLoadAnchor = nil
+                    }
                 }
                 #if DEBUG
                     catalogueBrowse?.beginLoad()
