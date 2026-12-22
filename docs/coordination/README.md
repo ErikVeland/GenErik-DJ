@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, tablet workspace placement.** Both layouts matched all 12 captures and kept peer audio exact across 48 private mix loads. Direct placement delayed both early selection callbacks and added two late repeat cues. Keep the current tablet stack. [R1417](r1417-tablet-workspace-placement.md)
+
 **23 December, pending detail redraws.** All 12 private mix loads evaluated the pending detail once. The header change caused no extra evaluation in either mode. The current Mac replay still waited up to 20.51 ms between the pending mount and the first callback. [R1416](r1416-pending-detail-reuse.md)
 
 **23 December, Music deck clock.** The pending time row follows the requested start until transport accepts the load. The private R1235 replay showed 0:00 at handoff in both fixed runs. [R1415](r1415-pending-deck-clocks.md)
