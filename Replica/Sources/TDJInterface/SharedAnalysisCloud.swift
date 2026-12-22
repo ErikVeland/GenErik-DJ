@@ -195,12 +195,50 @@ struct PendingSharedArrangement: Sendable {
             try? FileManager.default.removeItem(at: file(name))
         }
     }
+
+    func removeRecovered(_ result: SharedTrackArrangement.Resolution) {
+        let url = file(result.recordName)
+        guard (try? Data(contentsOf: url, options: .mappedIfSafe)) == result.source else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func cache(for result: SharedTrackArrangement.Resolution) -> ArrangementCache {
+        ArrangementCache(
+            version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
+            configuration: track.analysis.configurationID, context: .init(track: track),
+            arrangement: result.arrangement, automaticCues: [:],
+            rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id,
+            migratedFromVersion: result.version == MusicalStructureAnalyzer.version ? nil : result.version)
+    }
 }
 
 extension ReplicaModel {
     static let useGlobalAnalysisKey = "useGlobalAnalysis"
     static let includeOtherDownloadsKey = "globalAnalysisIncludeOtherDownloads"
     static let contributeGlobalAnalysisKey = "contributeGlobalAnalysis"
+
+    func recoverPendingLibraryArrangement(track: Track, enabled: @escaping () -> Bool) async throws -> ArrangementCache? {
+        let pending = PendingSharedArrangement(root: store.root, track: track)
+        guard let owner = libraryAnalysisOwner, !pending.needsRhythm else { return nil }
+        func jobIsCurrent() -> Bool {
+            enabled() && !nativeMusic.closed && !nativeMusic.backgrounded && libraryAnalysisOwner == owner
+                && nativeMusic.activeTrackID == track.id
+        }
+        guard jobIsCurrent(), cloudPlaybackIsIdle, !loaded.values.contains(track.id) else { return nil }
+        let workGate = playback.core.performanceWorkGate
+        let result = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { _ in try pending.resolve([:]) }
+        guard let result, jobIsCurrent() else { return nil }
+        guard let saved = try await saveSharedArrangement(pending.cache(for: result), track: track,
+                                                          libraryJobIsCurrent: jobIsCurrent)
+        else { return nil }
+        try Task.checkCancellation()
+        if jobIsCurrent() {
+            await cloudFiles.run {
+                if !workGate.isProtected { pending.removeRecovered(result) }
+            }
+        }
+        return saved
+    }
 
     func refreshSharedAnalysisTotal() {
         guard sharedAnalysisTotalTask == nil, !storeAccess.hasActivePerformance,
@@ -407,14 +445,8 @@ extension ReplicaModel {
             else { continue }
             try Task.checkCancellation()
             guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-            let cache = ArrangementCache(
-                version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
-                configuration: track.analysis.configurationID, context: .init(track: track),
-                arrangement: result.arrangement, automaticCues: [:],
-                rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id,
-                migratedFromVersion: result.version == MusicalStructureAnalyzer.version ? nil : result.version)
             do {
-                try await saveSharedArrangement(cache, track: track)
+                try await saveSharedArrangement(pending.cache(for: result), track: track)
             } catch {
                 guard !Task.isCancelled, canReadSharedAnalysis, version == musicLibraryCatalogVersion,
                     !sharedAnalysisTrackIsProtected(track.id) else { throw error }

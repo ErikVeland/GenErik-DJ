@@ -362,6 +362,12 @@ func sharedCatalogueRecoversAnUpgradedOpeningAfterWaveformRepair(version: Int) a
     try await checkLateRhythm(version: version, saved: .original, waveform: .damaged, offline: true, olderRhythm: true)
 }
 
+@Test(arguments: [6, 8]) @MainActor
+func libraryRecoversAnUpgradedOpeningWithoutOpeningAudio(version: Int) async throws {
+    try await checkLateRhythm(version: version, saved: .original, waveform: .damaged,
+                              olderRhythm: true, libraryRecovery: true)
+}
+
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRecoversSectionsAfterTheDeckWriteFails(version: Int, offline: Bool) async throws {
     try await checkSharedWriteFailure(version: version, offline: offline, partial: false)
@@ -457,7 +463,7 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
 
 @MainActor private func checkLateRhythm(
     version: Int, saved: SavedOpening, waveform: RecoveryWaveform = .none, offline: Bool = false,
-    interrupted: Bool = false, olderRhythm: Bool = false
+    interrupted: Bool = false, olderRhythm: Bool = false, libraryRecovery: Bool = false
 ) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -637,23 +643,27 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
                 enabled = true
             }
         }
-        let retryStart = Date()
-        try await restarted.checkSharedAnalysisCatalogue(
-            includeOtherDownloads: { false }, enabled: { true }
-        ) { names in
-            #expect(!names.contains(rhythm))
-            if offline { throw URLError(.notConnectedToInternet) }
-            return [:]
-        }
-        if offline {
-            #expect(restarted.sharedAnalysisRetryAt >= retryStart.addingTimeInterval(300))
-            #expect(!FileManager.default.fileExists(atPath: cursor.path))
-            #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).isEmpty)
-            restarted.sharedAnalysisRetryAt = .distantPast
-            try await restarted.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { _ in
+        if libraryRecovery {
+            try await checkPendingLibraryRecovery(model: restarted, track: stored, cursor: cursor)
+        } else {
+            let retryStart = Date()
+            try await restarted.checkSharedAnalysisCatalogue(
+                includeOtherDownloads: { false }, enabled: { true }
+            ) { names in
+                #expect(!names.contains(rhythm))
+                if offline { throw URLError(.notConnectedToInternet) }
                 return [:]
             }
-            #expect(try Data(contentsOf: cursor) == Data("0".utf8))
+            if offline {
+                #expect(restarted.sharedAnalysisRetryAt >= retryStart.addingTimeInterval(300))
+                #expect(!FileManager.default.fileExists(atPath: cursor.path))
+                #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).isEmpty)
+                restarted.sharedAnalysisRetryAt = .distantPast
+                try await restarted.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { _ in
+                    return [:]
+                }
+                #expect(try Data(contentsOf: cursor) == Data("0".utf8))
+            }
         }
         await restarted.finishForShutdown()
         let vault = try CloudPreparationVault(root: root.appendingPathComponent("RecoveryVersions"))
@@ -675,6 +685,30 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
     #expect(saved.arrangement.sections.count == 2)
     #expect(saved.automaticCues?[1]?.frame == 44100)
     #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).isEmpty)
+}
+
+@MainActor private func checkPendingLibraryRecovery(model: ReplicaModel, track: Track, cursor: URL) async throws {
+    let position = try Data(contentsOf: cursor)
+    let retry = Date().addingTimeInterval(300)
+    model.sharedAnalysisRetryAt = retry
+    model.libraryAnalysisOwner = UUID()
+    model.nativeMusic.activeTrackID = track.id
+    defer {
+        model.libraryAnalysisOwner = nil
+        model.nativeMusic.activeTrackID = nil
+    }
+    let file = model.arrangementURL(track.id)
+    let old = try Data(contentsOf: file)
+    let pending = PendingSharedArrangement(root: model.store.root, track: track)
+    #expect(try await model.prepareLibraryArrangement(track: track, source: nil, useSavedSharedReply: { false }) == nil)
+    model.preparingPlayback.insert(.b)
+    #expect(try await model.prepareLibraryArrangement(track: track, source: nil, useSavedSharedReply: { true }) == nil)
+    model.preparingPlayback.remove(.b)
+    #expect(try Data(contentsOf: file) == old && pending.hasSavedReply)
+    let recovered = try await model.prepareLibraryArrangement(track: track, source: nil, useSavedSharedReply: { true })
+    try #require(recovered != nil)
+    #expect(try Data(contentsOf: cursor) == position)
+    #expect(model.sharedAnalysisRetryAt == retry && !pending.hasSavedReply)
 }
 
 func sharedCatalogueTestReplies(

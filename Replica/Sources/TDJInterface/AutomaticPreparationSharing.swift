@@ -157,8 +157,10 @@ extension ReplicaModel {
         try await saveSharedArrangement(incoming, track: track)
     }
 
-    func saveSharedArrangement(_ incoming: ArrangementCache, track: Track) async throws {
-        guard incoming.arrangement.isValid(fileEnd: Double(track.analysis.frameCount)) else { return }
+    @discardableResult func saveSharedArrangement(
+        _ incoming: ArrangementCache, track: Track, libraryJobIsCurrent: (() -> Bool)? = nil
+    ) async throws -> ArrangementCache? {
+        guard incoming.arrangement.isValid(fileEnd: Double(track.analysis.frameCount)) else { return nil }
         await arrangementWriters[track.id]?.flush()
         try Task.checkCancellation()
         let url = arrangementURL(track.id)
@@ -171,7 +173,7 @@ extension ReplicaModel {
             previous.migratedFromVersion == nil || incoming.migratedFromVersion != nil,
             previous.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
         {
-            return
+            return previous
         }
         let saved = await nativeMusic.files.run {
             var candidate = incoming
@@ -181,25 +183,30 @@ extension ReplicaModel {
             return candidate
         }
         try Task.checkCancellation()
-        guard cloudPlaybackIsIdle, !sharedAnalysisTrackIsProtected(track.id), nativeMusic.loadOwners.isEmpty,
+        guard cloudPlaybackIsIdle, !loaded.values.contains(track.id), nativeMusic.loadOwners.isEmpty,
+            libraryJobIsCurrent?() ?? (nativeMusic.activeTrackID != track.id),
             let current = library.track(id: track.id),
             incoming.isUsable(for: current.analysis, context: .init(track: current))
         else {
             throw CancellationError()
         }
-        guard saved.arrangement.isValid(fileEnd: Double(current.analysis.frameCount)) else { return }
+        guard saved.arrangement.isValid(fileEnd: Double(current.analysis.frameCount)) else { return nil }
         let store = store
         let performance = performance
+        let workGate = playback.core.performanceWorkGate
         try await nativeMusic.arrangementFiles.run {
             Result {
+                if workGate.isProtected { throw CancellationError() }
                 if previous != nil {
                     let history = try CloudPreparationVault(root: store.root.appendingPathComponent("RecoveryVersions"))
                     try history.retain(
                         CloudPreparationVault.capture(store: store, track: track, performance: performance))
                 }
+                if workGate.isProtected { throw CancellationError() }
                 try saved.write(to: url)
             }
         }.get()
         discardUnloadedArrangement(track.id)
+        return saved
     }
 }

@@ -109,7 +109,8 @@
                 try #require(!waiting.isEmpty && tracks.allSatisfy { $0.analysis.deepBeatAnalysis != nil })
                 let retry = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
                 retry.musicLibraryCatalog = catalog
-                if ProcessInfo.processInfo.environment["TDJ_POOL_REPAIR_OFFLINE"] == "1" {
+                let libraryRecovery = ProcessInfo.processInfo.environment["TDJ_POOL_REPAIR_LIBRARY"] == "1"
+                if libraryRecovery || ProcessInfo.processInfo.environment["TDJ_POOL_REPAIR_OFFLINE"] == "1" {
                     let index = try #require(tracks.firstIndex { track in
                         let prefix = CloudPreparationVault.digest(Data(track.id.utf8)) + "."
                         return waiting.contains { $0.hasPrefix(prefix) }
@@ -142,16 +143,30 @@
                         retry.sharedAnalysisRetryAt = .distantPast
                         print("Damaged waveform deferred index=\(index) pending=\(waiting.count)")
                     }
-                    try await retry.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) {
-                        requested in
-                        #expect(requested.contains(where: names.contains))
-                        throw URLError(.notConnectedToInternet)
+                    if libraryRecovery {
+                        let retryAt = Date().addingTimeInterval(300)
+                        retry.sharedAnalysisRetryAt = retryAt
+                        retry.libraryAnalysisOwner = UUID()
+                        retry.nativeMusic.activeTrackID = track.id
+                        let saved = try await retry.prepareLibraryArrangement(
+                            track: track, source: nil, useSavedSharedReply: { true })
+                        try #require(saved != nil)
+                        #expect(retry.sharedAnalysisRetryAt == retryAt)
+                        retry.libraryAnalysisOwner = nil
+                        retry.nativeMusic.activeTrackID = nil
+                    } else {
+                        try await retry.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) {
+                            requested in
+                            #expect(requested.contains(where: names.contains))
+                            throw URLError(.notConnectedToInternet)
+                        }
+                        #expect(retry.sharedAnalysisRetryAt > Date())
                     }
                     #expect(try Data(contentsOf: cursor) == position)
-                    #expect(retry.sharedAnalysisRetryAt > Date())
                     let remaining = try files.contentsOfDirectory(atPath: pending.path)
                     #expect(remaining.count < waiting.count)
-                    print("Offline repair index=\(index) remaining=\(remaining.count)")
+                    let path = libraryRecovery ? "Local library repair" : "Offline repair"
+                    print("\(path) index=\(index) remaining=\(remaining.count)")
                     try Data("0".utf8).write(to: cursor, options: .atomic)
                 }
                 try await scan(retry, prefix: nil)

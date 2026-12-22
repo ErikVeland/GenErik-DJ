@@ -126,7 +126,11 @@ extension ReplicaModel {
             && cache.automaticCues != nil
     }
 
-    func prepareLibraryArrangement(track: Track, source: URL?) async throws -> ArrangementCache? {
+    func prepareLibraryArrangement(
+        track: Track, source: URL?, useSavedSharedReply: @escaping () -> Bool = {
+            UserDefaults.standard.bool(forKey: ReplicaModel.useGlobalAnalysisKey)
+        }
+    ) async throws -> ArrangementCache? {
         let analysis = track.analysis
         let context = MusicalStructureContext(track: track)
         let previous: ArrangementCache?
@@ -142,6 +146,12 @@ extension ReplicaModel {
             AnalysisMeasurement.current?.update { $0.source = "structureCache" }
             showLibraryArrangement(previous, track: track)
             return previous
+        }
+        let usableCache = previous?.isUsable(for: analysis, context: context) == true && previous?.automaticCues != nil
+        if !usableCache, let recovered = try await recoverPendingLibraryArrangement(track: track, enabled: useSavedSharedReply) {
+            AnalysisMeasurement.current?.cacheHit("structureAndCues")
+            AnalysisMeasurement.current?.update { $0.source = "savedSharedArrangement" }
+            return recovered
         }
 
         var value: TrackArrangement
