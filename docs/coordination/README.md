@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, waveform index and cue timing.** All eight traced first loads with immediate Music replies accepted the cue before the full index request. With the normal worker, the exact overview drew 3.82 to 5.13 ms after the loaded view mounted with all bins. All 56 private loads kept peer audio exact. [R1419](r1419-waveform-index-draw-timing.md)
+
 **23 December, waveform index storage.** The 64-minute mix index shares the track’s bins and saves 4.66 MB of separate storage. All 5,621 reference columns matched. The peer loop matched across all 64 private loads. [R1418](r1418-shared-waveform-index-bins.md)
 
 **23 December, tablet workspace placement.** Both layouts matched all 12 captures and kept peer audio exact across 48 private mix loads. Direct placement delayed both early selection callbacks and added two late repeat cues. Keep the current tablet stack. [R1417](r1417-tablet-workspace-placement.md)
