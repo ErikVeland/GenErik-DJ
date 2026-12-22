@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, saved arrangement recovery.** [R1375](r1375-arrangement-source-recovery.md) saves verified replacement sections when the older section file belongs to different audio. The private replay reopened 152 arrangements and kept the other recording's file in recovery.
+
 **22 December, browser dismissal ownership.** [R1374](r1374-browser-selection-dismissal.md) keeps a newer browser highlight when an earlier Music load finishes. Both held-source cases kept the browser open and played the queued start.
 
 **22 December, pending Music waveform.** [R1373](r1373-pending-music-waveform.md) switches the pending waveform when Music opens a different recording under the same library ID. The Mac regression holds registration and verifies the new opening, saved grid and corrected key.

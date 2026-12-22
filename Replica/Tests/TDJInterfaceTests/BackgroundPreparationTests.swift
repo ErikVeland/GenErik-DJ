@@ -860,7 +860,8 @@ func structureCancelsForPowerOrHeatAndResumesWithoutRepeatingMatching(heat: Bool
     await model.finishForShutdown()
 }
 
-@Test @MainActor func sharedArrangementKeepsLockedSectionsAndManualGrid() async throws {
+@Test(arguments: [true, false]) @MainActor
+func sharedArrangementRetainsCorrectionsOnlyForTheSameAudio(sameAudio: Bool) async throws {
     let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: workspace) }
     let store = try WorkspaceStore(root: workspace)
@@ -871,26 +872,50 @@ func structureCancelsForPowerOrHeatAndResumesWithoutRepeatingMatching(heat: Bool
         tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
     var track = try Track(title: "Song", mediaFilename: "fixture.caf", analysis: analysis)
     track.preparation.gridIsManual = true
+    track.preparation.grid = try BeatGrid(bpm: 123, anchorFrame: 321, sampleRate: analysis.sampleRate)
+    track.preparation.correctedKey = .init(tonic: 2, mode: .minor)
     var snapshot = LibrarySnapshot()
     snapshot.tracks = [track]
     try store.save(snapshot)
     let model = try ReplicaModel(root: workspace, playback: PlaybackController(offline: true))
+    let manualCue = PerformanceCue(frame: 88_200, kind: .cue)
+    model.performance.cues[track.id] = [7: manualCue]
+    await model.flushPerformanceWrites()
     let section = ArrangementSection(start: 0, end: 441000, role: .verse, name: "Saved section", locked: true)
     let old = ArrangementCache(
-        version: MusicalStructureAnalyzer.version - 1, content: analysis.contentSHA256, configuration: "fixture",
+        version: MusicalStructureAnalyzer.version - 1,
+        content: sameAudio ? analysis.contentSHA256 : String(repeating: "b", count: 64), configuration: "fixture",
         arrangement: .init(sections: [section], landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
     try old.write(to: model.arrangementURL(track.id))
+    let previousBytes = try Data(contentsOf: model.arrangementURL(track.id))
 
     let incoming = ArrangementCache(
         version: MusicalStructureAnalyzer.version, content: analysis.contentSHA256, configuration: "fixture",
         context: .init(track: track),
         arrangement: .init(sections: [.init(start: 0, end: 441000, role: .intro)], landmarks: [],
             musicalEnd: 441000, rhythmicEnd: nil))
-    try await model.saveSharedArrangement(incoming, track: track)
+    let adopted = try #require(try await model.saveSharedArrangement(incoming, track: track))
 
     let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(track.id)))
-    #expect(saved.arrangement.sections == [section])
-    #expect(saved.automaticCues?[0]?.sectionName == "Saved section")
+    let expectedSection = try #require(sameAudio ? section : incoming.arrangement.sections.first)
+    #expect(saved.arrangement.sections == [expectedSection])
+    #expect(saved.automaticCues?[0]?.sectionName == expectedSection.label)
+    #expect(saved.arrangement == adopted.arrangement)
     #expect(model.library.track(id: track.id)?.preparation == track.preparation)
+    #expect(model.performance.cues[track.id] == [7: manualCue])
+    let persisted = try PerformancePreparation.load(from: workspace.appendingPathComponent("performance.json"))
+    #expect(persisted.cues[track.id] == [7: manualCue])
+    let history = try CloudPreparationVault(root: workspace.appendingPathComponent("RecoveryVersions"))
+    if sameAudio {
+        let revision = try #require(try history.list().first)
+        #expect(try history.read(revision.id).arrangement == previousBytes)
+    } else {
+        #expect(try history.list().isEmpty)
+        let retained = CloudPreparationVault.arrangementURL(
+            root: history.root, trackID: CloudPreparationVault.digest(previousBytes))
+        #expect(try Data(contentsOf: retained) == previousBytes)
+    }
+    let repeated = try #require(try await model.saveSharedArrangement(incoming, track: track))
+    #expect(repeated.arrangement == saved.arrangement)
     await model.finishForShutdown()
 }

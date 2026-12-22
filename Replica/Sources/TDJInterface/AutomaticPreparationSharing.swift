@@ -160,18 +160,31 @@ extension ReplicaModel {
     @discardableResult func saveSharedArrangement(
         _ incoming: ArrangementCache, track: Track, libraryJobIsCurrent: (() -> Bool)? = nil
     ) async throws -> ArrangementCache? {
-        guard incoming.arrangement.isValid(fileEnd: Double(track.analysis.frameCount)) else { return nil }
+        guard CloudPreparationArchive.hasAudioIdentity(track),
+            incoming.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
+        else { return nil }
         await arrangementWriters[track.id]?.flush()
         try Task.checkCancellation()
         let url = arrangementURL(track.id)
-        let previous = await nativeMusic.arrangementFiles.run {
-            (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(ArrangementCache.self, from: $0) }
+        let readPrevious: @Sendable () throws -> Data? = {
+            do { return try Data(contentsOf: url) }
+            catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
         }
+        let (previousBytes, previous) = try await nativeMusic.arrangementFiles.run {
+            Result {
+                let bytes = try readPrevious()
+                let decoded = bytes.flatMap { try? JSONDecoder().decode(ArrangementCache.self, from: $0) }
+                let matching = decoded.flatMap { cache in
+                    cache.content == track.analysis.contentSHA256
+                        && cache.arrangement.isValid(fileEnd: Double(track.analysis.frameCount)) ? cache : nil
+                }
+                return (bytes, matching)
+            }
+        }.get()
         if let previous,
             previous.isUsable(for: track.analysis, context: .init(track: track)),
             previous.automaticCues != nil,
-            previous.migratedFromVersion == nil || incoming.migratedFromVersion != nil,
-            previous.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
+            previous.migratedFromVersion == nil || incoming.migratedFromVersion != nil
         {
             return previous
         }
@@ -186,6 +199,7 @@ extension ReplicaModel {
         guard cloudPlaybackIsIdle, !loaded.values.contains(track.id), nativeMusic.loadOwners.isEmpty,
             libraryJobIsCurrent?() ?? (nativeMusic.activeTrackID != track.id),
             let current = library.track(id: track.id),
+            CloudPreparationArchive.hasAudioIdentity(current),
             incoming.isUsable(for: current.analysis, context: .init(track: current))
         else {
             throw CancellationError()
@@ -196,11 +210,20 @@ extension ReplicaModel {
         let workGate = playback.core.performanceWorkGate
         try await nativeMusic.arrangementFiles.run {
             Result {
-                if workGate.isProtected { throw CancellationError() }
-                if previous != nil {
-                    let history = try CloudPreparationVault(root: store.root.appendingPathComponent("RecoveryVersions"))
-                    try history.retain(
-                        CloudPreparationVault.capture(store: store, track: track, performance: performance))
+                guard !workGate.isProtected, try readPrevious() == previousBytes else { throw CancellationError() }
+                if let previousBytes {
+                    let recovery = store.root.appendingPathComponent("RecoveryVersions", isDirectory: true)
+                    if previous != nil {
+                        let history = try CloudPreparationVault(root: recovery)
+                        try history.retain(
+                            CloudPreparationVault.capture(store: store, track: current, performance: performance))
+                    } else {
+                        let retained = CloudPreparationVault.arrangementURL(
+                            root: recovery, trackID: CloudPreparationVault.digest(previousBytes))
+                        try FileManager.default.createDirectory(
+                            at: retained.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try previousBytes.write(to: retained, options: .atomic)
+                    }
                 }
                 if workGate.isProtected { throw CancellationError() }
                 try saved.write(to: url)
