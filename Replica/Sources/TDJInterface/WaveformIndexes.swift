@@ -48,6 +48,7 @@ struct WaveformIndexKey: Hashable, Sendable {
 actor WaveformIndexes {
     static let shared = WaveformIndexes()
     private static let openingBins = 128
+    private static let maximumViewportBins = 512
 
     nonisolated static func coversOpening(_ analysis: AudioAnalysis, visibleSeconds: Double) -> Bool {
         // The playhead is at frame zero. Keep one extra bin for interpolation at the right edge.
@@ -57,7 +58,8 @@ actor WaveformIndexes {
 
     nonisolated static func visible(
         _ analysis: AudioAnalysis, nativeFingerprint: String? = nil, prepared: (WaveformIndexKey, WaveformRangeIndex)?,
-        snapshots: [WaveformIndexKey: WaveformRangeIndex] = [:], readyIndexes: WaveformIndexes? = nil
+        snapshots: [WaveformIndexKey: WaveformRangeIndex] = [:], readyIndexes: WaveformIndexes? = nil,
+        viewport: (left: Double, span: Double)? = nil
     ) -> WaveformRangeIndex {
         let key = WaveformIndexKey(analysis, nativeFingerprint: nativeFingerprint)
         if let index = snapshots[key] { return index }
@@ -67,11 +69,18 @@ actor WaveformIndexes {
         if let index = readyIndexes?.readyIndex(for: key) {
             return index
         }
-        if let prepared, prepared.0.hasSameSource(as: key) {
-            return prepared.1
+        let previous = prepared.flatMap { $0.0.hasSameSource(as: key) ? $0.1 : nil }
+        if let viewport, viewport.left.isFinite, viewport.span.isFinite, viewport.span > 0 {
+            let bin = Double(max(1, analysis.waveformFramesPerBin))
+            let count = Double(analysis.waveform.count)
+            // Include one neighbouring bin on each edge for interpolation.
+            let first = Int(max(0, min(count, floor(viewport.left / bin) - 1)))
+            let end = Int(max(0, min(count, ceil((viewport.left + viewport.span) / bin) + 1)))
+            if end > (previous?.count ?? openingBins), (1...maximumViewportBins).contains(end - first) {
+                return WaveformRangeIndex(window: analysis.waveform[first..<end])
+            }
         }
-        // Keep an opening visible while the full index prepares off the UI thread.
-        return WaveformRangeIndex(Array(analysis.waveform.prefix(openingBins)))
+        return previous ?? WaveformRangeIndex(window: analysis.waveform.prefix(openingBins))
     }
     private let worker: DispatchQueue
     private struct Cache {

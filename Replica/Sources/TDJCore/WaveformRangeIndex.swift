@@ -19,11 +19,19 @@ public struct WaveformRangeIndex: Sendable {
         }
     }
     public let count: Int
+    let startIndex: Int
+    var endIndex: Int { startIndex + count }
     private let nodes: [Extent]
     private let groups: Int
     public var storageBytes: Int { nodes.count * MemoryLayout<Extent>.stride }
+
     public init(_ bins: [WaveformBin]) {
+        self.init(window: bins[...])
+    }
+
+    package init(window bins: ArraySlice<WaveformBin>) {
         count = bins.count
+        startIndex = bins.startIndex
         // Store the exact bins after a binary tree of four-bin groups.
         let size = (bins.count + 3) / 4
         groups = size
@@ -48,8 +56,8 @@ public struct WaveformRangeIndex: Sendable {
         nodes = tree
     }
     public func extent(from lower: Int, to upper: Int) -> Extent {
-        var low = max(0, min(count, lower))
-        var high = max(0, min(count, upper))
+        var low = max(startIndex, min(endIndex, lower)) - startIndex
+        var high = max(startIndex, min(endIndex, upper)) - startIndex
         let start = 2 * groups
         if high == low + 1 { return nodes[start + low] }
         var result = Extent()

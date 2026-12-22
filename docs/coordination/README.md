@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, detail waveform during an index read.** A detail view draws the visible passage from bins already in memory. All 18 private mix raster checks matched the full index, and all 48 playback loads kept the peer loop exact. [R1405](r1405-visible-waveform-before-index.md)
+
 **23 December, browser resize during a mix load.** The browser now keeps an active drag through the deck handoff. All eight private mix loads preserved the drag. The slowest first callback during a drag fell from 36.54 to 20.61 ms. [R1404](r1404-browser-resize-ownership.md)
 
 **23 December, interrupted library preparation.** The idle queue keeps a cancelled job eligible for retry. All 18 private R1235 recordings recovered from saved replies without a second audio request. [R1403](r1403-retry-interrupted-library-preparation.md)

@@ -1303,7 +1303,8 @@ struct WaveformView: View, Equatable {
                 let index = WaveformIndexes.visible(
                     a, nativeFingerprint: track.nativeAudioFingerprint, prepared: request == nil ? nil : prepared,
                     snapshots: snapshotIndexes,
-                    readyIndexes: request == nil ? nil : .shared)
+                    readyIndexes: request == nil ? nil : .shared,
+                    viewport: (left: left, span: span))
                 WaveformView.draw(
                     WaveformLayers(
                         index: index, framesPerBin: a.waveformFramesPerBin, left: left, span: span, width: columns,

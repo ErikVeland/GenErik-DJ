@@ -24,20 +24,22 @@ public struct WaveformLayers: Sendable, Equatable {
         let perPixel = max(1e-9, span / Double(width))
         let bin = Double(max(1, framesPerBin))
         let half = max(0, height) / 2 * Self.headroom
+        let start = index.startIndex
+        let end = index.endIndex
         var columns: [Column] = []
         columns.reserveCapacity(width)
         for x in 0..<width {
-            let low = max(0, Int(floor((left + Double(x) * perPixel) / bin)))
+            let low = max(start, Int(floor((left + Double(x) * perPixel) / bin)))
             // Later pixels cannot reach the decoded audio once this pixel starts past it.
-            if low >= index.count { break }
-            let high = min(index.count, Int(ceil((left + Double(x + 1) * perPixel) / bin)))
+            if low >= end { break }
+            let high = min(end, Int(ceil((left + Double(x + 1) * perPixel) / bin)))
             guard low < high else { continue }
             let extent: WaveformRangeIndex.Extent
             // Narrower than one bin: interpolate between bin centres so edges are continuous.
             if perPixel < bin {
                 let position = (left + (Double(x) + 0.5) * perPixel) / bin - 0.5
-                let lower = max(0, min(index.count - 1, Int(floor(position))))
-                let upper = min(index.count - 1, lower + 1)
+                let lower = max(start, min(end - 1, Int(floor(position))))
+                let upper = min(end - 1, lower + 1)
                 let t = Float(max(0, min(1, position - Double(lower))))
                 let a = index.extent(from: lower, to: lower + 1)
                 let b = index.extent(from: upper, to: upper + 1)

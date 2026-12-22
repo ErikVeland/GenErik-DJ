@@ -548,6 +548,34 @@ private func displayAnalysis(
     #expect(firstDraw.count == 800)
 }
 
+@Test func waveformDrawsTheVisiblePassageBeforeTheFullIndexIsReady() {
+    let binCount = 1_200
+    let analysis = displayAnalysis(count: 0, frameCount: Int64(binCount * 480))
+        .replacingWaveform((0..<binCount).map { index in
+            let level = Float((index * 13) % 97) / 100
+            return WaveformBin(minimum: -level, maximum: level * 0.9, rms: level / 2)
+        })
+    let full = WaveformRangeIndex(analysis.waveform)
+    let partial = (WaveformIndexKey(analysis.replacingWaveform(Array(analysis.waveform.prefix(200)))),
+                   WaveformRangeIndex(Array(analysis.waveform.prefix(200))))
+    for left in [-60_000.0, 959.5, 213_216.25, Double(analysis.frameCount) - 60_000] {
+        let span = 120_000.0
+        for stored in [nil, partial] {
+            let preview = WaveformIndexes.visible(analysis, prepared: stored, viewport: (left, span))
+            #expect(preview.count <= 512)
+            for width in [73, 1504] {
+                let pending = WaveformLayers(index: preview, framesPerBin: analysis.waveformFramesPerBin,
+                                             left: left, span: span, width: width, height: 96)
+                let exact = WaveformLayers(index: full, framesPerBin: analysis.waveformFramesPerBin,
+                                           left: left, span: span, width: width, height: 96)
+                #expect(pending == exact, "Visible from frame \(left), width \(width)")
+            }
+        }
+    }
+    let overview = WaveformIndexes.visible(analysis, prepared: nil, viewport: (0, Double(analysis.frameCount)))
+    #expect(overview.count == 128)
+}
+
 @Test func waveformIndexTrimKeepsTheDrawingWithoutRefillingTheCache() async throws {
     let queue = DispatchQueue(label: "test.waveform-index")
     let indexes = WaveformIndexes(worker: queue)
