@@ -222,7 +222,8 @@ struct BrowserView: View {
             category: category, group: group, suggestionIDs: nil, hintsVersion: model.browserHintsVersion)
     }
     private var activeSongRequest: LibraryBrowserRequest? {
-        guard let retainedLibrary, !model.browserVisible, retainedLibrary.isAtClosedStop else { return request }
+        guard let retainedLibrary, !model.browserVisible, retainedLibrary.isAtClosedStop,
+              model.controlDisplay.hasActiveDeck else { return request }
         #if os(macOS) && DEBUG
             if LibrarySongRequest.replayKeepsClosedRequests { return request }
         #endif

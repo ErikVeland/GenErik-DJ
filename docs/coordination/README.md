@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, closed browser during Play and Stop.** The two-deck tablet browser keeps its clipped layout across six offline playback transitions. All 12 settled workspace captures matched. All 32 private mix loads kept the peer loop exact. [R1407](r1407-closed-browser-playback-layout.md)
+
 **23 December, verified Music opening.** The first 50 waveform bins of the private mix now carry its accepted grid and 168 sections while the saved waveform file waits. All 32 paired Mac loads kept the peer loop exact. [R1406](r1406-verified-opening-timing.md)
 
 **23 December, detail waveform during an index read.** A detail view draws the visible passage from bins already in memory. All 18 private mix raster checks matched the full index, and all 48 playback loads kept the peer loop exact. [R1405](r1405-visible-waveform-before-index.md)

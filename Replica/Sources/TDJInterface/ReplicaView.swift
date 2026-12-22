@@ -316,9 +316,11 @@ private let surface = PerformancePalette.panel
                     let layoutHeight = workspace.deckLayoutHeight(
                         keepHiddenLayout: skipLivePanelAnimation && !fourDecks && !library.panel.isDragging)
                     let hiddenDecks = layoutHeight > workspace.deckArea.height
-                    let keepsBrowserLayout = skipLivePanelAnimation && !fourDecks
+                    let keepsBrowserLayout = usesTabletPanelPolicy && !fourDecks
                     let retainBrowser = keepsBrowserLayout && library.panel.isAtClosedStop
                     let browserHeight = retainBrowser ? library.panel.tabletContentHeight : workspace.libraryArea.height
+                    let browserDisabled = !library.panel.acceptsContentInput && !library.panel.isDragging
+                        && !retainBrowser && !(skipLivePanelAnimation && library.panel.extent == 0)
                     let split = deckSplit.geometry(
                         width: workspace.deckArea.width - 2 * deckInset, height: layoutHeight,
                         handleExtent: handleExtent)
@@ -435,10 +437,8 @@ private let surface = PerformancePalette.panel
                             .frame(
                                 width: workspace.libraryArea.width, height: browserHeight,
                                 alignment: .top
-                            ).clipped().allowsHitTesting(library.panel.acceptsContentInput || library.panel.isDragging).disabled(
-                                !library.panel.acceptsContentInput && !library.panel.isDragging
-                                    && !(skipLivePanelAnimation && library.panel.extent == 0)
-                            ).accessibilityHidden(!library.panel.acceptsContentInput)
+                            ).clipped().allowsHitTesting(library.panel.acceptsContentInput || library.panel.isDragging)
+                            .disabled(browserDisabled).accessibilityHidden(!library.panel.acceptsContentInput)
                         }.offset(y: hiddenDecks ? -layoutHeight : 0)
                             .frame(width: space.size.width, height: workspaceSize.height, alignment: .topLeading)
                             .clipped().animation(
