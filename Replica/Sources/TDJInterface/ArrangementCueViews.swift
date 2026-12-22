@@ -24,7 +24,8 @@ extension ReplicaModel {
         guard pendingNativeSelection[deck] == nil, let track = loadedTrack ?? track(deck),
             let savedArrangement = arrangements[track]
         else { return nil }
-        let arrangement = sectionPresentation(deck: deck, track: track) ?? savedArrangement
+        let readout = sectionReadout(deck: deck, track: track) ?? ArrangementReadout(unindexed: savedArrangement)
+        let arrangement = readout.arrangement
         let state = playbackSnapshot?[deck]
         let slip = state?.fluxEnabled ?? false
         let input = ArrangementCueInput(
@@ -38,7 +39,7 @@ extension ReplicaModel {
         if let cached = arrangementCueCaches[deck], cached.input == input, cached.arrangement == arrangement {
             return cached.timeline
         }
-        let timeline = arrangement.cueTimeline(
+        let timeline = readout.cueTimeline(
             frame: input.frame, continuingFrame: input.continuingFrame, fileEnd: input.fileEnd,
             sampleRate: input.sampleRate, timing: input.timing, reliableGrid: input.reliableGrid,
             rate: input.rate, loopEnd: input.loopEnd, slip: input.slip)

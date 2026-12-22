@@ -13,7 +13,8 @@ struct ArrangementColourRegion {
     let rect: CGRect
     let colour: Color
     static func visible(
-        _ sections: [ArrangementSection], left: Double, span: Double, width: Double, height: Double, origin: Double = 0
+        _ sections: some Collection<ArrangementSection>, left: Double, span: Double, width: Double, height: Double,
+        origin: Double = 0
     ) -> [Self] {
         guard span > 0, width > 0 else { return [] }
         return sections.compactMap { section in
@@ -34,11 +35,11 @@ struct ArrangementColourRegion {
     let waveform: CGRect
     var body: some View {
         Canvas { context, size in
-            guard model.pendingNativeSelection[deck] == nil, let track = model.track(deck) else { return }
-            let sections = model.sectionColourRanges(deck: deck, track: track)
-            guard !sections.isEmpty else { return }
+            guard model.pendingNativeSelection[deck] == nil, let track = model.track(deck),
+                let readout = model.sectionReadout(deck: deck, track: track), !readout.arrangement.sections.isEmpty
+            else { return }
             let position = model.sectionHeaderPosition(deck)
-            if let current = sections.first(where: { $0.start <= position.playhead && position.playhead < $0.end }) {
+            if let current = readout.section(at: position.playhead) {
                 context.fill(
                     Path(CGRect(origin: .zero, size: size)),
                     with: .color(Color(arrangementHex: current.colourHex).opacity(0.08)))
@@ -46,7 +47,8 @@ struct ArrangementColourRegion {
             let span = max(1, visibleSeconds * track.analysis.sampleRate)
             let left = position.viewport - span / 2
             for region in ArrangementColourRegion.visible(
-                sections, left: left, span: span, width: waveform.width, height: size.height,
+                readout.sections(overlapping: left, span: span), left: left, span: span,
+                width: waveform.width, height: size.height,
                 origin: waveform.minX)
             {
                 context.fill(

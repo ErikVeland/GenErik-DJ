@@ -62,7 +62,7 @@ struct SectionColourCache {
     let timing: BeatTiming
     let fileEnd: Double
     let source: TrackArrangement
-    let aligned: TrackArrangement?
+    let aligned: ArrangementReadout?
 }
 
 struct DeckArrangementRead {
@@ -87,17 +87,24 @@ extension ReplicaModel {
     }
 
     func sectionPresentation(deck: DeckID, track: Track, draft: TrackArrangement? = nil) -> TrackArrangement? {
-        guard let source = track.arrangementSource, let arrangement = draft ?? arrangements[source],
+        guard let draft else { return sectionReadout(deck: deck, track: track)?.arrangement }
+        guard track.arrangementSource != nil, let timing = sectionColourTiming(deck: deck, track: track) else {
+            return nil
+        }
+        return draft.barAlignedPresentation(on: timing, fileEnd: Double(track.analysis.frameCount))
+    }
+
+    func sectionReadout(deck: DeckID, track: Track) -> ArrangementReadout? {
+        guard let source = track.arrangementSource, let arrangement = arrangements[source],
             let timing = sectionColourTiming(deck: deck, track: track)
         else { return nil }
         let fileEnd = Double(track.analysis.frameCount)
-        if draft != nil { return arrangement.barAlignedPresentation(on: timing, fileEnd: fileEnd) }
         if let cached = sectionColourCaches[deck], cached.trackID == track.id, cached.timing == timing,
             cached.fileEnd == fileEnd, cached.source == arrangement
         {
             return cached.aligned
         }
-        let aligned = arrangement.barAlignedPresentation(on: timing, fileEnd: fileEnd)
+        let aligned = arrangement.barAlignedPresentation(on: timing, fileEnd: fileEnd).map { ArrangementReadout($0) }
         sectionColourCaches[deck] = .init(
             trackID: track.id, timing: timing, fileEnd: fileEnd, source: arrangement, aligned: aligned)
         return aligned

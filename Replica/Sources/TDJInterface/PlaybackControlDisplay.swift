@@ -208,9 +208,7 @@ extension ReplicaModel {
             let ending = track.flatMap { arrangementCueTimeline(deck: deck, track: $0) }
             display.updateEndingCue(ending.map(ArrangementEndingPresentation.init))
             let header = ending.map { timeline in
-                let colour = sectionColourCaches[deck]?.aligned?.sections.first {
-                    $0.start <= frame && frame < $0.end
-                }?.colourHex
+                let colour = sectionColourCaches[deck]?.aligned?.section(at: frame)?.colourHex
                 return ArrangementHeaderPresentation(timeline: timeline, colour: colour)
             }
             display.updateArrangementHeader(header, markers: ending.flatMap(ArrangementWaveformMarkers.init))

@@ -72,6 +72,67 @@ public struct ArrangementCueTimeline: Sendable {
     public var slip: Bool
 }
 
+/**
+ * Reuses the order of a prepared arrangement for live section lookups.
+ */
+package struct ArrangementReadout: Sendable {
+    package let arrangement: TrackArrangement
+    private let ordered: Bool
+
+    package init(_ arrangement: TrackArrangement) {
+        self.arrangement = arrangement
+        var previousEnd = -Double.infinity
+        ordered = arrangement.sections.allSatisfy { section in
+            guard section.start.isFinite, section.end.isFinite, section.start >= previousEnd,
+                section.end > section.start
+            else { return false }
+            previousEnd = section.end
+            return true
+        }
+    }
+
+    package init(unindexed arrangement: TrackArrangement) {
+        self.arrangement = arrangement
+        ordered = false
+    }
+
+    private func firstSectionIndex(where predicate: (ArrangementSection) -> Bool) -> Int {
+        let sections = arrangement.sections
+        var lower = 0
+        var upper = sections.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if predicate(sections[middle]) {
+                upper = middle
+            } else {
+                lower = middle + 1
+            }
+        }
+        return lower
+    }
+
+    package func section(at frame: Double) -> ArrangementSection? {
+        guard ordered, frame.isFinite else { return arrangement.section(at: frame) }
+        let index = firstSectionIndex { $0.end > frame }
+        let sections = arrangement.sections
+        guard index < sections.endIndex, sections[index].start <= frame else { return nil }
+        return sections[index]
+    }
+
+    package func sections(overlapping viewportStart: Double, span: Double) -> ArraySlice<ArrangementSection> {
+        guard ordered, viewportStart.isFinite, span.isFinite, span > 0 else { return arrangement.sections[...] }
+        let first = firstSectionIndex { $0.end > viewportStart }
+        let end = firstSectionIndex { $0.start - viewportStart >= span }
+        return arrangement.sections[first..<end]
+    }
+
+    private func upcomingSections(after frame: Double) -> ArraySlice<ArrangementSection> {
+        guard ordered, frame.isFinite else { return arrangement.sections[...] }
+        let index = firstSectionIndex { $0.start > frame }
+        return arrangement.sections[index...]
+    }
+}
+
 extension TrackArrangement {
     /**
      * Reads transport position only. This policy does not schedule analysis or change playback.
@@ -80,7 +141,22 @@ extension TrackArrangement {
         frame: Double, continuingFrame: Double? = nil, fileEnd: Double, sampleRate: Double,
         timing: BeatTiming?, reliableGrid: Bool, rate: Double, loopEnd: Double? = nil, slip: Bool = false
     ) -> ArrangementCueTimeline {
+        ArrangementReadout(unindexed: self).cueTimeline(
+            frame: frame, continuingFrame: continuingFrame, fileEnd: fileEnd, sampleRate: sampleRate,
+            timing: timing, reliableGrid: reliableGrid, rate: rate, loopEnd: loopEnd, slip: slip)
+    }
+}
+
+extension ArrangementReadout {
+    package func cueTimeline(
+        frame: Double, continuingFrame: Double? = nil, fileEnd: Double, sampleRate: Double,
+        timing: BeatTiming?, reliableGrid: Bool, rate: Double, loopEnd: Double? = nil, slip: Bool = false
+    ) -> ArrangementCueTimeline {
         let current = section(at: frame)
+        let landmarks = arrangement.landmarks
+        let musicalEnd = arrangement.musicalEnd
+        let rhythmicEnd = arrangement.rhythmicEnd
+        let endIsEstimated = arrangement.endIsEstimated
         let grid = reliableGrid ? timing : nil
         let speed = abs(rate) > 0.0001 ? abs(rate) : 1
         func cue(
@@ -125,7 +201,8 @@ extension TrackArrangement {
             }
             next = cue(kind: kind, label: label(), at: target, end: end, estimated: estimated)
         }
-        for section in sections where section.start > frame + 1 {
+        for section in upcomingSections(after: frame + 1) where section.start > frame + 1 {
+            if ordered, let next, section.start - next.frame > 1 { break }
             guard section.role != .unknown || section.behaviour != .sustaining || !section.name.isEmpty else {
                 continue
             }

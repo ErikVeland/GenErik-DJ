@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, live section readouts.** The Mac index cut median readout CPU time from 12.98 to 1.80 µs per update on the 64-minute mix. Cue timelines and header geometry matched. The deck handoff still missed cue deadlines. [R1388](r1388-live-section-index.md)
+
 **23 December, transport task order.** The earlier queue position gave mixed cue results. The partly open first load still waited about 22 ms between the deck and transport requests. Set aside the trial. [R1387](r1387-transport-task-order.md)
 
 **22 December, Music cover handoff.** The loaded deck keeps the local file from the accepted Music opening. The embedded cover matched before and after load. [R1386](r1386-local-music-cover-handoff.md)
