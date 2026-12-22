@@ -855,6 +855,83 @@ private extension LibraryService {
     }
 }
 
+@Test(arguments: [false, true]) @MainActor
+func pendingWaveformFollowsTheOpenedMusicReplacement(sameRevision: Bool) async throws {
+    var fixtures = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { fixtures.deleteLastPathComponent() }
+    fixtures.appendPathComponent("Analysis/Traktor-DJ-1x/fixtures")
+    let originalURL = fixtures.appendingPathComponent("clock-a-120.wav")
+    let replacementURL = fixtures.appendingPathComponent("clock-b-120.wav")
+    let provider = DirectNativeLibrary(url: replacementURL)
+    let sourceID = provider.item.id
+    let original = try await NativePlaybackOpening.open(url: originalURL, sourceIdentity: sourceID)
+    let replacement = try await NativePlaybackOpening.open(url: replacementURL, sourceIdentity: sourceID)
+    try #require(original.audioFingerprint != replacement.audioFingerprint)
+    try #require(original.analysis.frameCount == replacement.analysis.frameCount)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let savedAnalysis = try await AnalysisWorker.shared.waveformOnly(url: originalURL)
+    var saved = try Track(title: provider.item.title, artist: provider.item.artist,
+                          mediaFilename: "clock.native", analysis: savedAnalysis)
+    saved.nativeLibraryOnly = true
+    saved.musicLibrarySources = [provider.item.source]
+    saved.nativePlaybackIdentity = (sameRevision ? replacement : original).analysis.contentSHA256
+    saved.nativeAudioFingerprint = original.audioFingerprint
+    saved.preparation.grid = try BeatGrid(bpm: 123, anchorFrame: 321, sampleRate: savedAnalysis.sampleRate)
+    saved.preparation.gridIsManual = true
+    saved.preparation.correctedKey = .init(tonic: 2, mode: .minor)
+    var library = LibrarySnapshot()
+    library.tracks = [saved]
+    try store.save(library)
+
+    let opening = AsyncStream<Void>.makeStream()
+    provider.openingGate = opening.stream
+    defer { opening.continuation.finish() }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let core = model.playback.core
+    let peer = try PCMAsset(interleavedStereo: [Float](repeating: 0.25, count: 48_000 * 4), sampleRate: 48_000)
+    let generation = try core.load(peer, deck: .b, grid: nil, synced: false)
+    try core.play(deck: .b, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    try #require(core.performanceWorkGate.isProtected)
+    let service = try await model.service
+    let started = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    let busy = Task { await service.holdLibraryForPlaybackCheck(started: started.continuation, release: release) }
+    for await _ in started.stream { break }
+    model.loadNativeMusic(provider.item, deck: .a)
+    await model.flushNativeWaveformPreviews()
+    #expect(model.pendingNativeWaveforms[.a]?.analysis.waveform == savedAnalysis.waveform)
+    opening.continuation.finish()
+
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(3)
+    while model.performanceHealth.report.nativeLoads.last?.stages.last?.name != "registrationRequested",
+        clock.now < deadline
+    {
+        try await clock.sleep(for: .milliseconds(2))
+    }
+    try #require(model.performanceHealth.report.nativeLoads.last?.stages.last?.name == "registrationRequested")
+    #expect(model.pendingNativeSelection[.a]?.id == sourceID)
+    #expect(model.loaded[.a] == nil)
+    #expect(model.pendingNativeWaveforms[.a]?.analysis.waveform == replacement.analysis.waveform)
+    #expect(model.pendingNativeWaveforms[.a]?.analysis.contentSHA256 == replacement.analysis.contentSHA256)
+    release.signal()
+    #expect(await busy.value)
+    await model.flushWrites()
+    let accepted = try #require(model.track(.a))
+    #expect(accepted.id == saved.id)
+    #expect(accepted.nativeAudioFingerprint == replacement.audioFingerprint)
+    #expect(accepted.analysis.waveform == replacement.analysis.waveform)
+    #expect(accepted.grid == saved.grid)
+    #expect(accepted.preparation.correctedKey == saved.preparation.correctedKey)
+    #expect(core.snapshot()?.b.phase == .playing)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func registeredMusicCanStartWhileTheLibraryIsBusy() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }

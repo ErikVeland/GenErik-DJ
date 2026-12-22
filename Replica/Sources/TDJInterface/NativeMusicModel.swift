@@ -844,7 +844,15 @@ extension ReplicaModel {
                     try Task.checkCancellation()
                     guard state.loadOwners[deck] == token else { throw CancellationError() }
                     performanceHealth.opened(opening, owner: token)
-                    if pendingNativeWaveforms[deck]?.analysis.waveform.isEmpty != false {
+                    let savedPreview = pendingNativeWaveforms[deck]
+                    let previewMatchesOpening = savedPreview.map {
+                        opening.matchesRegisteredSource(of: $0)
+                            || opening.matchesLinkedMusic(of: $0, item: item, catalog: musicLibraryCatalog)
+                    } ?? false
+                    if !previewMatchesOpening {
+                        nativePreviewTasks.removeValue(forKey: deck)?.cancel()
+                    }
+                    if !previewMatchesOpening || savedPreview?.analysis.waveform.isEmpty != false {
                         var preview = try Track(
                             title: item.title, artist: item.artist,
                             mediaFilename: opening.analysis.contentSHA256 + ".native", analysis: opening.analysis)

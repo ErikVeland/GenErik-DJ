@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, pending Music waveform.** [R1373](r1373-pending-music-waveform.md) switches the pending waveform when Music opens a different recording under the same library ID. The Mac regression holds registration and verifies the new opening, saved grid and corrected key.
+
 **22 December, deck metadata observation.** [R1372](r1372-deck-metadata-observation.md) separated waveform publication from the deck metadata read in the Mac trial. Both closed-browser runs delayed the first 4 ms cue and full waveform. Set aside the trial.
 
 **22 December, native asset preparation.** [R1371](r1371-native-asset-worker.md) moved allocation ahead of the transport request in the Mac trial. Queued Play reached the headphones sooner. Both closed-browser trials delayed the first 36 ms cue and full waveform. Set aside the trial.
