@@ -184,32 +184,40 @@ func idleMatchingRestoresUnavailableNativeWaveforms(damaged: Bool) async throws 
     defer { try? FileManager.default.removeItem(at: workspace) }
     let model = try ReplicaModel(
         root: workspace, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let includesDeep = AnalysisExecution.supportsAcceleration
+    let passCount = includesDeep ? 3 : 2
     var reads: [String] = []
+    var readPasses: [NativeMusicAnalysisQueue.Pass] = []
     provider.beforePreparation = { item in
+        let pass = try #require(model.nativeMusic.activePass)
         reads.append(item.id)
+        readPasses.append(pass)
         if reads.count == 2 {
             #expect(item.id == unknown.id)
             #expect(model.analysisProgress?.done == 1)
             #expect(model.analysisProgress?.total == 2)
-            #expect(model.analysisProgress?.text == "Pass 1 of 2 · Analysing beats and key 1 of 2")
+            #expect(model.analysisProgress?.text == "Pass 1 of \(passCount) · Analysing beats and key 1 of 2")
             let track = try #require(model.preparedTrack(for: short))
             #expect(abs((track.bpm ?? 0) - 120) < 0.5)
             #expect(!FileManager.default.fileExists(atPath: model.arrangementURL(track.id).path))
         }
-        if reads.count == 3 {
+        if pass == .structure {
             #expect(model.analysisProgress?.done == 0)
-            #expect(model.analysisProgress?.text == "Pass 2 of 2 · Analysing structure and cues 0 of 2")
+            #expect(model.analysisProgress?.text == "Pass \(passCount) of \(passCount) · Analysing structure and cues 0 of 2")
             #expect(model.preparedTrack(for: unknown) != nil)
         }
     }
 
     await model.openNativeMusicLibrary()
     await model.flushNativeMusicAnalysis()
-    #expect(reads == [short.id, unknown.id, short.id])
+    #expect(reads == [short.id, unknown.id, short.id] + (includesDeep ? [short.id] : []))
+    let expectedPasses: [NativeMusicAnalysisQueue.Pass] = includesDeep
+        ? [.matching, .matching, .deep, .structure] : [.matching, .matching, .structure]
+    #expect(readPasses == expectedPasses)
     let log = try String(contentsOf: workspace.appendingPathComponent("analysis.log"), encoding: .utf8)
     #expect(
         log.contains(
-            "Pass 1 summary 2 of 2 · Traktor both 0, grid only 0, key only 0, saved GenErik 0, fresh analysis 2, failed 0"
+            "Pass 1 summary 2 of 2 · resumed 0, Traktor both 0, grid only 0, key only 0, saved GenErik 0, fresh analysis 2, failed 0"
         ))
     let track = try #require(model.preparedTrack(for: short))
     let cache = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(track.id)))
@@ -860,6 +868,78 @@ func libraryUpgradesMigratedArrangementFromSavedReplyOnPower(version: Int, share
         #expect(try Data(contentsOf: url) == previous && pending.hasSavedReply)
     }
     #expect(try Data(contentsOf: waveform) == previousWaveform)
+    #expect(try store.load(includeWaveforms: false).track(id: track.id)?.preparation == original.preparation)
+    #expect(model.performance.cues[track.id]?[3] == cue)
+    return saved
+}
+
+@Test @MainActor func libraryRetriesStructureWhenItsSourceCancelsWithoutCancellingTheTask() async throws {
+    let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: workspace) }
+    let item = clockItem("cancelled-source", duration: 16)
+    var analysis = try AudioAnalyzer.waveformOnly(url: clockFixture())
+    analysis.deepBeatAnalysis = .init(audio: .init(analysis), profile: .current, coveredFrames: analysis.frameCount,
+                                      windowCount: 1, candidate: nil)
+    var track = try Track(title: item.title, mediaFilename: "clock.native", analysis: analysis)
+    track.nativeLibraryOnly = true
+    track.musicLibrarySources = [item.source]
+    track.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: analysis.sampleRate)
+    track.preparation.gridLocked = true
+    track.preparation.correctedKey = .init(tonic: 5, mode: .minor)
+    let end = Double(analysis.frameCount)
+    let shared = SharedTrackArrangement(analysis: analysis, arrangement: .init(sections: [
+        .init(start: 0, end: end / 2, role: .intro),
+        .init(start: end / 2, end: end, role: .chorus),
+    ], landmarks: [], musicalEnd: end, rhythmicEnd: nil))
+    let reply = try #require(SharedTrackArrangement.resolve([shared.recordName: try shared.encoded()], for: track))
+    _ = try await checkLibraryStructureRetry(workspace: workspace, track: track, item: item, reply: reply)
+}
+
+@MainActor private func checkLibraryStructureRetry(
+    workspace: URL, track: Track, item: MusicLibraryItem, reply: SharedTrackArrangement.Resolution
+) async throws -> ArrangementCache {
+    let store = try WorkspaceStore(root: workspace)
+    var snapshot = LibrarySnapshot()
+    snapshot.tracks = [track]
+    let original = try #require(try store.save(snapshot).tracks.first)
+    let provider = ClockMusicLibrary([item])
+    let model = try ReplicaModel(root: workspace, playback: PlaybackController(offline: true),
+                                 musicLibraryProvider: provider, automaticTraktorSources: [])
+    let cue = PerformanceCue(frame: 22050, sectionName: "Manual cue")
+    model.performance.cues[track.id] = [3: cue]
+    provider.beforePreparation = { [weak model] _ in
+        #expect(model?.nativeMusic.activePass == .structure)
+        #expect(!Task.isCancelled)
+        throw CancellationError()
+    }
+    model.updateLibraryAnalysisConditions(.init(externalPower: true, thermalState: .nominal))
+    model.musicLibraryCatalog = provider.snapshot
+    model.nativeMusic.wanted = true
+    model.startNativeMusicAnalysis(useSavedSharedReply: { true })
+    await model.flushNativeMusicAnalysis()
+
+    let before = try measuredAttempts(workspace)
+    #expect(before.last?.pass == "structure" && before.last?.outcome == "cancelled")
+    #expect(provider.preparations == 1 && model.libraryAnalysisNeedsWork)
+    #expect(model.nativeMusic.completedAnalysisJobs[.structure]?.isEmpty != false)
+    let file = model.arrangementURL(track.id)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+
+    let pending = PendingSharedArrangement(root: workspace, track: original)
+    try pending.retain(reply)
+    model.startNativeMusicAnalysis(useSavedSharedReply: { true })
+    await model.flushNativeMusicAnalysis()
+    await model.finishForShutdown()
+
+    let after = try measuredAttempts(workspace)
+    #expect(after.count == before.count + 1)
+    #expect(Array(after.prefix(before.count)).map(\.attemptID) == before.map(\.attemptID))
+    #expect(after.last?.pass == "structure" && after.last?.source == "savedSharedArrangement")
+    #expect(after.last?.outcome == "success")
+    #expect(provider.preparations == 1 && !pending.hasSavedReply && !model.libraryAnalysisNeedsWork)
+    try #require(FileManager.default.fileExists(atPath: file.path))
+    let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+    #expect(saved.arrangement == reply.arrangement && saved.automaticCues?.isEmpty == false)
     #expect(try store.load(includeWaveforms: false).track(id: track.id)?.preparation == original.preparation)
     #expect(model.performance.cues[track.id]?[3] == cue)
     return saved

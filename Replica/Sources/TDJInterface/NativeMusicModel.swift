@@ -337,7 +337,7 @@ extension ReplicaModel {
                 state.matchedAnalysisJobs = matched
                 state.analysisReviews = review
             }
-            var waitingForConditions = false
+            var stoppedEarly = false
             batches: for batch in batches {
                 let pass = batch.pass
                 let resumed = await queue.begin(batch, completed: state.completedAnalysisJobs[pass] ?? [])
@@ -398,7 +398,7 @@ extension ReplicaModel {
                         if !cached {
                             state.waitingForStructure = (version, library.revision)
                             analysisProgress?.message = message
-                            waitingForConditions = true
+                            stoppedEarly = true
                             break batches
                         }
                     }
@@ -482,6 +482,10 @@ extension ReplicaModel {
                     } else {
                         state.droppedMeasurements += 1
                     }
+                    if outcome == "cancelled" {
+                        stoppedEarly = true
+                        break batches
+                    }
                     guard !Task.isCancelled, libraryAnalysisOwner == token else { break }
                     await flushLibraryMeasurements()
                     guard !Task.isCancelled, libraryAnalysisOwner == token else { break }
@@ -513,7 +517,7 @@ extension ReplicaModel {
             }
             await queue.finish()
             await flushLibraryMeasurements(force: true)
-            guard !Task.isCancelled, libraryAnalysisOwner == token, !waitingForConditions else { return }
+            guard !Task.isCancelled, libraryAnalysisOwner == token, !stoppedEarly else { return }
             state.waitingForStructure = nil
             state.finishedAnalysis = (version, library.revision)
             state.deferredDeepTracks.formIntersection(Set(library.tracks.map(\.id)))
