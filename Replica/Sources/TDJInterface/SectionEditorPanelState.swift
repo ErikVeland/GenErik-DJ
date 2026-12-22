@@ -39,11 +39,12 @@ struct SectionEditorPanelState {
         maximum = max(0, height - 52 - handleExtent)
         if isPresented, !isDragging, panel.extent == 0 { panel.setPresented(true, maximumExtent: maximum) }
     }
-    mutating func open(trackID: String, loadID: UUID?) {
+    mutating func open(trackID: String, loadID: UUID?, height: Double, portrait: Bool, handleExtent: Double) {
         if !matches(trackID: trackID, loadID: loadID) {
             discard()
             session = .init(trackID: trackID, loadID: loadID)
         }
+        configure(height: height, portrait: portrait, handleExtent: handleExtent)
         setPresented(true)
     }
     mutating func setPresented(_ visible: Bool) {

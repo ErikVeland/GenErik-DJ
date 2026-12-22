@@ -728,7 +728,7 @@ private struct DeckPanelHorizontalBounds: Shape {
         }.modifier(DeckArrangementPreparation(model: model, deck: deck))
         .zIndex(effectsVisible || snapshotEffects ? 1 : 0).onChange(of: track?.id, initial: true) { _, _ in
             panels.setTrackAvailable(track != nil)
-            sectionPanel.validate(trackID: track?.id, loadID: model.loadIdentity(deck))
+            validateSectionPanel()
         }.onChange(of: model.frozen.contains(deck)) { _, enabled in
             if !editing && !enabled { frozenSpan = nil }
         }.onChange(of: model.frozen.contains(deck) ? model.controlDisplay[deck].loopBounds : nil) { _, bounds in
@@ -840,7 +840,9 @@ private struct DeckPanelHorizontalBounds: Shape {
                         DeckPanelHorizontalBounds()
                     ).zIndex(effectsVisible || snapshotEffects ? 1 : 0).overlay(alignment: .bottomLeading) {
                         if track != nil {
-                            DeckActionPane(model: model, deck: deck, panels: panels, openSections: openSections)
+                            DeckActionPane(model: model, deck: deck, panels: panels) {
+                                openSections(height: size.height)
+                            }
                         }
                     }.overlay(alignment: .topLeading) {
                         #if os(iOS)
@@ -889,21 +891,21 @@ private struct DeckPanelHorizontalBounds: Shape {
         ).onAppear {
             panels.configure(width: panelWidth, portrait: portrait, handleExtent: sideHandleExtent)
             panels.setTrackAvailable(track != nil)
-            sectionPanel.configure(height: size.height, portrait: portrait, handleExtent: handleExtent)
+            resizeSectionPanel(height: size.height, portrait: portrait, handleExtent: handleExtent)
             if snapshotEffects && !effectsVisible { panels.toggleEffects() }
             if snapshotMixer && !mixerVisible { panels.toggleMixer() }
         }.onChange(of: panelWidth) { _, width in
             panels.configure(width: width, portrait: portrait, handleExtent: sideHandleExtent)
         }.onChange(of: portrait) { _, value in
             panels.configure(width: panelWidth, portrait: value, handleExtent: sideHandleExtent)
-            sectionPanel.configure(height: size.height, portrait: value, handleExtent: handleExtent)
+            resizeSectionPanel(height: size.height, portrait: value, handleExtent: handleExtent)
         }.onChange(of: handleExtent) { _, value in
             panels.configure(width: panelWidth, portrait: portrait, handleExtent: sideHandleExtent)
-            sectionPanel.configure(height: size.height, portrait: portrait, handleExtent: value)
+            resizeSectionPanel(height: size.height, portrait: portrait, handleExtent: value)
         }.onChange(of: size.height) { _, height in
-            sectionPanel.configure(height: height, portrait: portrait, handleExtent: handleExtent)
+            resizeSectionPanel(height: height, portrait: portrait, handleExtent: handleExtent)
         }.onChange(of: model.loadIdentity(deck)) { _, _ in
-            sectionPanel.validate(trackID: track?.id, loadID: model.loadIdentity(deck))
+            validateSectionPanel()
         }.onReceive(model.deckPanelShortcuts) { request in
             guard request.deck == deck else { return }
             panels.applyShortcut(request.panel, mixerPane: mixerPaneInput, mixerSelection: mixerPanel) {
@@ -942,14 +944,24 @@ private struct DeckPanelHorizontalBounds: Shape {
         }
     }
 
-    private func openSections() {
+    private func resizeSectionPanel(height: Double, portrait: Bool, handleExtent: Double) {
+        guard sectionPanel.session != nil else { return }
+        sectionPanel.configure(height: height, portrait: portrait, handleExtent: handleExtent)
+    }
+
+    private func validateSectionPanel() {
+        guard sectionPanel.session != nil else { return }
+        sectionPanel.validate(trackID: track?.id, loadID: model.loadIdentity(deck))
+    }
+
+    private func openSections(height: Double) {
         guard let track, model.arrangements[track] != nil else { return }
         let loadID = model.loadIdentity(deck)
         if let openFullHeightSections {
             panels.toggleControls()
             openFullHeightSections(deck, .init(trackID: track.id, loadID: loadID))
         } else {
-            sectionPanel.open(trackID: track.id, loadID: loadID)
+            sectionPanel.open(trackID: track.id, loadID: loadID, height: height, portrait: portrait, handleExtent: handleExtent)
             requestPerformanceSpace(52 + handleExtent + 260)
         }
     }

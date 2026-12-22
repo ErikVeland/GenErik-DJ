@@ -57,6 +57,30 @@
         }
     }
 
+    @Test func inlineSectionEditorUsesCurrentHeightOnOpenAndKeepsItsSessionDuringResize() throws {
+        var panel = SectionEditorPanelState()
+        let load = UUID()
+        panel.open(trackID: "track", loadID: load, height: 440, portrait: true, handleExtent: 44)
+        let session = try #require(panel.session)
+        #expect(panel.maximumExtent == 344)
+        #expect(panel.extent == 260)
+        #expect(panel.acceptsContentInput)
+
+        panel.configure(height: 280, portrait: true, handleExtent: 44)
+        #expect(panel.extent == 184)
+        #expect(panel.session?.id == session.id)
+        panel.configure(height: 440, portrait: true, handleExtent: 44)
+        #expect(panel.extent == 260)
+
+        panel.validate(trackID: "track", loadID: UUID())
+        #expect(panel.session == nil)
+        #expect(panel.extent == 0)
+        panel.open(trackID: "replacement", loadID: UUID(), height: 296, portrait: false, handleExtent: 44)
+        #expect(panel.maximumExtent == 200)
+        #expect(panel.extent == 200)
+        #expect(panel.acceptsContentInput)
+    }
+
     @Test @MainActor func songRefreshReplacesTheRequestWithoutRebuildingItsParent() async throws {
         let (model, root) = try await browserFreezeFixture()
         defer { try? FileManager.default.removeItem(at: root) }

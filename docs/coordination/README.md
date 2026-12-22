@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, idle section editor.** A deck skips editor geometry writes until it has a section-editor session. In both partly open Mac comparisons, the slowest repeat callback after pending mount arrived sooner. [R1392](r1392-idle-section-editor.md)
+
 **23 December, ready deck waveform.** A load with waveform bins already in memory reuses them without a preparation update. The private check kept all 388,443 bins and all 64 handoffs kept peer audio exact. [R1391](r1391-ready-deck-waveform.md)
 
 **23 December, two-deck tablet clipping.** Keep the shared clip. Removing it preserved the workspace pixels. The worst repeat wait after pending mount increased in both partly open comparisons. [R1390](r1390-tablet-deck-clipping.md)
