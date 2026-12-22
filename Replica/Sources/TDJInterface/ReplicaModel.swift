@@ -187,8 +187,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     private func cacheWaveform(_ analysis: AudioAnalysis, for source: WaveformLoadSource) {
-        loadedWaveforms[source] = analysis
+        let previous = loadedWaveforms.updateValue(analysis, forKey: source)
+        let cachedCount = max(previous?.waveform.count ?? 0, analysis.waveform.count)
         for deck in DeckID.allCases where loaded[deck] == source.trackID && waveformSource(for: deck) == source {
+            if let prepared = loadPreparations[deck]?.track, prepared.id == source.trackID,
+                !prepared.analysis.waveform.isEmpty, prepared.analysis.waveform.count >= cachedCount
+            {
+                continue
+            }
             loadedTrackCache[deck] = nil
             waveformRevisions[deck] = (waveformRevisions[deck] ?? 0) &+ 1
         }
@@ -2552,11 +2558,15 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         guard !waveformShutdown, track.analysis.waveformReference != nil else { return }
         let source = WaveformLoadSource(track)
         guard waveformWork[source] == nil, loadedWaveforms[source] == nil else { return }
+        if !track.analysis.waveform.isEmpty {
+            cacheWaveform(track.analysis, for: source)
+            return
+        }
         let request = UUID()
         let storage = store
         // Transfer the read before the pending view releases its remaining tasks.
         let pending = deck.flatMap { deck -> Task<Track?, Never>? in
-            guard track.analysis.waveform.isEmpty, track.analysis.waveformDecodedFrames == nil else { return nil }
+            guard track.analysis.waveformDecodedFrames == nil else { return nil }
             return nativePreviewTasks.removeValue(forKey: deck)
         }
         waveformRequests[source] = request

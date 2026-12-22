@@ -237,6 +237,47 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     await model.finishForShutdown()
 }
 
+@Test @MainActor func readyWaveformDoesNotPublishPreparationDuringDeckLoad() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.pressPlay(deck: .a)
+    let peer = try #require(model.playback.core.snapshot()?.a)
+    try #require(peer.phase == .playing)
+
+    var library = model.library
+    let track = library.tracks[1]
+    let url = model.store.mediaDirectory.appendingPathComponent(track.mediaFilename)
+    let analysis = try await AnalysisWorker.shared.waveformOnly(url: url)
+    library.tracks[1].analysis = analysis
+    let saved = try model.store.save(library)
+    let compact = try #require(saved.track(id: track.id))
+    try #require(compact.analysis.waveform.isEmpty && compact.analysis.waveformReference != nil)
+    model.adoptLibrary(try model.store.load())
+    try #require(model.library.track(id: track.id)?.analysis.waveform == analysis.waveform)
+
+    let release = AsyncStream<Void>.makeStream()
+    defer { release.continuation.finish() }
+    model.playbackLoads = Task { for await _ in release.stream {} }
+    let progress = BrowserFreezeCounter()
+    withObservationTracking { _ = model.waveformPreparation[.b] } onChange: { progress.increment() }
+    model.load(trackID: track.id, deck: .b)
+    #expect(model.waveformPreparation[.b] == nil)
+    #expect(model.track(.b)?.analysis.waveform == analysis.waveform)
+    #expect(model.cachedNativePreview(for: compact)?.analysis.waveform == analysis.waveform)
+    let publication = BrowserFreezeCounter()
+    withObservationTracking { _ = model.track(.b) } onChange: { publication.increment() }
+    await model.flushWaveforms()
+    #expect(progress.value == 0)
+    #expect(publication.value == 0)
+
+    release.continuation.finish()
+    await model.flushWrites()
+    #expect(model.waveformTrack(.b)?.analysis.waveform == analysis.waveform)
+    #expect(model.playback.core.snapshot()?.a.generation == peer.generation)
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func peerWaveformIgnoresOtherSectionsAndLoadFailures() async throws {
     let (model, root) = try await browserFreezeFixture()
     defer { try? FileManager.default.removeItem(at: root) }
