@@ -13,9 +13,13 @@ private let deckBlue = PerformancePalette.cyan
 private let surface = PerformancePalette.panel
 
 @MainActor @Observable final class WorkspaceLibrary {
-    var panel = LibraryPanelState()
-
-    var isAtClosedStop: Bool { !panel.isDragging && panel.extent == 0 }
+    var panel = LibraryPanelState() {
+        didSet {
+            let closed = panel.isAtClosedStop
+            if closed != oldValue.isAtClosedStop { isAtClosedStop = closed }
+        }
+    }
+    private(set) var isAtClosedStop = true
 }
 
 // Keep the browser actions stable as the surrounding workspace moves.
@@ -300,7 +304,7 @@ private let surface = PerformancePalette.panel
                         keepHiddenLayout: skipLivePanelAnimation && !fourDecks && !library.panel.isDragging)
                     let hiddenDecks = layoutHeight > workspace.deckArea.height
                     let keepsBrowserLayout = skipLivePanelAnimation && !fourDecks
-                    let retainBrowser = keepsBrowserLayout && library.isAtClosedStop
+                    let retainBrowser = keepsBrowserLayout && library.panel.isAtClosedStop
                     let browserHeight = retainBrowser ? library.panel.tabletContentHeight : workspace.libraryArea.height
                     let split = deckSplit.geometry(
                         width: workspace.deckArea.width - 2 * deckInset, height: layoutHeight,

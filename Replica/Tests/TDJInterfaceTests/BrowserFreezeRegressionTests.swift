@@ -38,6 +38,43 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     return (model, root)
 }
 
+@Test @MainActor func workspaceBrowserObservesTheClosedStopWithoutFollowingDragGeometry() {
+    let library = WorkspaceLibrary()
+    func observeStop() -> BrowserFreezeCounter {
+        let count = BrowserFreezeCounter()
+        withObservationTracking { _ = library.isAtClosedStop } onChange: { count.increment() }
+        return count
+    }
+
+    let resting = observeStop()
+    library.panel.updateViewport(width: 1112, height: 774, presented: false)
+    #expect(library.isAtClosedStop && resting.value == 0)
+    library.panel.beginDrag()
+    #expect(!library.isAtClosedStop && resting.value == 1)
+    let moving = observeStop()
+    let geometry = BrowserFreezeCounter()
+    withObservationTracking { _ = library.panel.extent } onChange: { geometry.increment() }
+    for position in [24.0, 64.0, 144.0, 96.0, 0.0] {
+        library.panel.updateDrag(translation: position)
+        #expect(!library.isAtClosedStop && library.panel.extent == position)
+        #expect(moving.value == 0)
+    }
+    #expect(geometry.value == 1)
+    library.panel.cancelDrag()
+    #expect(library.isAtClosedStop && moving.value == 1)
+
+    library.panel.beginDrag()
+    library.panel.updateDrag(translation: 170)
+    let opening = observeStop()
+    library.panel.endDrag(velocity: 0)
+    #expect(!library.isAtClosedStop && library.panel.acceptsContentInput && opening.value == 0)
+    library.panel.beginDrag()
+    library.panel.updateDrag(translation: -170)
+    #expect(!library.isAtClosedStop && !library.panel.acceptsContentInput && opening.value == 0)
+    library.panel.endDrag(velocity: 0)
+    #expect(library.isAtClosedStop && opening.value == 1)
+}
+
 @Suite(.serialized) struct BrowserFreezeRegressionTests {
     @Test @MainActor func observationControlDetectsTheLegacyMutationPath() async throws {
         let (model, root) = try await browserFreezeFixture()
