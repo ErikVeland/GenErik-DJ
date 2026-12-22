@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, saved waveform read.** [R1355](r1355-waveform-read-scheduling.md) started all six first reads within 0.5 ms in the trial. The full waveform arrived sooner with immediate replies. Both held dismissal pairs delayed the first headphone buffer, so the app keeps the current scheduling.
+
 **22 December, tablet deck geometry.** [R1354](r1354-workspace-deck-size.md) matched the rendered layout with a direct size. Both immediate dismissal runs delayed the full waveform by 8 to 12 ms. The app keeps the geometry reader.
 
 **22 December, detail waveform position.** [R1353](r1353-detail-waveform-viewport.md) removed 48 parked-deck position reads in the Mac trial. All four first callbacks took longer. Late headphone buffers rose from 11 to 13 per 16 loads, so the rendering path stays in place.
