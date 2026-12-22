@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, host layout.** Forcing layout moved about 24 ms of first-load CPU into the measured call with the browser partly open. All 32 cues still missed the Mac limit. Earlier traces put graph work before that call and layer commits after it. [R1395](r1395-host-layout-boundaries.md)
+
 **23 December, pending adaptive grid.** Both trials drew the accepted bar in the opening. Each delayed the first full waveform in both partly open pairs under one cue schedule. Keep the existing drawing. [R1394](r1394-pending-adaptive-grid.md)
 
 **23 December, waveform observation.** The trial removed all 16 cross-deck zoom notifications. With the browser closed, late headphone cues rose from five to eight during zoom. Keep the existing observation. [R1393](r1393-waveform-position-observation.md)
