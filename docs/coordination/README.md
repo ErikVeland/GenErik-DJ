@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, deck metadata observation.** [R1372](r1372-deck-metadata-observation.md) separated waveform publication from the deck metadata read in the Mac trial. Both closed-browser runs delayed the first 4 ms cue and full waveform. Set aside the trial.
+
 **22 December, native asset preparation.** [R1371](r1371-native-asset-worker.md) moved allocation ahead of the transport request in the Mac trial. Queued Play reached the headphones sooner. Both closed-browser trials delayed the first 36 ms cue and full waveform. Set aside the trial.
 
 **22 December, pending deck handoff.** [R1370](r1370-pending-deck-handoff.md) shortened the first deck-to-transport interval by combining two pending updates. Both run orders at 36 ms added late repeat cues. Set aside the trial.
