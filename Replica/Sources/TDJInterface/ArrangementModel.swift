@@ -94,9 +94,9 @@ extension ReplicaModel {
         return draft.barAlignedPresentation(on: timing, fileEnd: Double(track.analysis.frameCount))
     }
 
-    func sectionReadout(deck: DeckID, track: Track) -> ArrangementReadout? {
+    func sectionReadout(deck: DeckID, track: Track, timing: BeatTiming? = nil) -> ArrangementReadout? {
         guard let source = track.arrangementSource, let arrangement = arrangements[source],
-            let timing = sectionColourTiming(deck: deck, track: track)
+            let timing = timing ?? sectionColourTiming(deck: deck, track: track)
         else { return nil }
         let fileEnd = Double(track.analysis.frameCount)
         if let cached = sectionColourCaches[deck], cached.trackID == track.id, cached.timing == timing,

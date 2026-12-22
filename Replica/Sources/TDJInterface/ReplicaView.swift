@@ -2202,10 +2202,13 @@ enum RecordingOutputIndicator {
             } else if model.pendingNativeWaveforms[deck] != nil || model.pendingNativeSelection[deck] != nil {
                 Group {
                     if let preview = model.pendingNativeWaveforms[deck], !preview.analysis.waveform.isEmpty {
+                        let timing = preview.timing
+                        let sections = timing.flatMap {
+                            model.sectionReadout(deck: deck, track: preview, timing: $0)?.arrangement.sections
+                        } ?? []
                         WaveformView(
-                            track: preview, grid: preview.grid, centerFrame: 0,
-                            visibleSeconds: visibleSeconds, playheadFrame: 0,
-                            sections: model.sectionColourRanges(deck: deck, track: preview), pendingOpening: true)
+                            track: preview, grid: timing?.fixed, centerFrame: 0, visibleSeconds: visibleSeconds,
+                            adaptiveMap: timing?.adaptive, playheadFrame: 0, sections: sections, pendingOpening: true)
                     } else {
                         Color.black
                     }

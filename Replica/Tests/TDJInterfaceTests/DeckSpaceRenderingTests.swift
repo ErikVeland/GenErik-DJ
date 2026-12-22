@@ -329,6 +329,62 @@
         await model.finishForShutdown()
     }
 
+    @Test(arguments: [true, false]) @MainActor
+    func pendingWaveformDrawsTheAcceptedAdaptiveGrid(showsPendingHeader: Bool) async throws {
+        let (model, root, fixture) = try await loadPlayheadFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var track = fixture
+        let rate = track.analysis.sampleRate
+        track.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate, downbeatOffset: 1)
+        let adaptive = BeatGridMap(
+            anchors: [.init(beat: 0, frame: 0), .init(beat: 1, frame: 0.4 * rate), .init(beat: 4, frame: 1.75 * rate)],
+            sampleRate: rate, downbeatOffset: 1)
+        try track.preparation.acceptAdaptive(adaptive, frameCount: track.analysis.frameCount)
+        model.loaded[.a] = fixture.id
+        if showsPendingHeader {
+            model.pendingNativeSelection[.a] = .init(
+                source: .init(platform: .iosMusic, persistentID: "pending-grid"), title: track.title, artist: "",
+                assetURL: model.store.mediaDirectory.appendingPathComponent(track.mediaFilename), availability: .available)
+        }
+        let width = 1004.0, height = 344.0
+        let inset = AdaptiveDeckGeometry.inset
+        let panels = DeckPanelPresentation()
+        panels.configure(width: width, portrait: false, handleExtent: 0)
+        let layout = AdaptiveDeckGeometry(
+            height: height - 2 * inset, hotcues: false, compactControls: true, previewStripHeight: 36)
+        let panelWidth = UserDefaults.standard.bool(forKey: DeckToolSettings.tempoFader)
+            ? width - DeckTempoFader.width - 4 : width
+        let waveform = panels.geometry(width: panelWidth, height: layout.waveformHeight).waveform
+        let span = model.waveformZoomSeconds(deck: .a)
+        let y = Int(inset + layout.headerHeight + 5)
+
+        func barVisible(at seconds: Double, in bitmap: NSBitmapImageRep) -> Bool {
+            let x = Int((inset + waveform.minX + waveform.width * (0.5 + seconds / span)).rounded())
+            return ((x - 1)...(x + 1)).contains { column in
+                guard let pixel = bitmap.colorAt(x: column, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return pixel.greenComponent > 0.5
+            }
+        }
+        func render(_ track: Track) throws -> NSBitmapImageRep {
+            model.pendingNativeWaveforms[.a] = track
+            let view = DeckView(
+                model: model, deck: .a, panels: panels, showsSideHandles: false, sharedPreviewStripHeight: 36
+            ).frame(width: width, height: height).environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        }
+
+        let adaptiveImage = try render(track)
+        #expect(barVisible(at: 0.4, in: adaptiveImage))
+        #expect(!barVisible(at: 0.5, in: adaptiveImage))
+        track.preparation.gridMode = .fixed
+        let fixedImage = try render(track)
+        #expect(!barVisible(at: 0.4, in: fixedImage))
+        #expect(barVisible(at: 0.5, in: fixedImage))
+        await model.finishForShutdown()
+    }
+
     @Test(arguments: [DeckID.a, .b], [false, true]) @MainActor
     func pendingWaveformKeepsHotcueHeight(deck: DeckID, pads: Bool) async throws {
         var base = URL(fileURLWithPath: #filePath)
