@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1370 | Pending deck layout and waveform handoff | Present the loaded header and waveform at the same transport handoff. | [The Mac comparison](r1370-pending-deck-handoff.md) shortened the first handoff and added seven late repeat cues at 36 ms. Set aside the trial. The reported freeze and A10X acceptance remain open. |
 | R1369 | Colour waveform handoff | Keep native PCM and colour bands with their Music recording. | [The Mac replay](r1369-colour-waveform-source.md) checks the same-length replacement on disk and in memory. Physical A10X acceptance remains open. |
 | R1368 | Music waveform handoff | Keep completed waveform bins with the Music recording that supplied them. | [The Mac regression](r1368-native-waveform-ownership.md) rejects a stale job after a same-length replacement and completes the current waveform. [R1369](r1369-colour-waveform-source.md) checks the colour cache. A10X acceptance remains open. |
 | R1367 | Waveform handoff and cue response | Retain an exact cached waveform index without notifying a view that already uses it. | [The real-mix comparison](r1367-ready-waveform-index.md) kept waveform and peer audio intact. The first native cue after commit took longer in both immediate dismissal pairs. Set aside the trial. The reported freeze and physical A10X response remain open. |
