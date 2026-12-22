@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, hotcue row observation.** The trial cue reader ignored waveform hydration and all six pad captures matched. The first deck-to-transport wait stayed above 27 ms with the browser closed. Keep the current pad row. [R1423](r1423-hotcue-row-observation.md)
+
 **23 December, deck-to-transport timing.** The traced wait after the header update reached 29.29 ms with the browser closed. The main thread used 28.92 ms of CPU in that wait. All 32 private loads kept peer audio exact. [R1422](r1422-deck-task-timing.md)
 
 **23 December, closed browser during playback.** Making the closed tablet browser transparent shortened both early selection callbacks. It delayed both first callbacks with a cue tied to the deck request and added a late repeat cue. Keep the current browser presentation. [R1421](r1421-closed-browser-opacity.md)
