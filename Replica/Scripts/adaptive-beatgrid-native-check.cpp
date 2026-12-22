@@ -16,6 +16,15 @@ static tdj_snapshot snapshot(tdj_engine *e) {
     assert(tdj_read_snapshot(e, &s));
     return s;
 }
+static void checkMap(const tdj_beatgrid_map &actual, const tdj_beatgrid_map &expected) {
+    assert(actual.count == expected.count);
+    assert(actual.sample_rate == expected.sample_rate);
+    assert(actual.downbeat == expected.downbeat);
+    for (unsigned k = 0; k < expected.count; ++k) {
+        assert(actual.beats[k] == expected.beats[k]);
+        assert(actual.frames[k] == expected.frames[k]);
+    }
+}
 static void accepted(tdj_engine *e, tdj_command c) {
     assert(tdj_submit(e, c));
     consume(e);
@@ -53,12 +62,14 @@ int main() {
     load.id = 1;
     load.beatgrid = map;
     accepted(e, load);
+    checkMap(snapshot(e).a.beatgrid, map);
     load.deck = 1;
     load.generation = 2;
     load.id = 2;
     load.beatgrid.count = 0;
     accepted(e, load);
-    assert(snapshot(e).a.beatgrid.count == 256 && snapshot(e).b.beatgrid.count == 0);
+    checkMap(snapshot(e).a.beatgrid, map);
+    assert(snapshot(e).b.beatgrid.count == 0);
     tdj_command edit{};
     edit.kind = TDJ_ADAPTIVE_GRID;
     edit.generation = 1;
@@ -72,6 +83,18 @@ int main() {
     edit.beatgrid = map;
     edit.beatgrid.beats[1] = NAN;
     assert(!tdj_submit(e, edit));
+    edit.beatgrid = map;
+    edit.beatgrid.frames[255] += 600;
+    accepted(e, edit);
+    checkMap(snapshot(e).a.beatgrid, edit.beatgrid);
+    consume(e);
+    checkMap(snapshot(e).a.beatgrid, edit.beatgrid);
+    edit.id = 4;
+    edit.beatgrid.count = 0;
+    accepted(e, edit);
+    assert(snapshot(e).a.beatgrid.count == 0);
+    consume(e);
+    assert(snapshot(e).a.beatgrid.count == 0);
     edit.beatgrid = map;
     // Snapshot readers and the render consumer run independently of the sole producer.
     std::atomic<bool> done{false};

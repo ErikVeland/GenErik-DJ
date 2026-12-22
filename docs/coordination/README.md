@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, transport snapshots.** [R1340](r1340-transport-snapshot-publication.md) keeps the previous complete snapshot available while the render callback publishes the next one. The held writer probe returned all 3,000 reads. Both versions missed the cue limit in seven of eight private loads.
+
 **22 December, artwork paths.** [R1339](r1339-deferred-artwork-paths.md) cut worst descriptor time from 17.62 to 5.08 ms for 7,208 catalogue entries in a trial. Late selection cues rose from 21 to 26 per 32 loads. Set aside the trial.
 
 **22 December, transport read-ahead.** [R1338](r1338-stream-readiness-signal.md) signals a load when its read-ahead ticket is ready. A 17-block reserve on the private mix reached readiness within 1.78 ms across all signal trials. Polling took up to 6.43 ms. The early selection cue delays remain open.

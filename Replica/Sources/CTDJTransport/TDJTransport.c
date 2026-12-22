@@ -31,6 +31,8 @@
 #define COMMAND_CAPACITY (CONTACT_RELEASE_COMMAND_CAPACITY + TDJ_DECK_COUNT)
 #define MESSAGE_CAPACITY 512u
 
+enum { SNAPSHOT_BANKS = 2, SNAPSHOT_ALL_BANKS = (1 << SNAPSHOT_BANKS) - 1 };
+
 enum { LOOP_EXPORT_IDLE, LOOP_EXPORT_WAITING, LOOP_EXPORT_READY, LOOP_EXPORT_UNAVAILABLE };
 
 typedef struct {
@@ -108,7 +110,7 @@ typedef struct {
     uint8_t sync_phase;
     groove_sync groove;
     tdj_beatgrid_map map;
-    bool map_dirty;
+    uint8_t map_dirty_banks;
     double position, bpm, anchor, downbeat, target, queued_origin, free_rate;
     bool loop_enabled, flux_enabled, touch_active, jump_pending, touch_was_playing, slice_play_promoted;
     bool slice_play_preparing, ordinary_freeze, s2mk2_scratch, stopped_slice_contact, stutter_contact;
@@ -175,6 +177,14 @@ typedef struct {
     _Atomic int32_t braking;
     _Atomic double brake_rate;
 } atomic_deck;
+
+typedef struct {
+    _Atomic uint64_t frame, clock_anchor_frame, paired_frames, centred_paired_frames;
+    _Atomic double crossfader, master, monitor, cue_blend, bpm, beat;
+    _Atomic bool running, extra;
+    _Atomic uint32_t beat_fix_clock_decks, live_sync_clock_decks;
+    atomic_deck decks[TDJ_DECK_COUNT];
+} snapshot_bank;
 
 typedef struct {
     tdj_asset *asset;
@@ -356,13 +366,11 @@ struct tdj_engine {
     _Atomic bool bass_available;
     _Atomic double bass_correlation, bass_cancellation, bass_reduction[2];
     performance_fx effects[TDJ_DECK_COUNT][3];
-    _Atomic double published_crossfader, published_master, published_monitor, published_cue_blend;
     uint64_t frame, epoch_frame, paired_frames, centred_paired_frames;
-    _Atomic uint64_t published_paired_frames, published_centred_paired_frames;
     bool running, master_chosen;
     uint32_t maximum_output_frames;
     int deck_count;
-    _Atomic bool extra_prepared, published_extra;
+    _Atomic bool extra_prepared;
     atomic_flag extra_allocating;
     deck decks[TDJ_DECK_COUNT];
     tdj_keylock *keylocks[TDJ_DECK_COUNT];
@@ -381,11 +389,10 @@ struct tdj_engine {
     tdj_message messages[MESSAGE_CAPACITY];
     _Atomic unsigned message_write, message_read;
     atomic_flag render_busy;
-    _Atomic uint64_t snapshot_sequence, published_frame, published_clock_anchor_frame;
-    _Atomic double published_bpm, published_beat;
+    _Atomic uint64_t snapshot_revision, published_frame;
     _Atomic int32_t published_running;
-    _Atomic uint32_t published_beat_fix_clock_decks, published_live_sync_clock_decks;
-    atomic_deck published[TDJ_DECK_COUNT];
+    _Atomic uint64_t published_splice_commands[TDJ_DECK_COUNT];
+    snapshot_bank snapshots[SNAPSHOT_BANKS];
     stream_claim claims[TDJ_STREAM_MAX_TICKETS * TDJ_DECK_COUNT];
     auxiliary_mix auxiliary;
     _Atomic uint64_t pattern_settings[TDJ_PATTERN_UNITS];
@@ -3684,7 +3691,7 @@ static bool grid_reset_read_sample(void *context, uint64_t at, float *left, floa
 
 bool tdj_grid_reset_preparation_current(tdj_engine *e, unsigned index, tdj_grid_reset_voice_request request) {
     return e && index < TDJ_DECK_COUNT && request.command &&
-        atomic_load_explicit(&e->published[index].splice_command, memory_order_acquire) == request.command &&
+        atomic_load_explicit(&e->published_splice_commands[index], memory_order_acquire) == request.command &&
         atomic_load_explicit(&e->published_frame, memory_order_acquire) < request.preparation_deadline;
 }
 
@@ -5591,26 +5598,35 @@ static void publish_stutter(atomic_stutter *output, const tdj_stutter_sequence *
 }
 
 static void publish(tdj_engine *e) {
-    atomic_fetch_add(&e->snapshot_sequence, 1);
+    /*
+     * The render writer fills the other bank before it publishes the revision.
+     * A delayed reader checks that revision again to detect reuse of its bank.
+     */
+    uint64_t revision = atomic_load(&e->snapshot_revision) + 1;
+    unsigned bank = revision % SNAPSHOT_BANKS;
+    uint8_t bank_bit = 1u << bank;
+    snapshot_bank *s = &e->snapshots[bank];
     double beat = beat_now(e);
     atomic_store(&e->published_frame, e->frame);
-    atomic_store(&e->published_clock_anchor_frame, e->epoch_frame);
-    atomic_store(&e->published_paired_frames, e->paired_frames);
-    atomic_store(&e->published_centred_paired_frames, e->centred_paired_frames);
-    atomic_store(&e->published_bpm, e->bpm);
-    atomic_store(&e->published_beat, beat);
+    atomic_store(&s->frame, e->frame);
+    atomic_store(&s->clock_anchor_frame, e->epoch_frame);
+    atomic_store(&s->paired_frames, e->paired_frames);
+    atomic_store(&s->centred_paired_frames, e->centred_paired_frames);
+    atomic_store(&s->bpm, e->bpm);
+    atomic_store(&s->beat, beat);
     atomic_store(&e->published_running, e->running);
-    atomic_store(&e->published_beat_fix_clock_decks, beat_fix_clock_decks(e));
-    atomic_store(&e->published_live_sync_clock_decks, live_sync_clock_decks(e));
+    atomic_store(&s->running, e->running);
+    atomic_store(&s->beat_fix_clock_decks, beat_fix_clock_decks(e));
+    atomic_store(&s->live_sync_clock_decks, live_sync_clock_decks(e));
     int visible_decks = microphone_channels(&e->auxiliary) >= 4 ? TDJ_DECK_COUNT : e->deck_count;
-    atomic_store(&e->published_extra, visible_decks > 2);
-    atomic_store(&e->published_crossfader, e->mix.crossfader.target);
-    atomic_store(&e->published_master, e->mix.master.target);
-    atomic_store(&e->published_monitor, e->mix.monitor.target);
-    atomic_store(&e->published_cue_blend, e->mix.cue_mix);
+    atomic_store(&s->extra, visible_decks > 2);
+    atomic_store(&s->crossfader, e->mix.crossfader.target);
+    atomic_store(&s->master, e->mix.master.target);
+    atomic_store(&s->monitor, e->mix.monitor.target);
+    atomic_store(&s->cue_blend, e->mix.cue_mix);
     for (int i = 0; i < visible_decks; ++i) {
         deck *d = &e->decks[i];
-        atomic_deck *p = &e->published[i];
+        atomic_deck *p = &s->decks[i];
         mixer_deck *m = &e->mix.decks[i];
         atomic_store(&p->volume, m->volume.target);
         atomic_store(&p->gain, m->gain.target);
@@ -5639,7 +5655,9 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->jump_pending, d->jump_pending);
         atomic_store(&p->jump_grid_reset, d->jump_pending && d->jump_kind == JUMP_GRID_RESET);
         bool prepares_voice = d->jump_kind == JUMP_GRID_RESET || stripe_uses_prepared_voice(d);
-        atomic_store(&p->splice_command, (d->jump_pending && prepares_voice) || ordinary_loop_exit_pending(d) ? d->splice_command : 0);
+        uint64_t splice = (d->jump_pending && prepares_voice) || ordinary_loop_exit_pending(d) ? d->splice_command : 0;
+        atomic_store(&e->published_splice_commands[i], splice);
+        atomic_store(&p->splice_command, splice);
         atomic_store(&p->loop_start, d->loop_start);
         atomic_store(&p->loop_end, d->loop_end);
         atomic_store(&p->continuing, d->continuing);
@@ -5726,7 +5744,7 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->source_sample_rate, d->asset ? d->asset->rate : 0);
         atomic_store(&p->grid_anchor, d->anchor);
         atomic_store(&p->grid_downbeat, (int32_t)d->downbeat);
-        if (d->map_dirty) {
+        if (d->map_dirty_banks & bank_bit) {
             atomic_store(&p->map_count, d->map.count);
             atomic_store(&p->map_rate, d->map.sample_rate);
             atomic_store(&p->map_downbeat, d->map.downbeat);
@@ -5734,7 +5752,7 @@ static void publish(tdj_engine *e) {
                 atomic_store(&p->map_beats[k], d->map.beats[k]);
                 atomic_store(&p->map_frames[k], d->map.frames[k]);
             }
-            d->map_dirty = false;
+            d->map_dirty_banks &= ~bank_bit;
         }
         atomic_store(&p->target, d->target);
         atomic_store(&p->rate, deck_source_rate(d, e->bpm));
@@ -5744,7 +5762,7 @@ static void publish(tdj_engine *e) {
                                 : lead - fmax(0, d->target - beat) * 60 * d->asset->rate / d->bpm;
         atomic_store(&p->lead, lead);
     }
-    atomic_fetch_add(&e->snapshot_sequence, 1);
+    atomic_store(&e->snapshot_revision, revision);
 }
 
 tdj_engine *tdj_engine_create(double rate, double gain) {
@@ -5778,7 +5796,6 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
     atomic_init(&e->loop_recorder_status, 0);
     atomic_init(&e->loop_export_state, LOOP_EXPORT_IDLE);
     atomic_flag_clear(&e->extra_allocating);
-    atomic_init(&e->published_extra, false);
     e->gain = gain;
     e->bpm = 120;
     mixer_init(&e->mix, rate, gain);
@@ -5818,100 +5835,35 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         e->patterns[i].step = INT64_MIN;
         e->patterns[i].noise = i + 1;
     }
-    atomic_init(&e->published_paired_frames, 0);
-    atomic_init(&e->published_centred_paired_frames, 0);
     atomic_init(&e->master_meter_enabled, false);
     atomic_init(&e->vocal, NULL);
     for (unsigned i = 0; i < 2; ++i) {
         atomic_init(&e->master_peak[i], 0);
         atomic_init(&e->master_clip[i], 0);
     }
-    atomic_init(&e->published_crossfader, 0.5);
-    atomic_init(&e->published_master, gain);
-    atomic_init(&e->published_monitor, 0.5);
-    atomic_init(&e->published_cue_blend, 0);
     atomic_init(&e->command_write, 0);
     atomic_init(&e->command_read, 0);
     atomic_init(&e->message_write, 0);
     atomic_init(&e->message_read, 0);
-    atomic_init(&e->snapshot_sequence, 0);
+    atomic_init(&e->snapshot_revision, 0);
     atomic_init(&e->published_frame, 0);
-    atomic_init(&e->published_clock_anchor_frame, 0);
-    atomic_init(&e->published_bpm, 120);
-    atomic_init(&e->published_beat, 0);
     atomic_init(&e->published_running, 0);
-    atomic_init(&e->published_beat_fix_clock_decks, 0);
-    atomic_init(&e->published_live_sync_clock_decks, 0);
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         e->decks[i].free_rate = 1;
         e->decks[i].performance_rate = 1;
-        atomic_deck *p = &e->published[i];
-        atomic_init(&p->generation, 0);
-        atomic_init(&p->last_start, 0);
-        atomic_init(&p->waveform_jump_revision, 0);
-        atomic_init(&p->last_master_audio_frame, 0);
-        atomic_init(&p->first_z1_cue_render_ns, 0);
-        atomic_init(&p->state, 0);
-        atomic_init(&p->synced, 0);
-        atomic_init(&p->groove_sync, 0);
-        atomic_init(&p->hotcue_hold, false);
-        atomic_init(&p->position, 0);
-        atomic_init(&p->scratch_report, NAN);
-        atomic_init(&p->prepared_preview_frame, NAN);
-        atomic_init(&p->early_preview_exit, NAN);
-        atomic_init(&p->freeze_entry_report, NAN);
-        atomic_init(&p->scratch_flux_entry, NAN);
-        atomic_init(&p->scratch_flux_deadline, 0);
-        atomic_init(&p->bpm, 0);
-        atomic_init(&p->local_bpm, 0);
-        atomic_init(&p->keylock, 0);
-        atomic_init(&p->braking, 0);
-        atomic_init(&p->brake_rate, 0);
-        atomic_init(&p->map_count, 0);
-        atomic_init(&p->map_downbeat, 0);
-        atomic_init(&p->map_rate, 0);
-        for (unsigned k = 0; k < TDJ_MAX_GRID_ANCHORS; k++) {
-            atomic_init(&p->map_beats[k], 0);
-            atomic_init(&p->map_frames[k], 0);
+        atomic_init(&e->published_splice_commands[i], 0);
+    }
+    for (unsigned bank = 0; bank < SNAPSHOT_BANKS; ++bank) {
+        snapshot_bank *s = &e->snapshots[bank];
+        *s = (snapshot_bank){.crossfader = 0.5, .master = gain, .monitor = 0.5, .bpm = 120};
+        for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
+            s->decks[i] = (atomic_deck){.scratch_report = NAN, .prepared_preview_frame = NAN,
+                                        .early_preview_exit = NAN, .freeze_entry_report = NAN,
+                                        .scratch_flux_entry = NAN, .performance_rate = 1,
+                                        .volume = i < 2 ? 1 : 0, .gain = 1, .low = 1, .mid = 1,
+                                        .high = 1, .crossfader_assignment = (i & 1) == 0 ? -1 : 1,
+                                        .rate = 1};
         }
-        atomic_init(&p->source_sample_rate, 0);
-        atomic_init(&p->grid_anchor, 0);
-        atomic_init(&p->grid_downbeat, 0);
-        atomic_init(&p->recovery_armed, 0);
-        atomic_init(&p->recovery_active, 0);
-        atomic_init(&p->recovery_mix, 0);
-        atomic_init(&p->recovery_start, 0);
-        atomic_init(&p->recovery_end, 0);
-        atomic_init(&p->recovery_mix_start, 0);
-        atomic_init(&p->loop_enabled, 0);
-        atomic_init(&p->flux_enabled, 0);
-        atomic_init(&p->loop_rolling, 0);
-        atomic_init(&p->touch_active, 0);
-        atomic_init(&p->jump_pending, 0);
-        atomic_init(&p->loop_start, 0);
-        atomic_init(&p->loop_end, 0);
-        atomic_init(&p->pending_loop_position, 0);
-        atomic_init(&p->continuing, 0);
-        atomic_init(&p->touch_loop_frame, 0);
-        atomic_init(&p->slice_play_promoted, 0);
-        atomic_init(&p->slice_play_preparing, 0);
-        atomic_init(&p->ordinary_freeze, 0);
-        atomic_init(&p->performance_rate, 1);
-        atomic_init(&p->scratch_reserve_rate, 0);
-        atomic_init(&p->volume, i < 2 ? 1 : 0);
-        atomic_init(&p->gain, 1);
-        atomic_init(&p->low, 1);
-        atomic_init(&p->mid, 1);
-        atomic_init(&p->high, 1);
-        atomic_init(&p->cue, 0);
-        atomic_init(&p->filter_x, 0);
-        atomic_init(&p->filter_y, 0);
-        atomic_init(&p->filter_enabled, 0);
-        atomic_init(&p->crossfader_assignment, (i & 1) == 0 ? -1 : 1);
-        atomic_init(&p->peak, 0);
-        atomic_init(&p->target, 0);
-        atomic_init(&p->rate, 1);
-        atomic_init(&p->lead, 0);
     }
     atomic_flag_clear(&e->render_busy);
     for (int i = 0; i < 2; ++i) {
@@ -6324,7 +6276,7 @@ static void commit_grid_edit(tdj_engine *e, int index, const deck *proposed, boo
     d->continuing = proposed->continuing;
     d->grid_click_position_valid = false;
     d->map.count = 0;
-    d->map_dirty = true;
+    d->map_dirty_banks = SNAPSHOT_ALL_BANKS;
     d->bpm = proposed->bpm;
     d->anchor = proposed->anchor;
     d->downbeat = proposed->downbeat;
@@ -6932,7 +6884,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                                .performance_rate = 1,
                                .continuing = c.value,
                                .stream_fade = 1,
-                               .map_dirty = true};
+                               .map_dirty_banks = SNAPSHOT_ALL_BANKS};
         if (c.beatgrid.count) {
             if (!tdj_beatgrid_validate(c.beatgrid, c.asset->frames) || c.beatgrid.sample_rate != c.asset->rate ||
                 c.value2 <= 0)
@@ -7007,7 +6959,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         if (!asset_is_used(e, d->asset, 0, e->deck_count, c.deck))
             tdj_stream_detach(d->asset, e);
         message(e, 0, d->generation, TDJ_RETIRED, NAN, NULL);
-        *d = (deck){.map_dirty = true};
+        *d = (deck){.map_dirty_banks = SNAPSHOT_ALL_BANKS};
         e->transitions[c.deck].hotcue = (hotcue_transition){0};
         e->transitions[c.deck].press_tail.length = 0;
         if (c.deck < 2)
@@ -8537,7 +8489,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
             }
         d->grid_click_position_valid = false;
         d->map = c.beatgrid;
-        d->map_dirty = true;
+        d->map_dirty_banks = SNAPSHOT_ALL_BANKS;
         return TDJ_OK;
     }
     if (c.kind == TDJ_GRID_GROUP)
@@ -10517,7 +10469,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     return true;
 }
 
-static tdj_stutter_sequence read_stutter(atomic_stutter *input) {
+static tdj_stutter_sequence read_stutter(const atomic_stutter *input) {
     tdj_stutter_sequence sequence = {.count = atomic_load(&input->count)};
     for (unsigned i = 0; i < sequence.count; i++) {
         sequence.slices[i].start = atomic_load(&input->start[i]);
@@ -10526,7 +10478,7 @@ static tdj_stutter_sequence read_stutter(atomic_stutter *input) {
     return sequence;
 }
 
-static tdj_deck_snapshot read_deck(atomic_deck *p) {
+static tdj_deck_snapshot read_deck(const atomic_deck *p) {
     tdj_deck_snapshot result = {.recovery_armed = atomic_load(&p->recovery_armed),
                                 .recovery_active = atomic_load(&p->recovery_active),
                                 .recovery_mix = atomic_load(&p->recovery_mix),
@@ -10620,15 +10572,14 @@ bool tdj_read_headphone_cues(const tdj_engine *e, uint32_t *deck_mask) {
     if (!e || !deck_mask)
         return false;
     for (int attempt = 0; attempt < 3; ++attempt) {
-        uint64_t before = atomic_load(&e->snapshot_sequence);
-        if (before & 1)
-            continue;
-        int decks = atomic_load(&e->published_extra) ? TDJ_DECK_COUNT : 2;
+        uint64_t before = atomic_load(&e->snapshot_revision);
+        const snapshot_bank *s = &e->snapshots[before % SNAPSHOT_BANKS];
+        int decks = atomic_load(&s->extra) ? TDJ_DECK_COUNT : 2;
         uint32_t mask = 0;
         for (int i = 0; i < decks; ++i)
-            if (atomic_load(&e->published[i].cue))
+            if (atomic_load(&s->decks[i].cue))
                 mask |= UINT32_C(1) << i;
-        if (before == atomic_load(&e->snapshot_sequence)) {
+        if (before == atomic_load(&e->snapshot_revision)) {
             *deck_mask = mask;
             return true;
         }
@@ -10640,11 +10591,10 @@ bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, do
                                 uint64_t *jump_revision) {
     if (!e || deck < 0 || deck >= TDJ_DECK_COUNT || !position || !frames_per_second || !jump_revision)
         return false;
-    atomic_deck *p = &e->published[deck];
     for (int attempt = 0; attempt < 3; ++attempt) {
-        uint64_t before = atomic_load(&e->snapshot_sequence);
-        if (before & 1)
-            continue;
+        uint64_t before = atomic_load(&e->snapshot_revision);
+        const snapshot_bank *s = &e->snapshots[before % SNAPSHOT_BANKS];
+        const atomic_deck *p = &s->decks[deck];
         bool follows = atomic_load(&p->generation) == generation && atomic_load(&p->state) == TDJ_PLAYING &&
                        !atomic_load(&p->touch_active);
         double frame = atomic_load(&p->position);
@@ -10663,7 +10613,7 @@ bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, do
             rate -= e->rate;
         } else if (follows && !braking && performance_rate == 1 && atomic_load(&p->loop_enabled))
             frame = tdj_loop_display_position(frame, atomic_load(&p->loop_start), atomic_load(&p->loop_end));
-        if (before == atomic_load(&e->snapshot_sequence)) {
+        if (before == atomic_load(&e->snapshot_revision)) {
             *position = frame;
             *frames_per_second = rate;
             *jump_revision = revision;
@@ -10675,31 +10625,30 @@ bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, do
 
 bool tdj_read_snapshot(tdj_engine *e, tdj_snapshot *out) {
     for (int attempt = 0; attempt < 8; ++attempt) {
-        uint64_t before = atomic_load(&e->snapshot_sequence);
-        if (before & 1)
-            continue;
-        tdj_snapshot value = {.paired_frames = atomic_load(&e->published_paired_frames),
-                              .centred_paired_frames = atomic_load(&e->published_centred_paired_frames),
+        uint64_t before = atomic_load(&e->snapshot_revision);
+        const snapshot_bank *s = &e->snapshots[before % SNAPSHOT_BANKS];
+        tdj_snapshot value = {.paired_frames = atomic_load(&s->paired_frames),
+                              .centred_paired_frames = atomic_load(&s->centred_paired_frames),
                               .sample_rate = e->rate,
-                              .output_frame = atomic_load(&e->published_frame),
-                              .clock_anchor_frame = atomic_load(&e->published_clock_anchor_frame),
-                              .crossfader = atomic_load(&e->published_crossfader),
-                              .master_gain = atomic_load(&e->published_master),
-                              .monitor_gain = atomic_load(&e->published_monitor),
-                              .cue_blend = atomic_load(&e->published_cue_blend),
-                              .master_bpm = atomic_load(&e->published_bpm),
-                              .master_beat = atomic_load(&e->published_beat),
-                              .clock_running = atomic_load(&e->published_running),
-                              .beat_fix_clock_decks = atomic_load(&e->published_beat_fix_clock_decks),
-                              .live_sync_clock_decks = atomic_load(&e->published_live_sync_clock_decks),
-                              .a = read_deck(&e->published[0]),
-                              .b = read_deck(&e->published[1])};
-        value.extra_decks = atomic_load(&e->published_extra);
+                              .output_frame = atomic_load(&s->frame),
+                              .clock_anchor_frame = atomic_load(&s->clock_anchor_frame),
+                              .crossfader = atomic_load(&s->crossfader),
+                              .master_gain = atomic_load(&s->master),
+                              .monitor_gain = atomic_load(&s->monitor),
+                              .cue_blend = atomic_load(&s->cue_blend),
+                              .master_bpm = atomic_load(&s->bpm),
+                              .master_beat = atomic_load(&s->beat),
+                              .clock_running = atomic_load(&s->running),
+                              .beat_fix_clock_decks = atomic_load(&s->beat_fix_clock_decks),
+                              .live_sync_clock_decks = atomic_load(&s->live_sync_clock_decks),
+                              .a = read_deck(&s->decks[0]),
+                              .b = read_deck(&s->decks[1])};
+        value.extra_decks = atomic_load(&s->extra);
         if (value.extra_decks) {
-            value.c = read_deck(&e->published[2]);
-            value.d = read_deck(&e->published[3]);
+            value.c = read_deck(&s->decks[2]);
+            value.d = read_deck(&s->decks[3]);
         }
-        if (before == atomic_load(&e->snapshot_sequence)) {
+        if (before == atomic_load(&e->snapshot_revision)) {
             *out = value;
             return true;
         }
