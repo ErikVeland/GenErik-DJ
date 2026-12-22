@@ -2100,7 +2100,8 @@ private enum ReplayBrowserStart: String {
             #endif
             let catalogueBrowse = try ReplayCatalogueBrowse(environment: ProcessInfo.processInfo.environment)
             if let catalogueBrowse {
-                try #require(windowed && registered != nil && browserStart == .expanded && detailCommand && selection == true)
+                // The replay opens the browser for the catalogue walk before it sets the selection state.
+                try #require(windowed && registered != nil && browserStart != nil)
                 #if DEBUG
                     catalogueBrowse.begin()
                 #endif

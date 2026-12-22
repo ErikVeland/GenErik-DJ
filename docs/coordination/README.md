@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, selection layout.** [R1342](r1342-selection-layout-isolation.md) found zero playing-deck content evaluations before the first callback in 32 loads. The closed-browser profile still had a 21.54 ms queue interval. Set aside the deck reuse trial and keep the paired replay.
+
 **22 December, artwork source checks.** [R1341](r1341-artwork-file-admission.md) removed 4,746 missing-cover opens and 7,216 unsupported-URL errors from the paired Mac profiles. The cue delay still includes SwiftUI and layer work.
 
 **22 December, transport snapshots.** [R1340](r1340-transport-snapshot-publication.md) keeps the previous complete snapshot available while the render callback publishes the next one. The held writer probe returned all 3,000 reads. Both versions missed the cue limit in seven of eight private loads.
