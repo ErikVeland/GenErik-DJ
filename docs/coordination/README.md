@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, browser song rows.** [R1330](r1330-song-row-options.md) captured shared row settings once per pane. The first headphone buffer improved in all four catalogue refresh pairs. The trial was set aside after late immediate-source repeat buffers during ordinary dismissal increased from 3/6 to 5/6.
+
 **22 December, selection-time cue.** [R1329](r1329-selection-clocked-cue.md) measures the peer headphone buffer during selection. An injected catalogue refresh delayed all four first commands. The held-source profile found layout and layer work while the source reply was still pending.
 
 **22 December, saved arrangement recovery.** [R1328](r1328-damaged-waveform-recovery.md) lets the catalogue continue past a damaged waveform. Idle Music matching can repair the cache from exact audio. Both private reply orders reopened 152 arrangements and cue sets.
