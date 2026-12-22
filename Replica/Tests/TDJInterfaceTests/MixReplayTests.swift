@@ -1,5 +1,6 @@
 #if os(macOS)
     import AppKit
+    import CoreFoundation
     import Darwin
     import os
     import SwiftUI
@@ -554,7 +555,7 @@ private final class ReplayRead: @unchecked Sendable {
     private let replayProfileLog = OSLog(subsystem: "local.generikdj.replay", category: .pointsOfInterest)
 
     private enum ReplayCueDispatch: String, Sendable {
-        case main, worker
+        case main, worker, runLoop
     }
 
     private enum ReplayClockedBuffer: Int, Sendable {
@@ -819,10 +820,23 @@ private final class ReplayRead: @unchecked Sendable {
                 worker.asyncAfter(deadline: deadline) {
                     let stage = NativeLoadStage("cueDeadline")
                     witness.withLock { $0 = stage }
-                    if dispatch == .worker { DispatchQueue.main.async { handle() } }
+                    switch dispatch {
+                    case .main:
+                        break
+                    case .worker:
+                        DispatchQueue.main.async { handle() }
+                    case .runLoop:
+                        let runLoop = CFRunLoopGetMain()
+                        CFRunLoopPerformBlock(runLoop, RunLoop.Mode.common.rawValue as CFString) {
+                            MainActor.assumeIsolated { handle() }
+                        }
+                        CFRunLoopWakeUp(runLoop)
+                    }
                 }
             }
-            if dispatch != .worker { DispatchQueue.main.asyncAfter(deadline: deadline) { handle() } }
+            if dispatch == nil || dispatch == .main {
+                DispatchQueue.main.asyncAfter(deadline: deadline) { handle() }
+            }
         }
 
         private func handleCue(model: ReplicaModel) {
@@ -847,7 +861,7 @@ private final class ReplayRead: @unchecked Sendable {
             let handled = submission.handler.uptimeSeconds
             #expect(!worker.mainThread && submission.handler.mainThread)
             #expect(due <= worker.uptimeSeconds)
-            if dispatch == .worker { #expect(worker.uptimeSeconds <= handled) }
+            if dispatch != .main { #expect(worker.uptimeSeconds <= handled) }
             let native = submission.native
             try #require(submission.started <= native.beganMachTicks && native.beganMachTicks <= native.acceptedMachTicks)
             var timebase = mach_timebase_info_data_t()
