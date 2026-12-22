@@ -110,6 +110,13 @@ private let surface = PerformancePalette.panel
         self.snapshotFilterDecks = snapshotFilterDecks
     }
 
+    #if os(macOS)
+        init(model: ReplicaModel, workspaceLibrary: WorkspaceLibrary) {
+            self.init(model: model)
+            _library = State(initialValue: workspaceLibrary)
+        }
+    #endif
+
     public var body: some View {
         GeometryReader { window in
             let width = window.size.width + window.safeAreaInsets.leading + window.safeAreaInsets.trailing

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, partly open browser.** Dismissal from the partly open browser added 7.16 to 16.01 ms before the first main-queue callback in the Mac replay. All 36 loads kept the peer loop exact. [R1379](r1379-browser-start-geometry.md)
+
 **22 December, waveform cache ownership.** The playing deck keeps its waveform when Music replaces the audio under the same ID. Two recordings with the same Music revision can now keep separate waveform files. All 40 private replay loads kept the peer loop exact. [R1378](r1378-native-waveform-cache-ownership.md)
 
 **22 December, waveform index identity.** A replacement Music opening now draws its own bins even if its source revision stays the same. The revised key kept the peer loop exact across 32 private loads. Headphone cue timing remains open. [R1377](r1377-native-waveform-index.md)

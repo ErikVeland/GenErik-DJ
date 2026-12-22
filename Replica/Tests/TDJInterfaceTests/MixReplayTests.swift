@@ -1369,12 +1369,12 @@ private final class ReplayRead: @unchecked Sendable {
     }
 
     @MainActor private func makeReplayWindow(
-        model: ReplicaModel, cue: ReplayCueProbe?, layoutProbe: ReplayHostLayoutProbe?
+        model: ReplicaModel, library: WorkspaceLibrary, cue: ReplayCueProbe?, layoutProbe: ReplayHostLayoutProbe?
     ) throws -> NSWindow {
         let size = CGSize(width: 1112, height: 774)
         let window = NSWindow(
             contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
-        var view = ReplicaView(model: model)
+        var view = ReplicaView(model: model, workspaceLibrary: library)
         view.usesTabletPanelPolicy = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_TABLET"] == "1"
         try #require(model.controlDisplay[.b].phase.active)
         print("Replay tablet panel policy=\(view.usesTabletPanelPolicy)")
@@ -1414,7 +1414,35 @@ private enum ReplayLibraryCommand: Int, CaseIterable {
 }
 
 private enum ReplayBrowserStart: String {
-    case expanded, closed
+    case expanded, partial, closed
+
+    #if os(macOS)
+        @MainActor func setPosition(model: ReplicaModel, library: WorkspaceLibrary) throws {
+            switch self {
+            case .expanded: break
+            case .partial:
+                let panel = library.panel
+                try #require(panel.maximumExtent > 0 && panel.extent == panel.maximumExtent)
+                library.panel.adjust(by: -panel.extent / 2)
+            case .closed: model.browserVisible = false
+            }
+        }
+
+        @MainActor func checkPosition(model: ReplicaModel, library: WorkspaceLibrary, load: Int) throws {
+            let panel = library.panel
+            let extent = panel.extent
+            let available = panel.maximumExtent
+            try #require(available > 0 && !panel.isDragging)
+            try #require(model.browserVisible == (self != .closed))
+            switch self {
+            case .expanded: try #require(extent == available && panel.acceptsContentInput)
+            case .partial: try #require(extent == available / 2 && panel.acceptsContentInput)
+            case .closed: try #require(panel.isAtClosedStop)
+            }
+            print("Replay browser load=\(load) state=\(rawValue)")
+            print("Replay workspace load=\(load) browserHeight=\(extent) deckHeight=\(available - extent)")
+        }
+    #endif
 }
 
 #if os(macOS)
@@ -1560,7 +1588,8 @@ private enum ReplayBrowserStart: String {
         trial.refreshPlayback()
         let initial = try #require(trial.playback.core.snapshot()?.b)
         try #require(initial.phase == .playing && initial.loopEnabled)
-        let window = try makeReplayWindow(model: trial, cue: nil, layoutProbe: nil)
+        let library = WorkspaceLibrary()
+        let window = try makeReplayWindow(model: trial, library: library, cue: nil, layoutProbe: nil)
         defer { window.contentView = nil }
         let clock = ContinuousClock()
         let display = mainPauseMS.map { _ in PerformanceDisplayFrames() }
@@ -1574,7 +1603,7 @@ private enum ReplayBrowserStart: String {
         for pass in 0..<2 {
             trial.showLibrary(fullyExpanded: true)
             window.contentView?.layoutSubtreeIfNeeded()
-            if browser == .closed { trial.browserVisible = false }
+            try browser.setPosition(model: trial, library: library)
             var lastAudiblePrerollBlock: Int?
             for block in 0..<32 {
                 if try renderPair(frames) != nil { lastAudiblePrerollBlock = block }
@@ -1584,7 +1613,7 @@ private enum ReplayBrowserStart: String {
             try #require(pass > 0 || lastAudiblePrerollBlock == nil)
             try #require(lastAudiblePrerollBlock.map { $0 < 24 } ?? true, "Headphones did not settle before selection.")
             trial.refreshPlayback()
-            try #require(trial.browserVisible == (browser == .expanded))
+            try browser.checkPosition(model: trial, library: library, load: pass)
             let before = try #require(trial.playback.core.snapshot()?.a)
             try #require(!before.phase.active)
             let newRegistration = registrationWait != nil && pass == 0
@@ -2227,7 +2256,9 @@ private enum ReplayBrowserStart: String {
                 try #require((1...350).contains(milliseconds) && browserStart == .expanded && windowed)
                 return milliseconds
             }
-            let window = windowed ? try makeReplayWindow(model: model, cue: cue, layoutProbe: layoutProbe) : nil
+            let library = WorkspaceLibrary()
+            let window = windowed
+                ? try makeReplayWindow(model: model, library: library, cue: cue, layoutProbe: layoutProbe) : nil
             if let selectionLayout { print("Mac replay selection layout=\(selectionLayout.rawValue)") }
             // Advance the offline loop during the existing wait for the window to settle.
             func settleWindow(milliseconds: Int) async throws {
@@ -2309,10 +2340,10 @@ private enum ReplayBrowserStart: String {
                 if let window {
                     window.contentView?.layoutSubtreeIfNeeded()
                     if let browserStart {
-                        // Give both cases the same time with the expanded browser before selection.
+                        // Start from the same expanded browser before moving to the tested position.
                         try await settleWindow(milliseconds: 350)
                         try #require(model.browserVisible)
-                        if browserStart == .closed { model.browserVisible = false }
+                        try browserStart.setPosition(model: model, library: library)
                         window.contentView?.layoutSubtreeIfNeeded()
                     }
                     if let highlightLeadMS {
@@ -2325,10 +2356,7 @@ private enum ReplayBrowserStart: String {
                         try await settleWindow(milliseconds: 350)
                     }
                     window.contentView?.layoutSubtreeIfNeeded()
-                    if let browserStart {
-                        try #require(model.browserVisible == (browserStart == .expanded))
-                        print("Replay browser load=\(ordinal) state=\(browserStart.rawValue)")
-                    }
+                    try browserStart?.checkPosition(model: model, library: library, load: ordinal)
                     if useDetail || useSavedIDs || highlight {
                         try #require(model.selectedTrackID == (highlight ? row?.id : nil))
                     }
@@ -2414,6 +2442,7 @@ private enum ReplayBrowserStart: String {
             }
             #if os(macOS)
                 try await cue?.waitForClockedCue()
+                if browserStart != nil { try #require(library.panel.isAtClosedStop) }
                 if let libraryHold {
                     await model.flushNativeMusicLoads()
                     #expect(playback.core.snapshot()?.a.phase == .ready)
