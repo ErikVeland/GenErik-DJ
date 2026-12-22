@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, tablet deck geometry.** [R1354](r1354-workspace-deck-size.md) matched the rendered layout with a direct size. Both immediate dismissal runs delayed the full waveform by 8 to 12 ms. The app keeps the geometry reader.
+
 **22 December, detail waveform position.** [R1353](r1353-detail-waveform-viewport.md) removed 48 parked-deck position reads in the Mac trial. All four first callbacks took longer. Late headphone buffers rose from 11 to 13 per 16 loads, so the rendering path stays in place.
 
 **22 December, first control interval.** [R1352](r1352-first-control-interval-profile.md) found a graph flush in all 50 first-load samples before mount. All 21 samples after mount contained a Core Animation commit. The earlier 11.03 ms increase did not recur under Instruments.

@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1354 | Browser layout and waveform handoff | Give each tablet deck the size its workspace already calculates. | [The paired Mac replay](r1354-workspace-deck-size.md) matched the rendered layout. Both immediate dismissal pairs delayed the full waveform by 8 to 12 ms. Set aside the trial. The reported freeze and A10X response remain open. |
 | R1353 | Browser layout and waveform handoff | Check whether each detail waveform can observe its own viewport. | [The paired Mac replay](r1353-detail-waveform-viewport.md) removed 48 parked-deck position reads. All four first callbacks took longer. Set aside the trial. The reported freeze and physical A10X response remain open. |
 | R1352 | Browser layout and first control response | Profile the main thread before the first queue callback. | [The paired Mac captures](r1352-first-control-interval-profile.md) located graph work before mount and layer commits after mount. The earlier 11.03 ms increase and physical A10X response remain open. |
 | R1351 | Browser layout and waveform handoff | Queue the prepared waveform after the pending view mounts. | [The three-way Mac replay](r1351-waveform-publication-after-mount.md) placed the full draw after the first callback. Three of four first callbacks took longer. Set aside the trial. The first queue interval and physical A10X response remain open. |
