@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, two-deck tablet clipping.** Keep the shared clip. Removing it preserved the workspace pixels. The worst repeat wait after pending mount increased in both partly open comparisons. [R1390](r1390-tablet-deck-clipping.md)
+
 **23 December, browser and deck handoff profile.** The partly open first load spent 8.68 ms more between pending mount and the first callback in the Time Profiler pair. Graph and layer work still occupied the later deck handoff in both browser positions. [R1389](r1389-handoff-profile.md)
 
 **23 December, live section readouts.** The Mac index cut median readout CPU time from 12.98 to 1.80 µs per update on the 64-minute mix. Cue timelines and header geometry matched. The deck handoff still missed cue deadlines. [R1388](r1388-live-section-index.md)
