@@ -1298,14 +1298,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let token: UUID
         var track: Track
         let openingPreview: (bins: [WaveformBin], frames: Int64)?
+        let artworkFile: ArtworkSource.OpenedFile?
         private let playbackGeneration: PlaybackGeneration
         var generation: UInt64? { playbackGeneration.value }
 
         init(token: UUID, track: Track, generation: UInt64? = nil,
-             openingPreview: (bins: [WaveformBin], frames: Int64)? = nil) {
+             openingPreview: (bins: [WaveformBin], frames: Int64)? = nil,
+             artworkFile: ArtworkSource.OpenedFile? = nil) {
             self.token = token
             self.track = track
             self.openingPreview = openingPreview
+            self.artworkFile = artworkFile
             playbackGeneration = PlaybackGeneration(generation)
         }
 
@@ -1473,6 +1476,16 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         display.analysis = display.analysis.replacingWaveform(preview.bins)
         display.analysis.waveformDecodedFrames = preview.frames
         return display
+    }
+
+    func deckArtworkSource(_ deck: DeckID, track: Track?, selection: MusicLibraryItem?) -> ArtworkSource? {
+        let openedFile: ArtworkSource.OpenedFile? = if let track, selection == nil,
+            let preparation = loadPreparations[deck], preparation.track.id == track.id,
+            let file = preparation.artworkFile, preparation.generation != nil
+        {
+            file
+        } else { nil }
+        return ArtworkSource.track(track, item: selection, openedFile: openedFile, media: store.mediaDirectory)
     }
 
     private func openingPreview(
@@ -2104,9 +2117,15 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 : nil
         }
         if let nativeLoadOwner { performanceHealth.bindWaveform(token, deck: deck, owner: nativeLoadOwner) }
+        let artworkFile: ArtworkSource.OpenedFile? = if let opening, opening.matchesRegisteredSource(of: track),
+            let sourceURL, sourceURL.isFileURL, let nativeMetadata
+        {
+            .init(url: sourceURL, source: nativeMetadata.source, recording: PCMCache.Identity(track))
+        } else { nil }
         loadPreparations[deck] = .init(
             token: token, track: track,
-            openingPreview: openingPreview(for: track, opening: opening, source: nativeMetadata?.source))
+            openingPreview: openingPreview(for: track, opening: opening, source: nativeMetadata?.source),
+            artworkFile: artworkFile)
         if loaded[deck] != trackID { loaded[deck] = trackID }
         if stoppedStripePlayheads[deck] != nil { stoppedStripePlayheads[deck] = nil }
         if viewport[deck] != sourceFrame { viewport[deck] = sourceFrame }
@@ -2172,7 +2191,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         }
                         let actual = LoadPreparation(
                             token: token, track: acceptedTrack, generation: generation,
-                            openingPreview: requested.openingPreview)
+                            openingPreview: requested.openingPreview, artworkFile: requested.artworkFile)
                         self.committedPreparations[deck] = actual
                         let frozenView = !recalling && self.performance.freezeOnLoad
                             ? self.automaticFreezeView(
@@ -2445,7 +2464,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         self.synchronizeGridCue(trackID: id, grid: grid)
                     }
                 }
-                let accepted = LoadPreparation(token: token, track: updated, generation: generation)
+                let accepted = LoadPreparation(
+                    token: token, track: updated, generation: generation, artworkFile: pin.artworkFile)
                 self.loadPreparations[deck] = accepted
                 self.committedPreparations[deck] = accepted
                 if pin.track.analysis.contentSHA256 != updated.analysis.contentSHA256 {

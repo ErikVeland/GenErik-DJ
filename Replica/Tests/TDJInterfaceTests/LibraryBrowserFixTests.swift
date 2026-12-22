@@ -167,4 +167,23 @@ private func artworkPNG() throws -> Data {
     #expect(await cache.load(nativeOnly) == nil)
     // A file with no embedded art yields no thumbnail rather than a placeholder image.
     #expect(await cache.load(ArtworkSource(asset: source)) == nil)
+
+    let workspace = media.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: workspace) }
+    let provider = DirectNativeLibrary(url: output)
+    let model = try ReplicaModel(root: workspace, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    model.loadNativeMusic(provider.item, deck: .a)
+    let pending = try #require(model.deckArtworkSource(.a, track: nil, selection: model.pendingNativeSelection[.a]))
+    let beforeLoad = try #require(await cache.load(pending))
+    await model.flushWrites()
+    let loaded = try #require(model.track(.a))
+    #expect(model.pendingNativeSelection[.a] == nil)
+    let cover = try #require(model.deckArtworkSource(.a, track: loaded, selection: nil))
+    #expect(cover.asset == output)
+    #expect(cover.openedRecording == PCMCache.Identity(loaded))
+    let afterLoad = try #require(await cache.load(cover))
+    let beforePixels = try #require(beforeLoad.image.dataProvider?.data) as Data
+    let afterPixels = try #require(afterLoad.image.dataProvider?.data) as Data
+    #expect(afterPixels == beforePixels)
+    await model.finishForShutdown()
 }

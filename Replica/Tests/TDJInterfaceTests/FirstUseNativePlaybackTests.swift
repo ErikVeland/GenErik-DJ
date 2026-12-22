@@ -8,7 +8,7 @@ import Testing
 
 @testable import TDJInterface
 
-@MainActor private final class DirectNativeLibrary: LocalMusicLibraryProviding {
+@MainActor final class DirectNativeLibrary: LocalMusicLibraryProviding {
     let item: MusicLibraryItem
     var exports = 0
     var directOpens = 0
@@ -211,12 +211,14 @@ func delayedMusicLoadKeepsTheNewestBrowserHighlight(returnToOriginal: Bool) asyn
     #expect(!track.analysis.waveform.isEmpty)
     #expect(model.pendingNativeWaveforms[.a]?.analysis.waveform == track.analysis.waveform)
     #expect(model.pendingNativeWaveforms[.b] == nil)
+    #expect(model.deckArtworkSource(.a, track: track, selection: nil)?.asset == nil)
     model.pressPlay(deck: .a)
     #expect(model.playWhenReady.contains(.a))
     gate.continuation.finish()
     await model.flushWrites()
     #expect(model.pendingNativeWaveforms.isEmpty)
     #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    #expect(model.deckArtworkSource(.a, track: model.track(.a), selection: nil)?.asset == provider.item.assetURL)
     await model.finishForShutdown()
 }
 
@@ -383,6 +385,7 @@ func delayedMusicLoadKeepsTheNewestBrowserHighlight(returnToOriginal: Bool) asyn
     #expect(model.pendingNativeSelection.isEmpty)
     #expect(model.loaded[.b] == previous)
     #expect(model.track(.b)?.title == "Direct first use")
+    #expect(model.deckArtworkSource(.b, track: model.track(.b), selection: nil)?.asset == provider.item.assetURL)
     #expect(model.trackLoadFailures[.b]?.contains("Replacement") == true)
     model.pressPlay(deck: .b)
     await model.flushTransportRequests()
@@ -1018,6 +1021,10 @@ func pendingWaveformFollowsTheOpenedMusicReplacement(sameRevision: Bool) async t
     #expect(accepted.analysis.waveform == replacement.analysis.waveform)
     #expect(accepted.grid == saved.grid)
     #expect(accepted.preparation.correctedKey == saved.preparation.correctedKey)
+    let cover = try #require(model.deckArtworkSource(.a, track: accepted, selection: nil))
+    #expect(cover.asset == replacementURL)
+    #expect(cover.openedRecording == PCMCache.Identity(accepted))
+    #expect(cover.openedRecording != PCMCache.Identity(saved))
     #expect(core.snapshot()?.b.phase == .playing)
     await model.finishForShutdown()
 }

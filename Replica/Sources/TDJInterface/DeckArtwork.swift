@@ -10,19 +10,29 @@ import TDJCore
 
 /// Load the prepared cover first, then Music library artwork, then embedded covers.
 struct ArtworkSource: Hashable, Sendable {
+    struct OpenedFile: Sendable {
+        let url: URL
+        let source: MusicLibrarySource
+        let recording: PCMCache.Identity
+    }
+
     var file: URL?
     var native: MusicLibrarySource?
     var asset: URL?
     var managedAsset: URL?
+    var openedRecording: PCMCache.Identity?
     var isEmpty: Bool { file == nil && native == nil && asset == nil && managedAsset == nil }
 
-    @MainActor static func track(_ track: Track?, item: MusicLibraryItem? = nil, media: URL) -> ArtworkSource? {
+    @MainActor static func track(
+        _ track: Track?, item: MusicLibraryItem? = nil, openedFile: OpenedFile? = nil, media: URL
+    ) -> ArtworkSource? {
         let source = ArtworkSource(
             file: track?.artworkFilename.map { media.appendingPathComponent($0, isDirectory: false) },
-            native: item?.source ?? track?.musicLibrarySources?.first, asset: item?.assetURL,
+            native: item?.source ?? openedFile?.source ?? track?.musicLibrarySources?.first,
+            asset: item?.assetURL ?? openedFile?.url,
             managedAsset: track.flatMap {
                 $0.nativeLibraryOnly == true ? nil : media.appendingPathComponent($0.mediaFilename, isDirectory: false)
-            })
+            }, openedRecording: openedFile?.recording)
         return source.isEmpty ? nil : source
     }
 }
@@ -153,8 +163,11 @@ actor ArtworkThumbnails {
                 guard demand.start() else { return nil }
                 if let file = source.file, let decoded = decode(file) { return (decoded.image, []) }
                 let native = Self.nativeArtwork(source.native)
-                if let image = native.data.flatMap({ Self.thumbnail($0) }) { return (image, []) }
-                let assets = [native.asset ?? source.asset, source.managedAsset].compactMap { url -> URL? in
+                let matchesOpenedFile = source.openedRecording == nil || native.asset == nil
+                    || native.asset == source.asset
+                if matchesOpenedFile, let image = native.data.flatMap({ Self.thumbnail($0) }) { return (image, []) }
+                let primary = matchesOpenedFile ? native.asset ?? source.asset : source.asset
+                let assets = [primary, source.managedAsset].compactMap { url -> URL? in
                     guard let url, Self.canReadArtworkAsset(url) else { return nil }
                     return url
                 }

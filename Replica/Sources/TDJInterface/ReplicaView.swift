@@ -770,7 +770,7 @@ private struct DeckPanelHorizontalBounds: Shape {
                     model.showSuggestions(destination: deck)
                 } label: {
                     DeckArtwork(
-                        source: ArtworkSource.track(track, item: selection, media: model.store.mediaDirectory)
+                        source: model.deckArtworkSource(deck, track: track, selection: selection)
                     ).frame(width: min(44, layout.headerHeight), height: min(44, layout.headerHeight)).background(
                         PerformancePalette.sunken
                     ).clipped().overlay { TrackHeadphoneIndicator(model: model, trackID: track?.id) }.overlay(
@@ -2054,7 +2054,7 @@ enum RecordingOutputIndicator {
                         ZStack {
                             PerformancePalette.sunken
                             DeckArtwork(
-                                source: ArtworkSource.track(track, item: selection, media: model.store.mediaDirectory))
+                                source: model.deckArtworkSource(deck, track: track, selection: selection))
                         }.frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 3)).overlay(
                             RoundedRectangle(cornerRadius: 3).strokeBorder(Color.black.opacity(0.7)))
                     }.accessibilityLabel("Suggestions for deck \(deck.rawValue.uppercased())")

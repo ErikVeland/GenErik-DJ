@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, Music cover handoff.** The loaded deck keeps the local file from the accepted Music opening. The embedded cover matched before and after load. [R1386](r1386-local-music-cover-handoff.md)
+
 **22 December, colour waveform raster.** The raster can use prepared colour bands while the peak worker waits. All 16 private-recording pixel comparisons matched. [R1385](r1385-colour-raster-without-peak-index.md)
 
 **22 December, Music preview publication.** Music now publishes waveform bins in memory once while the audio source opens. The complete preview still dismisses the browser as scheduled. [R1384](r1384-inline-waveform-publication.md)
