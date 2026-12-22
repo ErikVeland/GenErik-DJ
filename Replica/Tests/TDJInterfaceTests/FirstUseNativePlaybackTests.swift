@@ -1109,12 +1109,19 @@ func replacementDeckKeepsSectionsWithTheOriginalRecording(warm: Bool) async thro
     model.loadNativeMusic(originalItem, deck: .b)
     model.pressPlay(deck: .b)
     await model.flushWrites()
+    await model.flushWaveforms()
     let peer = try #require(model.playback.core.snapshot()?.b)
     try #require(peer.phase == .playing)
+    try #require(model.track(.b)?.analysis.waveform == analysis.waveform)
     if warm { await model.prepareArrangement(deck: .b) }
 
+    let peerWaveform = BrowserFreezeCounter()
+    let peerPreparation = BrowserFreezeCounter()
+    withObservationTracking { _ = model.track(.b) } onChange: { peerWaveform.increment() }
+    withObservationTracking { _ = model.waveformPreparation[.b] } onChange: { peerPreparation.increment() }
     model.loadNativeMusic(provider.item, deck: .a)
     await model.flushWrites()
+    await model.flushWaveforms()
     let replacement = try #require(model.track(.a))
     try #require(replacement.id == saved.id && replacement.nativeSourceNeedsAnalysis == true)
     #expect(replacement.analysis.frameCount == analysis.frameCount)
@@ -1129,6 +1136,10 @@ func replacementDeckKeepsSectionsWithTheOriginalRecording(warm: Bool) async thro
     #expect(model.sectionColourRanges(deck: .a, track: legacyRefresh).isEmpty)
     await model.prepareArrangement(deck: .b)
     let playing = try #require(model.track(.b))
+    let retainedOriginalWaveform = playing.analysis.waveform == analysis.waveform
+    #expect(retainedOriginalWaveform)
+    #expect(peerWaveform.value == 0)
+    #expect(peerPreparation.value == 0)
     #expect(model.sectionColourRanges(deck: .b, track: playing).first?.role == .intro)
     #expect(model.arrangementCueTimeline(deck: .b) != nil)
     #expect(model.playback.core.snapshot()?.b.generation == peer.generation)

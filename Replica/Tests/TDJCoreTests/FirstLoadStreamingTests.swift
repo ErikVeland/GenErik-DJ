@@ -219,6 +219,58 @@ func nativeWaveformPublicationKeepsTheCurrentRecording(replaceSource: Bool) asyn
     }
 }
 
+@Test func savedNativeWaveformsKeepBothRecordingsAtOneMusicRevision() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let service = try LibraryService(store: store)
+    let originalURL = openingFixture()
+    let replacementURL = originalURL.deletingLastPathComponent().appendingPathComponent("clock-b-120.wav")
+    let url = root.appendingPathComponent("clock.wav")
+    let item = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "same-revision-waveform"), title: "Clock",
+        artist: "Fixture", assetURL: url, availability: .available)
+    func open(_ source: URL) async throws -> NativePlaybackOpening {
+        try Data(contentsOf: source).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1000)], ofItemAtPath: url.path)
+        return try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
+    }
+    func register(_ opening: NativePlaybackOpening) async throws -> Track {
+        let snapshot = try await service.registerNativePlayback(
+            analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+        return try #require(snapshot.track(for: item.source))
+    }
+    func saveWaveform(_ opening: NativePlaybackOpening, track: Track) async throws -> (Track, AudioAnalysis) {
+        let full = try await opening.waveform(cache: nil, matching: track.analysis) { _ in }
+        let saved = try #require(try await service.updateNativeWaveform(full, matching: track))
+        return (try #require(saved.track(for: item.source)), full)
+    }
+
+    let original = try await open(originalURL)
+    let initial = try await register(original)
+    let replacement = try await open(replacementURL)
+    try #require(replacement.analysis.contentSHA256 == original.analysis.contentSHA256)
+    try #require(replacement.audioFingerprint != original.audioFingerprint)
+    let changed = try await register(replacement)
+    let (retained, retainedAnalysis) = try await saveWaveform(replacement, track: changed)
+    try #require(retained.analysis.waveformReference != nil && retained.analysis.waveform.isEmpty)
+
+    let returned = try await open(originalURL)
+    try #require(returned.audioFingerprint == original.audioFingerprint)
+    let current = try await register(returned)
+    let (saved, savedAnalysis) = try await saveWaveform(returned, track: current)
+    #expect(saved.id == retained.id && saved.id == initial.id)
+    try #require(savedAnalysis.waveform != retainedAnalysis.waveform)
+    #expect(saved.analysis.waveformReference != retained.analysis.waveformReference)
+    let oldBins = try store.hydrate(retained).analysis.waveform
+    let latestBins = try store.hydrate(saved).analysis.waveform
+    let retainedMatches = oldBins == retainedAnalysis.waveform
+    let latestMatches = latestBins == savedAnalysis.waveform
+    #expect(retainedMatches)
+    #expect(latestMatches)
+}
+
 @Test func existingNativeTrackKeepsIdentityPreparationAndBarVersionAcrossMetadataLengthChanges() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

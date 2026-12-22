@@ -131,37 +131,73 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         _ = musicLibraryCatalogVersion
         return storedMusicLibraryCatalog.map { BackgroundOwnedValue($0) }
     }
-    @ObservationIgnored private var loadedWaveforms: [String: AudioAnalysis] = [:]
+    private struct WaveformLoadSource: Hashable {
+        let trackID: String
+        let audio: AnalysisAudioIdentity
+        let configuration: String
+        let reference: String?
+        let framesPerBin: Int
+        let openingFingerprint: String?
+
+        init(_ track: Track) {
+            trackID = track.id
+            audio = .init(track.analysis)
+            configuration = track.analysis.configurationID
+            reference = track.analysis.waveformReference
+            framesPerBin = track.analysis.waveformFramesPerBin
+            openingFingerprint = configuration.hasPrefix("native-") ? track.nativeAudioFingerprint : nil
+        }
+    }
+
+    @ObservationIgnored private var loadedWaveforms: [WaveformLoadSource: AudioAnalysis] = [:]
     private let deckTrackIDs = DeckLoadValues<String>(same: ==)
     private let waveformRevisions = DeckLoadValues<UInt64>()
+
+    private func waveformSource(for deck: DeckID) -> WaveformLoadSource? {
+        guard let id = loaded[deck] else { return nil }
+        if let track = loadPreparations[deck]?.track, track.id == id { return .init(track) }
+        return storedLibrary.track(id: id).map(WaveformLoadSource.init)
+    }
+
+    private var retainedWaveformSources: Set<WaveformLoadSource> {
+        Set(DeckID.allCases.compactMap { waveformSource(for: $0) }
+            + committedPreparations.values.map { WaveformLoadSource($0.track) })
+    }
+
+    private func discardUnusedWaveforms() {
+        let retained = retainedWaveformSources
+        loadedWaveforms = loadedWaveforms.filter { retained.contains($0.key) }
+        for (source, work) in waveformWork where !retained.contains(source) {
+            waveformRequests[source] = nil
+            work.cancel()
+            waveformWork[source] = nil
+            preparingWaveformSources.remove(source)
+        }
+    }
+
     func cachedNativePreview(for track: Track) -> Track? {
         let source = track.analysis
-        guard let cached = loadedWaveforms[track.id], let reference = source.waveformReference,
-            reference == cached.waveformReference, cached.configurationID == source.configurationID,
+        guard source.waveformReference != nil, let cached = loadedWaveforms[WaveformLoadSource(track)],
             source.waveformDecodedFrames == nil, cached.waveformDecodedFrames == nil,
-            !cached.waveform.isEmpty, cached.channelCount == source.channelCount,
-            WaveformIndexKey(cached).hasSameSource(as: WaveformIndexKey(source))
+            !cached.waveform.isEmpty
         else { return nil }
         var preview = track
         preview.analysis = source.replacingWaveform(cached.waveform)
         return preview
     }
 
-    private func cacheWaveform(_ analysis: AudioAnalysis, for id: String) {
-        loadedWaveforms[id] = analysis
-        // Two decks can share one recording. Refresh both only when their waveform changes.
-        for deck in DeckID.allCases where loaded[deck] == id {
+    private func cacheWaveform(_ analysis: AudioAnalysis, for source: WaveformLoadSource) {
+        loadedWaveforms[source] = analysis
+        for deck in DeckID.allCases where loaded[deck] == source.trackID && waveformSource(for: deck) == source {
             loadedTrackCache[deck] = nil
             waveformRevisions[deck] = (waveformRevisions[deck] ?? 0) &+ 1
         }
     }
     let waveformPreparation = DeckLoadValues<WaveformPreparation>(same: ==)
-    public private(set) var preparingWaveforms: Set<String> = [] {
+    public var preparingWaveforms: Set<String> { Set(preparingWaveformSources.map(\.trackID)) }
+    private var preparingWaveformSources: Set<WaveformLoadSource> = [] {
         didSet {
-            for deck in DeckID.allCases {
-                guard let id = loaded[deck], preparingWaveforms.contains(id) != oldValue.contains(id) else { continue }
-                updateWaveformPreparation(deck)
-            }
+            for deck in DeckID.allCases { updateWaveformPreparation(deck) }
         }
     }
     public private(set) var preparingSourceActions: Set<DeckID> = [] {
@@ -172,18 +208,20 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private func updateWaveformPreparation(_ deck: DeckID) {
         if preparingSourceActions.contains(deck) {
             waveformPreparation[deck] = .audio
-        } else if let id = loaded[deck], preparingWaveforms.contains(id) {
+        } else if !preparingWaveformSources.isEmpty, let source = waveformSource(for: deck),
+            preparingWaveformSources.contains(source)
+        {
             waveformPreparation[deck] = .waveform
         } else {
             waveformPreparation[deck] = nil
         }
     }
-    @ObservationIgnored private var waveformWork: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var waveformWork: [WaveformLoadSource: Task<Void, Never>] = [:]
     @ObservationIgnored var magneticGridPreparation: [DeckID: (load: UUID, request: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored var preparedMagneticGridEvents: [DeckID: (load: UUID, events: PreparedMagneticGridEvents)] = [:]
     @ObservationIgnored var pendingMagneticGridFits:
         [DeckID: (request: UUID, preview: BeatGrid, edit: BeatGridEdit, followUps: [MagneticGridFollowUp], task: Task<Void, Never>)] = [:]
-    @ObservationIgnored private var waveformRequests: [String: UUID] = [:]
+    @ObservationIgnored private var waveformRequests: [WaveformLoadSource: UUID] = [:]
     @ObservationIgnored private var waveformShutdown = false
     @ObservationIgnored private var loadedTrackCache: [DeckID: (String, Track?)] = [:]
     var pendingDeckRecall: [DeckID: DeckRecall] = [:]
@@ -736,7 +774,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         waveformRequests.removeAll()
         for task in waveformWork.values { task.cancel() }
         waveformWork.removeAll()
-        preparingWaveforms.removeAll()
+        preparingWaveformSources.removeAll()
         stopAudio()
         cancelMusicLibraryImport()
         await flushNativeMusicLoads()
@@ -1274,7 +1312,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         func acceptPlayback(_ generation: UInt64?) { playbackGeneration.value = generation }
     }
     @ObservationIgnored private lazy var loadPreparations = DeckLoadValues<LoadPreparation>(
-        changed: { [weak self] deck in self?.loadedTrackCache[deck] = nil })
+        changed: { [weak self] deck in
+            guard let self else { return }
+            self.loadedTrackCache[deck] = nil
+            if !self.preparingWaveformSources.isEmpty { self.updateWaveformPreparation(deck) }
+        })
     @ObservationIgnored private var committedPreparations: [DeckID: LoadPreparation] = [:]
     private struct FrozenLoadView {
         let token: UUID
@@ -1411,15 +1453,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let pin = loadPreparations[deck]
         // A history write does not change the prepared track.
         if pin?.track.id != id { libraryObservation.access(self, keyPath: \.library) }
-        let waveform = loadedWaveforms[id]
         if let cached = loadedTrackCache[deck], cached.0 == id { return cached.1 }
         var track = pin?.track.id == id ? pin?.track : storedLibrary.track(id: id)
-        if let waveform, let analysis = track?.analysis,
-            analysis.waveform.isEmpty || waveform.waveform.count > analysis.waveform.count,
-            analysis.configurationID == waveform.configurationID,
-            analysis.waveformReference == waveform.waveformReference
+        if let selected = track, let waveform = loadedWaveforms[WaveformLoadSource(selected)],
+            selected.analysis.waveform.isEmpty || waveform.waveform.count > selected.analysis.waveform.count
         {
-            track?.analysis = analysis.replacingWaveform(waveform.waveform)
+            track?.analysis = selected.analysis.replacingWaveform(waveform.waveform)
             track?.analysis.waveformDecodedFrames = waveform.waveformDecodedFrames
         }
         loadedTrackCache[deck] = (id, track)
@@ -1456,11 +1495,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     func prepareLoadedWaveforms() async throws {
         for deck in DeckID.allCases {
             guard let track = track(deck) else { continue }
+            let source = WaveformLoadSource(track)
             let hydrated = try await store.hydrateAsync(track)
-            if loaded[deck] == track.id { cacheWaveform(hydrated.analysis, for: track.id) }
+            if waveformSource(for: deck) == source { cacheWaveform(hydrated.analysis, for: source) }
         }
-        let retained = Set(loaded.values)
-        loadedWaveforms = loadedWaveforms.filter { retained.contains($0.key) }
+        discardUnusedWaveforms()
     }
     public func grid(_ deck: DeckID) -> BeatGrid? { gridDraft[deck] ?? track(deck)?.grid }
     func loadIdentity(_ deck: DeckID) -> UUID? { loadPreparations[deck]?.token }
@@ -2089,7 +2128,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if nativeLoadOwner != nil, let preview = pendingNativeWaveforms[deck],
             Self.matchesSavedWaveform(preview, track), cachedNativePreview(for: track) == nil
         {
-            cacheWaveform(preview.analysis, for: trackID)
+            cacheWaveform(preview.analysis, for: WaveformLoadSource(track))
         }
         prepareWaveform(track, takingPreviewFrom: nativeLoadOwner == nil ? nil : deck)
         let previous = playbackLoads
@@ -2201,14 +2240,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 if let grid = currentGrid, grid != sourceTrack.grid { try playback.updateGrid(grid, deck: deck) }
                 current.acceptPlayback(playback.generations[deck])
                 committedPreparations[deck] = current
-                let retained = Set(loaded.values)
-                loadedWaveforms = loadedWaveforms.filter { retained.contains($0.key) }
-                for (id, work) in waveformWork where !retained.contains(id) {
-                    waveformRequests[id] = nil
-                    work.cancel()
-                    waveformWork[id] = nil
-                    preparingWaveforms.remove(id)
-                }
+                discardUnusedWaveforms()
                 committedTrackIDs[deck] = trackID
                 revealDeck(for: libraryPresentation)
                 if track.traktorPreparation == nil, let grid = currentGrid ?? track.grid {
@@ -2247,6 +2279,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     }
                     loaded[deck] = committedTrackIDs[deck]
                     loadPreparations[deck] = committedPreparations[deck]
+                    discardUnusedWaveforms()
                     gridDraft[deck] = committedTrackIDs[deck].flatMap { pendingPreparations[$0]?.value.grid }
                     if let view = committedFrozenViews[deck], view.token == committedPreparations[deck]?.token {
                         presentFrozenLoad(view, deck: deck)
@@ -2269,6 +2302,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private func prepareNativeWaveform(_ opening: NativePlaybackOpening, track: Track, deck: DeckID, token: UUID) {
         let includeWaveform = track.analysis.waveformDecodedFrames != nil
         guard track.nativePlaybackIdentity != nil, includeWaveform || track.hasRegisteredNativePlayback else { return }
+        let source = WaveformLoadSource(track)
         nativeWaveformTasks[deck]?.cancel()
         nativeWaveformTokens[deck] = token
         let cache = track.hasRegisteredNativePlayback ? BandWaveforms.cacheURL(track: track, store: store) : nil
@@ -2293,13 +2327,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 ) { [weak self] value in
                     Task { @MainActor in
                         guard let self, self.loadTokens[deck] == token, !WaveformWork.isPaused(core),
-                            let pin = self.loadPreparations[deck], pin.track.id == track.id,
-                            pin.track.hasSameNativePlayback(as: track),
-                            pin.track.analysis.configurationID == value.configurationID
+                            let pin = self.loadPreparations[deck], WaveformLoadSource(pin.track) == source
                         else { return }
                         var value = value
                         value.waveformReference = track.analysis.waveformReference
-                        self.cacheWaveform(value, for: track.id)
+                        self.cacheWaveform(value, for: source)
                     }
                 }
                 try await WaveformWork.waitUntilIdle(core, scope: scope)
@@ -2330,7 +2362,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         self.committedPreparations[target] = pin
                     }
                 }
-                self.cacheWaveform(current.analysis.replacingWaveform(full.waveform), for: track.id)
+                self.cacheWaveform(current.analysis.replacingWaveform(full.waveform), for: WaveformLoadSource(current))
+                self.discardUnusedWaveforms()
             } catch is CancellationError {} catch {
                 self.logAnalysis("Waveform unavailable for \(track.title): \(error.localizedDescription)")
             }
@@ -2490,41 +2523,30 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     func flushNativeWaveformPreviews() async { for task in Array(nativePreviewTasks.values) { _ = await task.value } }
     public func flushWaveforms() async { for work in Array(waveformWork.values) { await work.value } }
     private static func matchesSavedWaveform(_ preview: Track, _ track: Track) -> Bool {
-        let candidate = preview.analysis
-        let source = track.analysis
-        return preview.id == track.id && !candidate.waveform.isEmpty && source.waveformReference != nil
-            && candidate.waveformReference == source.waveformReference
-            && candidate.configurationID == source.configurationID && candidate.channelCount == source.channelCount
-            && candidate.waveformDecodedFrames == source.waveformDecodedFrames
-            && WaveformIndexKey(candidate).hasSameSource(as: WaveformIndexKey(source))
+        !preview.analysis.waveform.isEmpty && track.analysis.waveformReference != nil
+            && preview.analysis.waveformDecodedFrames == track.analysis.waveformDecodedFrames
+            && WaveformLoadSource(preview) == WaveformLoadSource(track)
     }
 
     private func prepareWaveform(_ track: Track, takingPreviewFrom deck: DeckID? = nil) {
-        guard !waveformShutdown, waveformWork[track.id] == nil,
-            track.analysis.waveformReference != nil || !track.analysis.waveform.isEmpty
-        else { return }
-        if let cached = loadedWaveforms[track.id], cached.configurationID == track.analysis.configurationID,
-            cached.waveformReference == track.analysis.waveformReference
-        {
-            return
-        }
+        guard !waveformShutdown, track.analysis.waveformReference != nil else { return }
+        let source = WaveformLoadSource(track)
+        guard waveformWork[source] == nil, loadedWaveforms[source] == nil else { return }
         let request = UUID()
-        let id = track.id
         let storage = store
         // Transfer the read before the pending view releases its remaining tasks.
         let pending = deck.flatMap { deck -> Task<Track?, Never>? in
-            guard track.analysis.waveform.isEmpty, track.analysis.waveformReference != nil,
-                track.analysis.waveformDecodedFrames == nil else { return nil }
+            guard track.analysis.waveform.isEmpty, track.analysis.waveformDecodedFrames == nil else { return nil }
             return nativePreviewTasks.removeValue(forKey: deck)
         }
-        waveformRequests[id] = request
-        preparingWaveforms.insert(id)
-        waveformWork[id] = Task { [weak self] in
+        waveformRequests[source] = request
+        preparingWaveformSources.insert(source)
+        waveformWork[source] = Task { [weak self] in
             defer {
-                if let self, self.waveformRequests[id] == request {
-                    self.waveformRequests[id] = nil
-                    self.waveformWork[id] = nil
-                    self.preparingWaveforms.remove(id)
+                if let self, self.waveformRequests[source] == request {
+                    self.waveformRequests[source] = nil
+                    self.waveformWork[source] = nil
+                    self.preparingWaveformSources.remove(source)
                 }
             }
             do {
@@ -2540,11 +2562,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 } else {
                     hydrated = try await storage.hydrateAsync(track)
                 }
-                guard !Task.isCancelled, let self, self.waveformRequests[id] == request, self.loaded.values.contains(id)
+                guard !Task.isCancelled, let self, self.waveformRequests[source] == request,
+                    self.retainedWaveformSources.contains(source)
                 else { return }
-                self.cacheWaveform(hydrated.analysis, for: id)
+                self.cacheWaveform(hydrated.analysis, for: source)
             } catch is CancellationError {} catch {
-                if let self, self.waveformRequests[id] == request, self.loaded.values.contains(id) {
+                if let self, self.waveformRequests[source] == request,
+                    DeckID.allCases.contains(where: { self.waveformSource(for: $0) == source })
+                {
                     self.status = "Waveform unavailable: \(error.localizedDescription)"
                 }
             }
@@ -2815,6 +2840,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     pendingControllerPlay.remove(deck)
                     trackLoadFailures[deck] = nil
                     loaded[deck] = nil
+                    discardUnusedWaveforms()
                     if lastLoadedDeck == deck { lastLoadedDeck = DeckID.allCases.first { loaded[$0] != nil } }
                     loadedTrackCache[deck] = nil
                     stoppedStripePlayheads[deck] = nil

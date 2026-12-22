@@ -438,8 +438,9 @@ public actor LibraryService {
                 current.nativeSourceNeedsAnalysis = true
             }
             if refresh {
+                let revision = fingerprint.map { analysis.contentSHA256 + "-" + $0 } ?? analysis.contentSHA256
                 current.analysis = current.analysis.replacingWaveform(
-                    analysis.waveform, configurationID: "native-refresh-1-" + analysis.contentSHA256,
+                    analysis.waveform, configurationID: "native-refresh-1-" + revision,
                     frameCount: current.analysis.frameCount,
                     decodedFrames: min(
                         current.analysis.frameCount, analysis.waveformDecodedFrames ?? analysis.frameCount))
