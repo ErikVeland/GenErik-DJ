@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, headphone signal timing.** [R1331](r1331-cue-signal-timing.md) separates the first changed sample from the replay threshold. All 32 cues changed in the first buffer with the new target. One threshold crossed 31.38 ms after that buffer. All eight first changed buffers exceeded 16.67 ms.
+
 **22 December, browser song rows.** [R1330](r1330-song-row-options.md) captured shared row settings once per pane. The first headphone buffer improved in all four catalogue refresh pairs. The trial was set aside after late immediate-source repeat buffers during ordinary dismissal increased from 3/6 to 5/6.
 
 **22 December, selection-time cue.** [R1329](r1329-selection-clocked-cue.md) measures the peer headphone buffer during selection. An injected catalogue refresh delayed all four first commands. The held-source profile found layout and layer work while the source reply was still pending.

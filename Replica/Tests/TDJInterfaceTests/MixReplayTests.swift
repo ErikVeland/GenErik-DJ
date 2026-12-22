@@ -564,6 +564,8 @@ private final class ReplayRead: @unchecked Sendable {
             let end: Double
             let frame: UInt64
             let cueTarget: Bool
+            let firstSignalChange: Int?
+            let firstReferenceAudible: Int?
             let firstAudible: Int?
             let firstQuiet: Int?
             let matchedCue: Bool
@@ -663,6 +665,13 @@ private final class ReplayRead: @unchecked Sendable {
                         if capture, let cueTarget = trial.snapshot()?.b.mixer.cue {
                             let actualCue = actual + frames * 2
                             let referenceCue = expected + frames * 2
+                            let signalChange = (0..<frames).first {
+                                if cueTarget { return actualCue[$0] != 0 || actualCue[frames + $0] != 0 }
+                                return actualCue[$0] != referenceCue[$0] || actualCue[frames + $0] != referenceCue[frames + $0]
+                            }
+                            let referenceAudible = (0..<frames).first {
+                                max(abs(referenceCue[$0]), abs(referenceCue[frames + $0])) >= threshold
+                            }
                             let audible = (0..<frames).first {
                                 max(abs(referenceCue[$0]), abs(referenceCue[frames + $0])) >= threshold
                                     && max(abs(actualCue[$0]), abs(actualCue[frames + $0])) >= threshold
@@ -672,6 +681,7 @@ private final class ReplayRead: @unchecked Sendable {
                                     && max(abs(actualCue[$0]), abs(actualCue[frames + $0])) < threshold
                             }
                             let block = Block(start: start, end: end, frame: frame, cueTarget: cueTarget,
+                                firstSignalChange: signalChange, firstReferenceAudible: referenceAudible,
                                 firstAudible: audible, firstQuiet: quiet,
                                 matchedCue: (0..<(frames * 2)).allSatisfy { actualCue[$0] == referenceCue[$0] },
                                 silentCue: (0..<(frames * 2)).allSatisfy { actualCue[$0] == 0 })
@@ -819,18 +829,36 @@ private final class ReplayRead: @unchecked Sendable {
                 + "workerThread=\(worker.thread) handlerThread=\(submission.handler.thread) commandID=\(native.commandID)")
             if let audio {
                 let blocks = try audio.takeCue()
-                try #require(blocks.contains { $0.start >= due - 0.08 && $0.end < accepted && $0.cueTarget != expected })
+                try #require(blocks.contains {
+                    $0.start >= due - 0.08 && $0.end < accepted && $0.cueTarget != expected
+                        && (expected ? $0.silentCue : $0.matchedCue)
+                })
                 let rendered = try #require(blocks.first { $0.end >= accepted && $0.cueTarget == expected })
-                let output = try #require(blocks.first {
-                    $0.start >= rendered.start && (expected ? $0.firstAudible : $0.firstQuiet) != nil
+                let changedBlocks = blocks.drop(while: { $0.frame < rendered.frame })
+                let signal = try #require(changedBlocks.first { $0.firstSignalChange != nil })
+                let signalOffset = try #require(signal.firstSignalChange)
+                let reference = try #require(changedBlocks.first { $0.firstReferenceAudible != nil })
+                let referenceOffset = try #require(reference.firstReferenceAudible)
+                let output = try #require(changedBlocks.first {
+                    (expected ? $0.firstAudible : $0.firstQuiet) != nil
                 })
                 let offset = try #require(expected ? output.firstAudible : output.firstQuiet)
-                try #require(blocks.contains { $0.start >= output.start && (expected ? $0.matchedCue : $0.silentCue) })
+                let settled = try #require(changedBlocks.first {
+                    $0.frame >= output.frame && (expected ? $0.matchedCue : $0.silentCue)
+                })
+                let signalFrame = signal.frame + UInt64(signalOffset)
+                let referenceFrame = reference.frame + UInt64(referenceOffset)
+                let outputFrame = output.frame + UInt64(offset)
+                try #require(signalFrame <= outputFrame && referenceFrame <= outputFrame)
                 print("Clocked cue load=\(load) enabled=\(expected) nativeMS=\((accepted - due) * 1000) "
                     + "renderStartMS=\((rendered.start - due) * 1000) renderEndMS=\((rendered.end - due) * 1000) "
                     + "outputStartMS=\((output.start - due) * 1000) outputEndMS=\((output.end - due) * 1000) "
-                    + "outputFrame=\(output.frame + UInt64(offset)) blockOffset=\(offset) "
+                    + "outputFrame=\(outputFrame) blockOffset=\(offset) "
                     + "readMS=\(((firstRead ?? observed) - due) * 1000) observerMS=\((observed - due) * 1000)")
+                print("Clocked cue signal load=\(load) targetFrame=\(rendered.frame) "
+                    + "signalFrame=\(signalFrame) signalEndMS=\((signal.end - due) * 1000) "
+                    + "referenceFrame=\(referenceFrame) referenceEndMS=\((reference.end - due) * 1000) "
+                    + "settledFrame=\(settled.frame) settledEndMS=\((settled.end - due) * 1000)")
             }
         }
 
