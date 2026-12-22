@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, cue deadlines during loading.** [R1364](r1364-selection-cue-deadlines.md) found two waits. Of 15 late cues, 11 reached the native queue before the deck load request and four reached it at the transport request. The later waits occurred with immediate Music replies in both browser states. All 64 timed loads preserved the peer loop and exact waveform data.
+
 **22 December, pending section layer.** [R1363](r1363-pending-section-canvas.md) shortened the first native cue wait in four dismissal pairs. Both first headphone cues missed the Mac deadline with the browser already closed. Set aside the trial.
 
 **22 December, browser headphone badges.** [R1362](r1362-track-cue-badges.md) removed 256 unrelated badge notifications in the focused check. The first transport handoff took less time in five of six real-mix pairs. Five repeat cues still exceeded the Mac deadline. A10X acceptance remains open.

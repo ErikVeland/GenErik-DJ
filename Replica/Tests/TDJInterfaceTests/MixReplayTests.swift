@@ -487,9 +487,9 @@ private final class ReplayRead: @unchecked Sendable {
             }
         }
 
-        func milliseconds(pass: Int, sourceDelayMS: Int = 0) -> Int {
+        func milliseconds(pass: Int, sourceDelayMS: Int = 0, fixedSelectionMS: Int = 4) -> Int {
             switch self {
-            case .fixed: return 4
+            case .fixed: return fixedSelectionMS
             case .registration: return 28
             case .phases: return 4 + 8 * (pass % 4)
             case .heldHandoff: return 106 + 3 * (pass % 4)
@@ -505,6 +505,7 @@ private final class ReplayRead: @unchecked Sendable {
     @Test func replayCueTimingKeepsTheSameDelayAcrossSourcesOnEachPass() {
         #expect((0..<8).map { ReplayCueTiming.phases.milliseconds(pass: $0) } == [4, 12, 20, 28, 4, 12, 20, 28])
         #expect((0..<4).map { ReplayCueTiming.fixed.milliseconds(pass: $0) } == [4, 4, 4, 4])
+        #expect((0..<4).map { ReplayCueTiming.fixed.milliseconds(pass: $0, fixedSelectionMS: 20) } == [20, 20, 20, 20])
         #expect((0..<4).map { ReplayCueTiming.registration.milliseconds(pass: $0) } == [28, 28, 28, 28])
         let handoff = (0..<8).map { ReplayCueTiming.heldHandoff.milliseconds(pass: $0) }
         #expect(handoff == [106, 109, 112, 115, 106, 109, 112, 115])
@@ -732,6 +733,7 @@ private final class ReplayRead: @unchecked Sendable {
         private let timing: ReplayCueTiming
         private let sourceDelayMS: Int
         private let firstCommitDeadlineMS: Int?
+        private let fixedSelectionMS: Int
         private let dispatch: ReplayCueDispatch?
         private let worker: DispatchQueue?
         private let audio: ClockedPeerReplay?
@@ -747,12 +749,14 @@ private final class ReplayRead: @unchecked Sendable {
         private var submission: Submission?
 
         init(
-            timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int?, dispatch: ReplayCueDispatch?,
+            timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int?, fixedSelectionMS: Int,
+            dispatch: ReplayCueDispatch?,
             audio: ClockedPeerReplay? = nil
         ) {
             self.timing = timing
             self.sourceDelayMS = sourceDelayMS
             self.firstCommitDeadlineMS = firstCommitDeadlineMS
+            self.fixedSelectionMS = fixedSelectionMS
             self.dispatch = dispatch
             self.audio = audio
             worker = dispatch.map { _ in DispatchQueue(label: "local.generikdj.replay.cue", qos: .userInitiated) }
@@ -763,7 +767,7 @@ private final class ReplayRead: @unchecked Sendable {
         }
 
         func schedule(model: ReplicaModel, pass: Int, prepared: Bool = false) {
-            let scheduled = timing.milliseconds(pass: pass, sourceDelayMS: sourceDelayMS)
+            let scheduled = timing.milliseconds(pass: pass, sourceDelayMS: sourceDelayMS, fixedSelectionMS: fixedSelectionMS)
             let delay = pass == 0 ? firstCommitDeadlineMS ?? scheduled : scheduled
             if !prepared { reset(model: model) }
             due = ProcessInfo.processInfo.systemUptime + Double(delay) / 1000
@@ -2185,6 +2189,12 @@ private enum ReplayBrowserStart: String {
                 return milliseconds
             }
             let clockedSelectionCue = clockedAudio != nil && timing == .fixed
+            let fixedSelectionMS = try environment["TDJ_MIX_REPLAY_SELECTION_CUE_MS"].map { value in
+                let milliseconds = try #require(Int(value))
+                try #require(clockedSelectionCue && (1...500).contains(milliseconds))
+                print("Mac replay selection cue ms=\(milliseconds)")
+                return milliseconds
+            }
             let cueDispatch = try environment["TDJ_MIX_REPLAY_CUE_DISPATCH"].map { value in
                 try #require(cueAfterCommitMS != nil || clockedSelectionCue)
                 return try #require(ReplayCueDispatch(rawValue: value))
@@ -2193,7 +2203,7 @@ private enum ReplayBrowserStart: String {
             let cue = timing.map {
                 ReplayCueProbe(
                     timing: $0, sourceDelayMS: sourceWaitMS ?? 0, firstCommitDeadlineMS: firstCommitDeadlineMS,
-                    dispatch: cueDispatch, audio: clockedAudio)
+                    fixedSelectionMS: fixedSelectionMS ?? 4, dispatch: cueDispatch, audio: clockedAudio)
             }
             try #require(cue == nil || windowed)
             try #require(timing?.refreshNumber == nil || refreshDuringLoad)
