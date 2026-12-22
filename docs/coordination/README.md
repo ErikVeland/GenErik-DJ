@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, browser detail layout.** [R1360](r1360-recommendation-task-scope.md) moved recommendation reads out of the detail layout in the Mac trial. Detail evaluations stayed the same. The first native cue took longer in all four pairs. Set aside the trial.
+
 **22 December, repeat headphone cues.** [R1359](r1359-repeat-cue-buffer-phase.md) measured six late signal changes in 16 loads at 512 frames and two at 256 frames. Both shorter-buffer misses followed three completed buffers before native submission. The comparison runs in the Mac replay.
 
 **22 December, tablet browser motion.** [R1358](r1358-tablet-browser-stop.md) removed 144 catalogue request evaluations from the repeated panel pulls. The final browser observes the closed stop separately. Four repeat headphone buffers still missed the deadline in the final Mac runs.

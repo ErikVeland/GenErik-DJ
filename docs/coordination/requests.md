@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1360 | Browser detail layout and waveform handoff | Check whether a separate recommendation task scope reduces detail layout work. | [The paired Mac replay](r1360-recommendation-task-scope.md) found the same detail evaluation counts. The first native cue took longer in all four pairs. Set aside the trial. The reported freeze and A10X response remain open. |
 | R1359 | Browser dismissal and headphone cue response | Separate main-thread command delay from the next audio buffer. | [The paired Mac replay](r1359-repeat-cue-buffer-phase.md) found six late signal changes in 16 loads at 512 frames and two at 256 frames. Main-thread dispatch and physical A10X response remain open. |
 | R1358 | Browser motion and dismissal | Publish the closed stop separately from the drag position. | [The paired Mac replay](r1358-tablet-browser-stop.md) removed 144 catalogue request evaluations during panel motion. All three first cues met the limit in the final rapid replay. Repeat cue delays and physical A10X response remain open. |
 | R1357 | Browser dismissal and cue response | Profile the work before and after a rapid browser load. | [The Mac profiles](r1357-profile-rapid-dismissal.md) distinguish graph work before mount from the layer commits after it. Both direct replay pairs reproduced about 7.4 ms of extra trial callback delay. The cause of the added layout work and A10X response remain open. |
