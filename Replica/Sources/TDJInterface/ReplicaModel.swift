@@ -2265,17 +2265,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     private func prepareNativeWaveform(_ opening: NativePlaybackOpening, track: Track, deck: DeckID, token: UUID) {
         let includeWaveform = track.analysis.waveformDecodedFrames != nil
-        guard track.nativePlaybackIdentity != nil, includeWaveform || track.nativeLibraryOnly == true else { return }
+        guard track.nativePlaybackIdentity != nil, includeWaveform || track.hasRegisteredNativePlayback else { return }
         nativeWaveformTasks[deck]?.cancel()
         nativeWaveformTokens[deck] = token
-        let cache = BandWaveforms.cacheURL(track: track, store: store)
+        let cache = track.hasRegisteredNativePlayback ? BandWaveforms.cacheURL(track: track, store: store) : nil
         let core = playback.core
         let scope: WaveformWork.Scope = includeWaveform ? .performance : .stoppedDecks
         nativeWaveformTasks[deck] = Task { [weak self] in
             guard let self else { return }
             defer { if self.nativeWaveformTokens[deck] == token { self.nativeWaveformTasks[deck] = nil } }
             do {
-                if !includeWaveform {
+                if !includeWaveform, let cache {
                     try await WaveformWork.waitUntilIdle(core, scope: scope)
                     let complete = await self.nativeMusic.files.run {
                         BandWaveforms.hasCompleteCache(at: cache, frameCount: track.analysis.frameCount)

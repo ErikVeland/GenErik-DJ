@@ -109,9 +109,7 @@ import Testing
     #expect(model.playWhenReady.contains(.a))
     let browserVisibleBeforeAudioCommit = model.browserVisible
     #expect(!browserVisibleBeforeAudioCommit)
-    #expect(
-        !FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("PlaybackCache/\(initial.id)-stereo-f32-v1.pcm").path))
+    #expect(!FileManager.default.fileExists(atPath: BandWaveforms.cacheURL(track: initial, store: model.store).path))
     model.showLibrary()
     released.continuation.finish()
     await model.flushWrites()
@@ -719,7 +717,10 @@ func savedNativeWaveformRepairsMissingOrShortColourCacheWhenIdle(shortCache: Boo
     let store = try WorkspaceStore(root: root)
     let analysis = try await AnalysisWorker.shared.waveformOnly(url: source)
     var track = try Track(title: "Saved waveform", artist: "Fixture", mediaFilename: "clock.native", analysis: analysis)
+    let opening = try await NativePlaybackOpening.open(url: source, sourceIdentity: provider.item.id)
     track.nativeLibraryOnly = true
+    track.nativePlaybackIdentity = opening.analysis.contentSHA256
+    track.nativeAudioFingerprint = opening.audioFingerprint
     track.musicLibrarySources = [provider.item.source]
     var library = LibrarySnapshot()
     library.tracks = [track]
@@ -768,6 +769,56 @@ func savedNativeWaveformRepairsMissingOrShortColourCacheWhenIdle(shortCache: Boo
     #expect(model.track(.b)?.analysis.configurationID == analysis.configurationID)
     #expect(model.track(.b)?.analysis.waveformDecodedFrames == nil)
     await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true])
+func colourWaveformsUseTheCurrentNativeSource(sameRevision: Bool) async throws {
+    var fixtures = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { fixtures.deleteLastPathComponent() }
+    fixtures.appendPathComponent("Analysis/Traktor-DJ-1x/fixtures")
+    let firstURL = fixtures.appendingPathComponent("clock-a-120.wav")
+    let secondURL = fixtures.appendingPathComponent("clock-b-120.wav")
+    let item = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "colour-replacement"), title: "Clock",
+        artist: "Fixture", assetURL: firstURL, availability: .available)
+    let first = try await NativePlaybackOpening.open(url: firstURL, sourceIdentity: item.id)
+    let second = try await NativePlaybackOpening.open(url: secondURL, sourceIdentity: item.id)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let service = try LibraryService(store: store)
+    let original = try await service.registerNativePlayback(
+        analysis: first.analysis, metadata: .init(item: item), audioFingerprint: first.audioFingerprint)
+    let old = try #require(original.track(for: item.source))
+    let oldPCM = BandWaveforms.cacheURL(track: old, store: store)
+    var legacy = old
+    legacy.nativeAudioFingerprint = nil
+    #expect(BandWaveforms.cacheURL(track: legacy, store: store) != oldPCM)
+    _ = try await first.waveform(cache: oldPCM, matching: old.analysis, includeWaveform: false) { _ in }
+    let warm = BandWaveforms()
+    let core = try SampleTransport()
+    let oldBands = try #require(await warm.load(track: old, store: store, core: core, patience: 0))
+
+    let replacement = try await service.registerNativePlayback(
+        analysis: sameRevision ? first.analysis : second.analysis, metadata: .init(item: item),
+        audioFingerprint: second.audioFingerprint)
+    let current = try #require(replacement.track(for: item.source))
+    #expect(current.id == old.id)
+    #expect(current.analysis.frameCount == old.analysis.frameCount)
+    #expect(current.nativeAudioFingerprint != old.nativeAudioFingerprint)
+    #expect((current.nativePlaybackIdentity == old.nativePlaybackIdentity) == sameRevision)
+    let currentPCM = BandWaveforms.cacheURL(track: current, store: store)
+    #expect(currentPCM != oldPCM)
+    let cold = BandWaveforms()
+    #expect(await cold.load(track: current, store: store, core: core, patience: 0) == nil)
+    #expect(await warm.load(track: current, store: store, core: core, patience: 0) == nil)
+
+    _ = try await second.waveform(cache: currentPCM, matching: current.analysis, includeWaveform: false) { _ in }
+    _ = try await first.waveform(cache: oldPCM, matching: old.analysis, includeWaveform: false) { _ in }
+    let expected = try BandWaveform.load(pcm: currentPCM, sampleRate: current.analysis.sampleRate)
+    #expect(expected.levels != oldBands.levels)
+    #expect(await warm.load(track: current, store: store, core: core, patience: 0)?.levels == expected.levels)
+    #expect(await warm.load(track: old, store: store, core: core, patience: 0)?.levels == oldBands.levels)
 }
 
 func performanceZ1Report(buttons: UInt8) throws -> Z1InputReport {

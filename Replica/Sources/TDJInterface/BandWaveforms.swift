@@ -2,10 +2,10 @@ import Foundation
 import SwiftUI
 import TDJCore
 
-private struct SnapshotBandWaveforms: EnvironmentKey { static let defaultValue: [String: BandWaveform] = [:] }
+private struct SnapshotBandWaveforms: EnvironmentKey { static let defaultValue: [PCMCache.Identity: BandWaveform] = [:] }
 extension EnvironmentValues {
     /// ImageRenderer does not run view tasks; snapshots supply band waveforms directly.
-    var snapshotBandWaveforms: [String: BandWaveform] {
+    var snapshotBandWaveforms: [PCMCache.Identity: BandWaveform] {
         get { self[SnapshotBandWaveforms.self] }
         set { self[SnapshotBandWaveforms.self] = newValue }
     }
@@ -14,20 +14,20 @@ extension EnvironmentValues {
 /// Builds detailed band waveforms off the UI thread. Retention is bounded by bytes and track count.
 actor BandWaveforms {
     static let shared = BandWaveforms()
-    private var cache: [String: BandWaveform] = [:]
-    private var order: [String] = []
+    private var cache: [PCMCache.Identity: BandWaveform] = [:]
+    private var order: [PCMCache.Identity] = []
     private let byteBudget: Int
     private var cacheGeneration: UInt64 = 0
     private(set) var cachedBytes = 0
     var cachedCount: Int { cache.count }
     init(byteBudget: Int = 32 * 1024 * 1024) { self.byteBudget = max(0, byteBudget) }
 
-    func retain(_ result: BandWaveform, trackID: String) {
+    func retain(_ result: BandWaveform, source: PCMCache.Identity) {
         let bytes = result.levels.reduce(0) { $0 + $1.count * MemoryLayout<BandWaveform.Bin>.stride }
         guard bytes <= byteBudget else { return }
-        if let old = cache.removeValue(forKey: trackID) {
+        if let old = cache.removeValue(forKey: source) {
             cachedBytes -= old.levels.reduce(0) { $0 + $1.count * MemoryLayout<BandWaveform.Bin>.stride }
-            order.removeAll { $0 == trackID }
+            order.removeAll { $0 == source }
         }
         while cachedBytes + bytes > byteBudget || order.count >= 4 {
             guard !order.isEmpty else { break }
@@ -35,8 +35,8 @@ actor BandWaveforms {
                 cachedBytes -= old.levels.reduce(0) { $0 + $1.count * MemoryLayout<BandWaveform.Bin>.stride }
             }
         }
-        cache[trackID] = result
-        order.append(trackID)
+        cache[source] = result
+        order.append(source)
         cachedBytes += bytes
     }
 
@@ -52,12 +52,11 @@ actor BandWaveforms {
         let task: Task<BandWaveform?, Never>
         var readers: Set<UUID>
     }
-    private var pending: [String: Pending] = [:]
+    private var pending: [PCMCache.Identity: Pending] = [:]
     var pendingReaderCount: Int { pending.values.reduce(0) { $0 + $1.readers.count } }
 
     static func cacheURL(track: Track, store: WorkspaceStore) -> URL {
-        store.root.appendingPathComponent("PlaybackCache", isDirectory: true).appendingPathComponent(
-            track.id + "-stereo-f32-v1.pcm")
+        PCMCache.Identity(track).url(in: store)
     }
 
     static func hasCompleteCache(at url: URL, frameCount: Int64) -> Bool {
@@ -66,14 +65,15 @@ actor BandWaveforms {
 
     /// Waits up to `patience` idle seconds for the playback cache, then builds.
     func load(track: Track, store: WorkspaceStore, core: SampleTransport, patience: Double = 30) async -> BandWaveform? {
-        if let cached = cache[track.id] { return cached }
+        let source = PCMCache.Identity(track)
+        if let cached = cache[source] { return cached }
         let reader = UUID()
-        if var work = pending[track.id] {
+        if var work = pending[source] {
             work.readers.insert(reader)
-            pending[track.id] = work
-            return await result(work, trackID: track.id, reader: reader)
+            pending[source] = work
+            return await result(work, source: source, reader: reader)
         }
-        let url = Self.cacheURL(track: track, store: store)
+        let url = source.url(in: store)
         let rate = track.analysis.sampleRate
         let frames = track.analysis.frameCount
         let scope: WaveformWork.Scope = track.nativeLibraryOnly == true ? .stoppedDecks : .performance
@@ -101,31 +101,31 @@ actor BandWaveforms {
             return nil
         }
         let work = Pending(token: UUID(), cacheGeneration: cacheGeneration, task: task, readers: [reader])
-        pending[track.id] = work
-        return await result(work, trackID: track.id, reader: reader)
+        pending[source] = work
+        return await result(work, source: source, reader: reader)
     }
-    private func result(_ work: Pending, trackID: String, reader: UUID) async -> BandWaveform? {
+    private func result(_ work: Pending, source: PCMCache.Identity, reader: UUID) async -> BandWaveform? {
         await withTaskCancellationHandler {
             let result = await work.task.value
-            if pending[trackID]?.token == work.token {
-                pending[trackID] = nil
+            if pending[source]?.token == work.token {
+                pending[source] = nil
                 if let result, work.cacheGeneration == cacheGeneration {
-                    retain(result, trackID: trackID)
+                    retain(result, source: source)
                 }
             }
             return Task.isCancelled ? nil : result
         } onCancel: {
-            Task { await self.cancel(trackID: trackID, token: work.token, reader: reader) }
+            Task { await self.cancel(source: source, token: work.token, reader: reader) }
         }
     }
-    private func cancel(trackID: String, token: UUID, reader: UUID) {
-        guard var work = pending[trackID], work.token == token else { return }
+    private func cancel(source: PCMCache.Identity, token: UUID, reader: UUID) {
+        guard var work = pending[source], work.token == token else { return }
         work.readers.remove(reader)
         if work.readers.isEmpty {
             work.task.cancel()
-            pending[trackID] = nil
+            pending[source] = nil
         } else {
-            pending[trackID] = work
+            pending[source] = work
         }
     }
 }

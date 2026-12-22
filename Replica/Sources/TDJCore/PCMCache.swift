@@ -3,6 +3,54 @@ import Foundation
 
 /// Streams a private playback cache. Original media and NI exports are never rewritten.
 public enum PCMCache {
+    /// Identifies the PCM source independently of waveform and grid edits.
+    package struct Identity: Hashable, Sendable {
+        private let trackID: String
+        private let frameCount: Int64
+        private let sampleRate: Double
+        private let source: Source
+
+        private enum Source: Hashable, Sendable {
+            case managed
+            case analysed(String)
+            case native(revision: String, fingerprint: String)
+        }
+
+        package init(_ track: Track) {
+            self.init(track, useAnalysedSource: false)
+        }
+
+        fileprivate init(_ track: Track, useAnalysedSource: Bool) {
+            trackID = track.id
+            frameCount = track.analysis.frameCount
+            sampleRate = track.analysis.sampleRate
+            if !useAnalysedSource, track.nativeLibraryOnly == true, let revision = track.nativePlaybackIdentity,
+                let fingerprint = track.nativeAudioFingerprint
+            {
+                source = .native(revision: revision, fingerprint: fingerprint)
+            } else if track.nativeLibraryOnly == true || track.nativePlaybackIdentity != nil {
+                source = .analysed(track.analysis.contentSHA256)
+            } else {
+                source = .managed
+            }
+        }
+
+        package func url(in store: WorkspaceStore) -> URL {
+            let name: String
+            switch source {
+            case .managed:
+                name = trackID
+            case .analysed(let digest):
+                name = trackID + "-analysed-" + digest
+            case .native(let revision, let fingerprint):
+                let digest = analysisDigest(Data((revision + "|" + fingerprint).utf8))
+                name = trackID + "-native-" + digest
+            }
+            return store.root.appendingPathComponent("PlaybackCache", isDirectory: true)
+                .appendingPathComponent(name + "-stereo-f32-v1.pcm")
+        }
+    }
+
     private static let cacheWorker = AnalysisWorker(label: "org.generikdj.playback-cache")
     private static let localStreamWorker = AnalysisWorker(label: "org.generikdj.playback-open", qos: .userInitiated)
 
@@ -38,7 +86,10 @@ public enum PCMCache {
         checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
     ) throws -> PCMAsset {
         try checkCancellation()
-        let directory = store.root.appendingPathComponent("PlaybackCache", isDirectory: true)
+        // An export can still match older analysis while a Music replacement awaits analysis.
+        let cache = Identity(track, useAnalysedSource: sourceURL != nil && track.nativeSourceNeedsAnalysis == true)
+            .url(in: store)
+        let directory = cache.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let frames = track.analysis.frameCount
         guard frames > 0, frames <= Int64.max / 8 else { throw TransportError.invalid }
@@ -46,7 +97,6 @@ public enum PCMCache {
             try verifyNativeSource(
                 sourceURL, identity: track.analysis.contentSHA256, checkCancellation: checkCancellation)
         }
-        let cache = directory.appendingPathComponent(track.id + "-stereo-f32-v1.pcm")
         let source = sourceURL ?? store.mediaDirectory.appendingPathComponent(track.mediaFilename)
         let expectedBytes = frames * 8
         if let size = try? cache.resourceValues(forKeys: [.fileSizeKey]).fileSize, Int64(size) == expectedBytes {

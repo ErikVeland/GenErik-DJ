@@ -5,17 +5,24 @@ import Testing
 @testable import TDJInterface
 
 @Test func extendedWaveformCacheHasAByteBudget() async throws {
+    func source(_ digit: Character) throws -> PCMCache.Identity {
+        let analysis = AudioAnalysis(
+            implementation: "Fixture", configurationID: "fixture", contentSHA256: String(repeating: digit, count: 64),
+            sampleRate: 48000, frameCount: 4096, channelCount: 2, waveformFramesPerBin: 480, waveform: [],
+            bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        return PCMCache.Identity(try Track(title: "Fixture", mediaFilename: "fixture.wav", analysis: analysis))
+    }
     let samples = [Float](repeating: 0.1, count: 8192)
     let band = try samples.withUnsafeBufferPointer { try BandWaveform(interleavedStereo: $0, sampleRate: 48000) }
     let cache = BandWaveforms(byteBudget: 1020)
-    await cache.retain(band, trackID: "first")
-    await cache.retain(band, trackID: "second")
+    await cache.retain(band, source: try source("1"))
+    await cache.retain(band, source: try source("2"))
     #expect(await cache.cachedCount == 1)
     #expect(await cache.cachedBytes == 1020)
     let longer = try [Float](repeating: 0.1, count: 16384).withUnsafeBufferPointer {
         try BandWaveform(interleavedStereo: $0, sampleRate: 48000)
     }
-    await cache.retain(longer, trackID: "too-large")
+    await cache.retain(longer, source: try source("3"))
     #expect(await cache.cachedCount == 1)
     #expect(await cache.cachedBytes == 1020)
     await cache.trimCache()

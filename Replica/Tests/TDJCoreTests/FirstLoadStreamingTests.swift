@@ -133,11 +133,12 @@ private func openingFixture() -> URL {
     #expect(imported.tracks.first?.preparation == manual)
 }
 
-@Test func nativeWaveformCompletesWithoutChangingTheOpeningAndWritesExactPCM() async throws {
+@Test(arguments: [false, true])
+func nativeWaveformCompletesWithoutChangingTheOpening(writePCM: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let opening = try await NativePlaybackOpening.open(url: openingFixture(), sourceIdentity: "waveform")
-    let cache = root.appendingPathComponent("audio.pcm")
+    let cache = writePCM ? root.appendingPathComponent("audio.pcm") : nil
     let result = try await opening.waveform(cache: cache, matching: opening.analysis) { _ in }
     #expect(opening.analysis.waveform.count == 50)
     #expect(result.waveformDecodedFrames == nil)
@@ -145,6 +146,10 @@ private func openingFixture() -> URL {
         result.waveform.count
             == Int((result.frameCount + Int64(result.waveformFramesPerBin) - 1) / Int64(result.waveformFramesPerBin)))
     #expect(result.waveform.contains { $0.maximum > 0.1 })
+    guard let cache else {
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+        return
+    }
     #expect((try cache.resourceValues(forKeys: [.fileSizeKey]).fileSize) == Int(result.frameCount) * 8)
     let file = try AVAudioFile(forReading: openingFixture(), commonFormat: .pcmFormatFloat32, interleaved: false)
     let buffer = try #require(

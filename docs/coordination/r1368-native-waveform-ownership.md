@@ -18,4 +18,4 @@ The 64-minute mix replay loaded the prepared recording eight times. Four loads d
 
 Five focused Mac tests passed across eight cases. The changed Swift files passed the iOS syntax check. The local logs, source patches and binary digests are in `TestBuilds/r1368`.
 
-The PCM cache for the colour waveform has its own track-based path. Its revision handling still needs a separate check.
+[R1369](r1369-colour-waveform-source.md) checks the separate PCM cache for the colour waveform.

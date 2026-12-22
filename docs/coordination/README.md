@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, colour waveform.** [R1369](r1369-colour-waveform-source.md) ties PCM, pending band reads and the deck's colour waveform to the source. The Mac baseline reused the old bands for a same-length Music replacement.
+
 **22 December, Music waveform handoff.** [R1368](r1368-native-waveform-ownership.md) ties a completed waveform to the registered source and preview that started the job. The Mac baseline reopened the old recording's bins after a same-length replacement. The library now rejects that result.
 
 **22 December, waveform index retention.** [R1367](r1367-ready-waveform-index.md) retained an already visible index without notifying its reader. The first native cue after commit took longer in both immediate dismissal pairs. Set aside the trial.

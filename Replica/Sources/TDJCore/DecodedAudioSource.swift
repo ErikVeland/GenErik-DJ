@@ -356,7 +356,7 @@ public struct NativePlaybackOpening: Sendable {
             compactPool: compactPool)
     }
     public func waveform(
-        cache: URL, matching initial: AudioAnalysis,
+        cache: URL?, matching initial: AudioAnalysis,
         includeWaveform: Bool = true,
         waitUntilIdle: @escaping @Sendable () async throws -> Void = {},
         progress: @escaping @Sendable (AudioAnalysis) -> Void
@@ -367,13 +367,20 @@ public struct NativePlaybackOpening: Sendable {
             let source = try decoder.duplicate()
             guard includeWaveform || (source.frames == initial.frameCount && source.rate == initial.sampleRate)
             else { throw PCMStreamingError.invalid }
-            try FileManager.default.createDirectory(
-                at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let temporary = cache.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".partial")
-            FileManager.default.createFile(atPath: temporary.path, contents: nil)
-            defer { try? FileManager.default.removeItem(at: temporary) }
-            let handle = try FileHandle(forWritingTo: temporary)
-            defer { try? handle.close() }
+            let temporary = cache.map {
+                $0.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".partial")
+            }
+            defer { if let temporary { try? FileManager.default.removeItem(at: temporary) } }
+            let handle: FileHandle?
+            if let temporary {
+                try FileManager.default.createDirectory(
+                    at: temporary.deletingLastPathComponent(), withIntermediateDirectories: true)
+                FileManager.default.createFile(atPath: temporary.path, contents: nil)
+                handle = try FileHandle(forWritingTo: temporary)
+            } else {
+                handle = nil
+            }
+            defer { try? handle?.close() }
             let bin = initial.waveformFramesPerBin
             let chunk = max(bin, (16384 / bin) * bin)
             var position: Int64 = 0
@@ -389,7 +396,7 @@ public struct NativePlaybackOpening: Sendable {
                 }
                 if includeWaveform { bins.append(contentsOf: waveformBins(data, binFrames: bin)) }
                 try await waitUntilIdle()
-                try data.withUnsafeBytes { try handle.write(contentsOf: $0) }
+                if let handle { try data.withUnsafeBytes { try handle.write(contentsOf: $0) } }
                 position += Int64(count)
                 if includeWaveform, position >= (initial.waveformDecodedFrames ?? 0),
                     Date().timeIntervalSince(lastReport) >= 0.1
@@ -405,11 +412,13 @@ public struct NativePlaybackOpening: Sendable {
             }
             try await waitUntilIdle()
             try Task.checkCancellation()
-            try handle.close()
-            if FileManager.default.fileExists(atPath: cache.path) {
-                _ = try FileManager.default.replaceItemAt(cache, withItemAt: temporary)
-            } else {
-                try FileManager.default.moveItem(at: temporary, to: cache)
+            try handle?.close()
+            if let cache, let temporary {
+                if FileManager.default.fileExists(atPath: cache.path) {
+                    _ = try FileManager.default.replaceItemAt(cache, withItemAt: temporary)
+                } else {
+                    try FileManager.default.moveItem(at: temporary, to: cache)
+                }
             }
             guard includeWaveform else { return initial }
             return initial.replacingWaveform(

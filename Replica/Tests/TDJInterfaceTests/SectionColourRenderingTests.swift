@@ -70,7 +70,7 @@
                 let view = DeckView(model: model, deck: deck, panels: panels).frame(width: 1004, height: 224)
                     .environment(\.colorScheme, .dark).environment(
                         \.snapshotWaveformIndexes, [WaveformIndexKey(analysis): WaveformRangeIndex(analysis.waveform)]
-                    ).environment(\.snapshotBandWaveforms, useBands ? [track.id: band] : [:])
+                    ).environment(\.snapshotBandWaveforms, useBands ? [PCMCache.Identity(track): band] : [:])
                 let renderer = ImageRenderer(content: view)
                 renderer.scale = 1
                 let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))

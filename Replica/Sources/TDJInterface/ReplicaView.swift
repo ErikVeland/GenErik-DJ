@@ -1483,11 +1483,11 @@ extension ReplicaView {
             ? try? await CollectionProjection.build(
                 tracks: model.library.tracks, suggestionIDs: nil, search: "", sort: .title, category: .songs,
                 group: nil, playlists: .init(), catalog: nil) : nil
-        var bands: [String: BandWaveform] = [:]
+        var bands: [PCMCache.Identity: BandWaveform] = [:]
         for deck in DeckID.primary {
             if let track = model.track(deck) {
                 _ = try? PCMCache.prepare(track: track, store: model.store)
-                bands[track.id] = await BandWaveforms.shared.load(
+                bands[PCMCache.Identity(track)] = await BandWaveforms.shared.load(
                     track: track, store: model.store, core: model.playback.core, patience: 5)
             }
         }
@@ -2235,9 +2235,14 @@ enum RecordingOutputIndicator {
     let load: UUID?
     @AppStorage(DeckToolSettings.sectionWaveformColours) private var sectionColours = true
     @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
-    @State private var band: (String, BandWaveform)?
+    @State private var band: (PCMCache.Identity, BandWaveform)?
     @Environment(\.snapshotBandWaveforms) private var snapshotBands
     @Environment(\.scenePhase) private var scenePhase
+
+    private struct BandRequest: Equatable {
+        let source: PCMCache.Identity
+        let ready: UUID?
+    }
 
     #if os(macOS)
         private struct WaveformMount: Equatable {
@@ -2261,7 +2266,8 @@ enum RecordingOutputIndicator {
         let transport = model.waveformTransport(deck)
         let loop = transport?.loop.map { WaveformLoopBounds(start: $0.lowerBound, end: $0.upperBound) }
         let timing = model.sectionColourTiming(deck: deck, track: track)
-        let bands = band?.0 == track.id ? band?.1 : snapshotBands[track.id]
+        let source = PCMCache.Identity(track)
+        let bands = band?.0 == source ? band?.1 : snapshotBands[source]
         let sections = model.sectionColourRanges(deck: deck, track: track)
         let span = visibleSeconds * track.analysis.sampleRate
         Group {
@@ -2291,13 +2297,12 @@ enum RecordingOutputIndicator {
                     model.performanceHealth.waveformMounted(mount.load, deck: deck, coverage: mount.coverage)
                 }
             #endif
-        }.task(id: [track.id, model.nativeWaveformCacheReady[deck]?.uuidString ?? ""]) {
-            let id = track.id
+        }.task(id: BandRequest(source: source, ready: model.nativeWaveformCacheReady[deck])) {
             guard
                 let loaded = await BandWaveforms.shared.load(
                     track: track, store: model.store, core: model.playback.core), !Task.isCancelled
             else { return }
-            band = (id, loaded)
+            band = (source, loaded)
         }
     }
 
