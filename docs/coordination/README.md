@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, detail waveform position.** [R1353](r1353-detail-waveform-viewport.md) removed 48 parked-deck position reads in the Mac trial. All four first callbacks took longer. Late headphone buffers rose from 11 to 13 per 16 loads, so the rendering path stays in place.
+
 **22 December, first control interval.** [R1352](r1352-first-control-interval-profile.md) found a graph flush in all 50 first-load samples before mount. All 21 samples after mount contained a Core Animation commit. The earlier 11.03 ms increase did not recur under Instruments.
 
 **22 December, waveform publication after mount.** [R1351](r1351-waveform-publication-after-mount.md) moved the full overview draw past the first callback. Three of four first callbacks still took longer. Set aside the trial.
