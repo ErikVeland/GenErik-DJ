@@ -555,6 +555,18 @@ private final class ReplayRead: @unchecked Sendable {
         case main, worker
     }
 
+    private enum ReplayClockedBuffer: Int, Sendable {
+        case short = 256
+        case recorded = 512
+
+        var captureLimit: Int { 256 * Self.recorded.rawValue / rawValue }
+    }
+
+    @Test func clockedCueCaptureKeepsTheSameAudioSpanAtBothBufferSizes() {
+        #expect(ReplayClockedBuffer.short.captureLimit * ReplayClockedBuffer.short.rawValue
+            == ReplayClockedBuffer.recorded.captureLimit * ReplayClockedBuffer.recorded.rawValue)
+    }
+
     /**
      * Schedules one offline consumer and checks the same peer loop through an independent transport.
      */
@@ -579,14 +591,19 @@ private final class ReplayRead: @unchecked Sendable {
             var dropped = 0
             var matchedFrames: UInt64 = 0
             var longestGap = 0.0
+            var maxTrialRenderCPU: UInt64 = 0
             var failureFrame: UInt64?
         }
 
         private let state = OSAllocatedUnfairLock(initialState: State())
         private let finished = DispatchGroup()
         private let queue = DispatchQueue(label: "local.generikdj.replay.render", qos: .userInitiated)
+        private let buffer: ReplayClockedBuffer
+        let measuresCadence: Bool
 
-        init(trial: SampleTransport, reference: SampleTransport) {
+        init(trial: SampleTransport, reference: SampleTransport, buffer: ReplayClockedBuffer?) {
+            self.buffer = buffer ?? .recorded
+            measuresCadence = buffer != nil
             finished.enter()
             queue.async {
                 defer { self.finished.leave() }
@@ -598,7 +615,7 @@ private final class ReplayRead: @unchecked Sendable {
             state.withLock {
                 $0.capture = true
                 $0.blocks.removeAll(keepingCapacity: true)
-                $0.blocks.reserveCapacity(256)
+                $0.blocks.reserveCapacity(buffer.captureLimit)
                 $0.dropped = 0
             }
         }
@@ -622,10 +639,14 @@ private final class ReplayRead: @unchecked Sendable {
             try #require(result.failureFrame == nil, "The peer master changed during clocked rendering.")
             try #require(result.matchedFrames > 0)
             print("Clocked peer matchedFrames=\(result.matchedFrames) longestRenderGapMS=\(result.longestGap * 1000)")
+            if measuresCadence {
+                print("Clocked peer cadence frames=\(buffer.rawValue) maxTrialRenderCPUNS=\(result.maxTrialRenderCPU)")
+            }
         }
 
         private func run(trial: SampleTransport, reference: SampleTransport) {
-            let frames = 512
+            let frames = buffer.rawValue
+            let captureLimit = buffer.captureLimit
             let period = Double(frames) / trial.sampleRate
             let threshold: Float = 0.0001
             var trialAudio = [Float](repeating: 0, count: frames * 4)
@@ -645,9 +666,11 @@ private final class ReplayRead: @unchecked Sendable {
                         let remaining = deadline - ProcessInfo.processInfo.systemUptime
                         if remaining > 0 { Thread.sleep(forTimeInterval: remaining) }
                         guard !state.withLock({ $0.stopping }) else { break }
+                        let cpuStart = measuresCadence ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
                         let start = ProcessInfo.processInfo.systemUptime
                         let rendered = render(trial, actual)
                         let end = ProcessInfo.processInfo.systemUptime
+                        let cpuTime = measuresCadence ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart : 0
                         guard rendered, render(reference, expected),
                             (0..<(frames * 2)).allSatisfy({ actual[$0] == expected[$0] })
                         else {
@@ -660,6 +683,7 @@ private final class ReplayRead: @unchecked Sendable {
                         let capture = state.withLock {
                             $0.matchedFrames += UInt64(frames)
                             $0.longestGap = max($0.longestGap, gap)
+                            if measuresCadence { $0.maxTrialRenderCPU = max($0.maxTrialRenderCPU, cpuTime) }
                             return $0.capture
                         }
                         if capture, let cueTarget = trial.snapshot()?.b.mixer.cue {
@@ -687,7 +711,7 @@ private final class ReplayRead: @unchecked Sendable {
                                 silentCue: (0..<(frames * 2)).allSatisfy { actualCue[$0] == 0 })
                             state.withLock {
                                 guard $0.capture else { return }
-                                if $0.blocks.count < 256 { $0.blocks.append(block) } else { $0.dropped += 1 }
+                                if $0.blocks.count < captureLimit { $0.blocks.append(block) } else { $0.dropped += 1 }
                             }
                         }
                         frame += UInt64(frames)
@@ -834,6 +858,14 @@ private final class ReplayRead: @unchecked Sendable {
                         && (expected ? $0.silentCue : $0.matchedCue)
                 })
                 let rendered = try #require(blocks.first { $0.end >= accepted && $0.cueTarget == expected })
+                if audio.measuresCadence {
+                    let firstAfterDeadline = try #require(blocks.first { $0.start >= due })
+                    let completedBeforeNative = blocks.prefix { $0.frame < rendered.frame }.filter {
+                        $0.start >= due && $0.end < accepted
+                    }.count
+                    print("Clocked cue cadence load=\(load) firstAfterDeadlineMS=\((firstAfterDeadline.start - due) * 1000) "
+                        + "completedBeforeNative=\(completedBeforeNative)")
+                }
                 let changedBlocks = blocks.drop(while: { $0.frame < rendered.frame })
                 let signal = try #require(changedBlocks.first { $0.firstSignalChange != nil })
                 let signalOffset = try #require(signal.firstSignalChange)
@@ -2067,6 +2099,11 @@ private enum ReplayBrowserStart: String {
         #if os(macOS)
             var clockedAudio: ClockedPeerReplay?
             var clockedReference: ReplicaModel?
+            let clockedBuffer = try environment["TDJ_MIX_REPLAY_CLOCKED_BLOCK_FRAMES"].map { value in
+                try #require(!rendersOnMainActor)
+                let frames = try #require(Int(value))
+                return try #require(ReplayClockedBuffer(rawValue: frames))
+            }
             defer {
                 if let clockedAudio {
                     clockedAudio.stop()
@@ -2105,7 +2142,7 @@ private enum ReplayBrowserStart: String {
                 model.refreshPlayback()
                 playback.setClockedReplayOutput(true)
                 referencePlayback.setClockedReplayOutput(true)
-                clockedAudio = ClockedPeerReplay(trial: playback.core, reference: referencePlayback.core)
+                clockedAudio = ClockedPeerReplay(trial: playback.core, reference: referencePlayback.core, buffer: clockedBuffer)
                 clockedReference = peerModel
                 playback.startControlMaintenance()
             }

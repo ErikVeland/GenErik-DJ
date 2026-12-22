@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, repeat headphone cues.** [R1359](r1359-repeat-cue-buffer-phase.md) measured six late signal changes in 16 loads at 512 frames and two at 256 frames. Both shorter-buffer misses followed three completed buffers before native submission. The comparison runs in the Mac replay.
+
 **22 December, tablet browser motion.** [R1358](r1358-tablet-browser-stop.md) removed 144 catalogue request evaluations from the repeated panel pulls. The final browser observes the closed stop separately. Four repeat headphone buffers still missed the deadline in the final Mac runs.
 
 **22 December, rapid dismissal profile.** [R1357](r1357-profile-rapid-dismissal.md) found about 12 ms of main-thread work before selection on the current path. The ranking trial used less total CPU across the selection window. Its first callback took about 7.4 ms longer in both direct replay pairs.
