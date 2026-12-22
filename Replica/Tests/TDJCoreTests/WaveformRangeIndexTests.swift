@@ -30,3 +30,24 @@ import Testing
     }
     #expect(bytes(388_443) + bytes(362_299) <= 16 * 1024 * 1024)
 }
+
+@Test func waveformRangeIndexKeepsWindowPositionsAndClampsIndividualBins() {
+    let bins = [
+        WaveformBin(minimum: -1, maximum: 1, rms: 1),
+        WaveformBin(minimum: 0.2, maximum: 0.4, rms: -0.1),
+        WaveformBin(minimum: -0.4, maximum: -0.2, rms: 0.3),
+        WaveformBin(minimum: -0.7, maximum: 0.6, rms: 0.5),
+        WaveformBin(minimum: -0.2, maximum: 0.2, rms: 0.2),
+        WaveformBin(minimum: -0.3, maximum: 0.3, rms: 0.1),
+        WaveformBin(minimum: -1, maximum: 1, rms: 1),
+    ]
+    let index = WaveformRangeIndex(window: bins[1..<6])
+    #expect(index.count == 5)
+    #expect(index.extent(from: 0, to: 1) == .init())
+    #expect(index.extent(from: 0, to: 2) == .init(minimum: 0, maximum: 0.4, rms: 0))
+    #expect(index.extent(from: 2, to: 3) == .init(minimum: -0.4, maximum: 0, rms: 0.3))
+    #expect(index.extent(from: 2, to: 6) == .init(minimum: -0.7, maximum: 0.6, rms: 0.5))
+    #expect(index.extent(from: 0, to: bins.count) == .init(minimum: -0.7, maximum: 0.6, rms: 0.5))
+    #expect(index.extent(from: 5, to: bins.count) == .init(minimum: -0.3, maximum: 0.3, rms: 0.1))
+    #expect(index.storageBytes >= 5 * MemoryLayout<WaveformBin>.stride)
+}

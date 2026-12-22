@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, waveform index storage.** The 64-minute mix index shares the track’s bins and saves 4.66 MB of separate storage. All 5,621 reference columns matched. The peer loop matched across all 64 private loads. [R1418](r1418-shared-waveform-index-bins.md)
+
 **23 December, tablet workspace placement.** Both layouts matched all 12 captures and kept peer audio exact across 48 private mix loads. Direct placement delayed both early selection callbacks and added two late repeat cues. Keep the current tablet stack. [R1417](r1417-tablet-workspace-placement.md)
 
 **23 December, pending detail redraws.** All 12 private mix loads evaluated the pending detail once. The header change caused no extra evaluation in either mode. The current Mac replay still waited up to 20.51 ms between the pending mount and the first callback. [R1416](r1416-pending-detail-reuse.md)

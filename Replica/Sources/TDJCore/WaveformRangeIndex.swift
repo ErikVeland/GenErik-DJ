@@ -17,36 +17,43 @@ public struct WaveformRangeIndex: Sendable {
             maximum = max(maximum, other.maximum)
             rms = max(rms, other.rms)
         }
+
+        mutating func include(_ bin: WaveformBin) {
+            minimum = min(minimum, bin.minimum)
+            maximum = max(maximum, bin.maximum)
+            rms = max(rms, bin.rms)
+        }
     }
-    public let count: Int
+    public var count: Int { bins.count }
     let startIndex: Int
     var endIndex: Int { startIndex + count }
+    private let bins: [WaveformBin]
     private let nodes: [Extent]
     private let groups: Int
-    public var storageBytes: Int { nodes.count * MemoryLayout<Extent>.stride }
+
+    /// Charges the retained bins even when the track shares their storage.
+    public var storageBytes: Int {
+        bins.count * MemoryLayout<WaveformBin>.stride + nodes.count * MemoryLayout<Extent>.stride
+    }
 
     public init(_ bins: [WaveformBin]) {
-        self.init(window: bins[...])
+        self.init(bins, startIndex: 0)
     }
 
     package init(window bins: ArraySlice<WaveformBin>) {
-        count = bins.count
-        startIndex = bins.startIndex
-        // Store the exact bins after a binary tree of four-bin groups.
+        self.init(Array(bins), startIndex: bins.startIndex)
+    }
+
+    private init(_ bins: [WaveformBin], startIndex: Int) {
+        self.bins = bins
+        self.startIndex = startIndex
         let size = (bins.count + 3) / 4
         groups = size
-        let start = 2 * size
-        var tree = [Extent](repeating: Extent(), count: start + size * 4)
-        for (i, bin) in bins.enumerated() {
-            tree[start + i] = Extent(
-                minimum: min(0, bin.minimum), maximum: max(0, bin.maximum), rms: max(0, bin.rms))
-        }
+        var tree = [Extent](repeating: Extent(), count: 2 * size)
         for i in 0..<size {
-            let child = start + 4 * i
-            var group = tree[child]
-            group.include(tree[child + 1])
-            group.include(tree[child + 2])
-            group.include(tree[child + 3])
+            let start = 4 * i
+            var group = Extent()
+            for bin in bins[start..<min(start + 4, bins.count)] { group.include(bin) }
             tree[size + i] = group
         }
         for i in stride(from: size - 1, through: 1, by: -1) {
@@ -58,17 +65,19 @@ public struct WaveformRangeIndex: Sendable {
     public func extent(from lower: Int, to upper: Int) -> Extent {
         var low = max(startIndex, min(endIndex, lower)) - startIndex
         var high = max(startIndex, min(endIndex, upper)) - startIndex
-        let start = 2 * groups
-        if high == low + 1 { return nodes[start + low] }
         var result = Extent()
+        if high == low + 1 {
+            result.include(bins[low])
+            return result
+        }
         // Only complete groups can use the tree.
         while low < high && low % 4 != 0 {
-            result.include(nodes[start + low])
+            result.include(bins[low])
             low += 1
         }
         while low < high && high % 4 != 0 {
             high -= 1
-            result.include(nodes[start + high])
+            result.include(bins[high])
         }
         low = groups + low / 4
         high = groups + high / 4
