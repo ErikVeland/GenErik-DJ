@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, section header.** Horizontal inputs preserved the section colours during height changes. The trial added late headphone cues in all four deck-request pairs. Keep the existing header. [R1396](r1396-section-header-geometry.md)
+
 **23 December, host layout.** Forcing layout moved about 24 ms of first-load CPU into the measured call with the browser partly open. All 32 cues still missed the Mac limit. Earlier traces put graph work before that call and layer commits after it. [R1395](r1395-host-layout-boundaries.md)
 
 **23 December, pending adaptive grid.** Both trials drew the accepted bar in the opening. Each delayed the first full waveform in both partly open pairs under one cue schedule. Keep the existing drawing. [R1394](r1394-pending-adaptive-grid.md)
