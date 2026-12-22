@@ -8,6 +8,7 @@ import TDJCore
 @MainActor final class LibraryTrackSelection: Observable {
     private let observation = ObservationRegistrar()
     private var selectedID: String?
+    private(set) var revision: UInt64 = 0
 
     var id: String? {
         get {
@@ -20,7 +21,10 @@ import TDJCore
             let next = newValue.map { id in \LibraryTrackSelection.[id] }
             if let previous { observation.willSet(self, keyPath: previous) }
             if let next { observation.willSet(self, keyPath: next) }
-            observation.withMutation(of: self, keyPath: \.id) { selectedID = newValue }
+            observation.withMutation(of: self, keyPath: \.id) {
+                selectedID = newValue
+                revision &+= 1
+            }
             if let next { observation.didSet(self, keyPath: next) }
             if let previous { observation.didSet(self, keyPath: previous) }
         }

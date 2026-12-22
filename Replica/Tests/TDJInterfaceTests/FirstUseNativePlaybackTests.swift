@@ -153,6 +153,42 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func delayedMusicLoadKeepsTheNewestBrowserHighlight(returnToOriginal: Bool) async throws {
+    let (model, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let opening = AsyncStream<Void>.makeStream()
+    provider.openingGate = opening.stream
+    defer { opening.continuation.finish() }
+    let first = LibraryBrowserEntry(nativeItem: provider.item, track: nil)
+    let second = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "next-song"), title: "Next song",
+                                  artist: "Fixture", assetURL: provider.item.assetURL, availability: .available)
+    let next = LibraryBrowserEntry(nativeItem: second, track: nil)
+    let dismissals = BrowserFreezeCounter()
+    let subscription = model.browserLoadDismissals.sink { dismissals.increment() }
+    defer { subscription.cancel() }
+
+    model.showLibrary(fullyExpanded: true)
+    model.selectedTrackID = first.id
+    model.loadLibraryEntry(first, deck: .a)
+    try #require(model.browserVisible && model.pendingNativeSelection[.a]?.id == provider.item.id)
+    model.selectedTrackID = next.id
+    if returnToOriginal { model.selectedTrackID = first.id }
+    model.pressPlay(deck: .a)
+    #expect(model.playWhenReady.contains(.a))
+    opening.continuation.finish()
+    await model.flushWrites()
+
+    #expect(model.track(.a)?.musicLibrarySources == [provider.item.source])
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    #expect(model.playback.core.renderOffline(frames: 512).left.contains { $0 != 0 })
+    #expect(model.browserVisible)
+    #expect(model.selectedTrackID == (returnToOriginal ? first.id : next.id))
+    #expect(model.dismissedLibrarySelectionID == nil)
+    #expect(dismissals.value == 0)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func nativePreviewStaysVisibleUntilThePlaybackTaskStarts() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }

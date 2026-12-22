@@ -362,6 +362,7 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     #expect(panel.extent == panel.maximumExtent && dismissals.value == 0)
     #expect(model.dismissedLibrarySelectionID == nil && model.selectedTrackID == selected)
     let current = model.currentLibraryLoadPresentation()
+    model.selectedTrackID = selected
     model.revealDeck(for: current)
     #expect(!model.browserVisible && panel.extent == 0)
     #expect(model.dismissedLibrarySelectionID == selected && model.selectedTrackID == nil)

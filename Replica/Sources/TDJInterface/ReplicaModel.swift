@@ -276,9 +276,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     struct LibraryLoadPresentation: Equatable {
         let visibilityID: UUID
         let presentationID: UUID
+        let selectionRevision: UInt64
     }
     func currentLibraryLoadPresentation() -> LibraryLoadPresentation? {
-        browserVisible ? .init(visibilityID: browserVisibilityID, presentationID: browserPresentationID) : nil
+        guard browserVisible else { return nil }
+        return .init(visibilityID: browserVisibilityID, presentationID: browserPresentationID,
+                     selectionRevision: libraryTrackSelection.revision)
     }
     func revealDeck(for presentation: LibraryLoadPresentation?) {
         guard let presentation, presentation == currentLibraryLoadPresentation() else { return }
