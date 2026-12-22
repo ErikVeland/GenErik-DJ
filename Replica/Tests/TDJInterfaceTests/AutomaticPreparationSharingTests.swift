@@ -871,7 +871,7 @@ func sharedCatalogueResumesOnlyAfterAnIdlePageCommits(partial: Bool) async throw
     await restarted.prepareArrangement(deck: .a)
     #expect(restarted.performance.cues[first.id]?[0]?.category == .grid)
     #expect(restarted.performance.cues[first.id]?[1]?.frame == 176400)
-    var edit = try #require(restarted.arrangements[first.id])
+    var edit = try #require(restarted.arrangements[first])
     edit.sections[0].name = "My intro"
     edit.sections[0].locked = true
     #expect(restarted.updateArrangement(edit, deck: .a))
@@ -893,9 +893,9 @@ func sharedCatalogueResumesOnlyAfterAnIdlePageCommits(partial: Bool) async throw
     #expect(current.migratedFromVersion == nil)
     #expect(current.arrangement.sections[0].locked && current.arrangement.sections[0].name == "My intro")
     #expect(current.isCurrent(for: adopted.analysis, context: .init(track: adopted)))
-    #expect(restarted.arrangements[first.id] == nil)
+    #expect(restarted.arrangements[first] == nil)
     restarted.loaded[.a] = first.id
     await restarted.prepareArrangement(deck: .a)
-    #expect(restarted.arrangements[first.id] == current.arrangement)
+    #expect(restarted.arrangements[first] == current.arrangement)
     await restarted.finishForShutdown()
 }

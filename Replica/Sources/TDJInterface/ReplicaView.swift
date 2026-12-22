@@ -936,7 +936,7 @@ private struct DeckPanelHorizontalBounds: Shape {
     }
 
     private func openSections() {
-        guard let track, model.arrangements[track.id] != nil else { return }
+        guard let track, model.arrangements[track] != nil else { return }
         let loadID = model.loadIdentity(deck)
         if let openFullHeightSections {
             panels.toggleControls()
@@ -2370,7 +2370,7 @@ enum RecordingOutputIndicator {
 
     var body: some View {
         HStack(spacing: 18) {
-            if let track, model.arrangements[track.id] != nil {
+            if let track, model.arrangements[track] != nil {
                 ArrangementRemainingTime(model: model, deck: deck)
             } else {
                 Text(remainingTime).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)

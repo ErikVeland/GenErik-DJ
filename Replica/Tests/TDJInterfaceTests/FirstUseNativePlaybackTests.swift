@@ -991,6 +991,107 @@ func pendingWaveformFollowsTheOpenedMusicReplacement(sameRevision: Bool) async t
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func replacementDeckKeepsSectionsWithTheOriginalRecording(warm: Bool) async throws {
+    var fixtures = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { fixtures.deleteLastPathComponent() }
+    fixtures.appendPathComponent("Analysis/Traktor-DJ-1x/fixtures")
+    let originalURL = fixtures.appendingPathComponent("clock-a-120.wav")
+    let provider = DirectNativeLibrary(url: fixtures.appendingPathComponent("clock-b-120.wav"))
+    let originalItem = MusicLibraryItem(source: provider.item.source, title: provider.item.title,
+                                        artist: provider.item.artist, assetURL: originalURL, availability: .available)
+    let original = try await NativePlaybackOpening.open(url: originalURL, sourceIdentity: originalItem.id)
+    let analysis = try await AnalysisWorker.shared.waveformOnly(url: originalURL)
+    var saved = try Track(title: originalItem.title, artist: originalItem.artist,
+                          mediaFilename: "clock.native", analysis: analysis)
+    saved.nativeLibraryOnly = true
+    saved.musicLibrarySources = [originalItem.source]
+    saved.nativePlaybackIdentity = original.analysis.contentSHA256
+    saved.nativeAudioFingerprint = original.audioFingerprint
+    saved.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: analysis.sampleRate)
+    saved.preparation.gridIsManual = true
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    var library = LibrarySnapshot()
+    library.tracks = [saved]
+    try store.save(library)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let end = Double(analysis.frameCount)
+    let arrangement = TrackArrangement(sections: [.init(start: 0, end: end, role: .intro)], landmarks: [],
+                                       musicalEnd: end, rhythmicEnd: nil)
+    let cache = ArrangementCache(version: MusicalStructureAnalyzer.version, content: analysis.contentSHA256,
+                                 configuration: analysis.configurationID, context: .init(track: saved),
+                                 arrangement: arrangement, automaticCues: [:])
+    let sectionsURL = model.arrangementURL(saved.id)
+    try cache.write(to: sectionsURL)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)],
+                                          ofItemAtPath: sectionsURL.path)
+    let originalBytes = try Data(contentsOf: sectionsURL)
+    let manual = PerformanceCue(frame: 88_200, kind: .cue)
+    model.performance.cues[saved.id] = [7: manual]
+    model.loadNativeMusic(originalItem, deck: .b)
+    model.pressPlay(deck: .b)
+    await model.flushWrites()
+    let peer = try #require(model.playback.core.snapshot()?.b)
+    try #require(peer.phase == .playing)
+    if warm { await model.prepareArrangement(deck: .b) }
+
+    model.loadNativeMusic(provider.item, deck: .a)
+    await model.flushWrites()
+    let replacement = try #require(model.track(.a))
+    try #require(replacement.id == saved.id && replacement.nativeSourceNeedsAnalysis == true)
+    #expect(replacement.analysis.frameCount == analysis.frameCount)
+    #expect(replacement.nativeAudioFingerprint != original.audioFingerprint)
+    await model.prepareArrangement(deck: .a)
+    #expect(model.sectionColourRanges(deck: .a, track: replacement).isEmpty)
+    #expect(model.arrangementCueTimeline(deck: .a) == nil)
+    #expect(model.arrangementStatus(deck: .a) == nil)
+    var legacyRefresh = replacement
+    legacyRefresh.nativeSourceNeedsAnalysis = nil
+    #expect(legacyRefresh.arrangementSource == nil)
+    #expect(model.sectionColourRanges(deck: .a, track: legacyRefresh).isEmpty)
+    await model.prepareArrangement(deck: .b)
+    let playing = try #require(model.track(.b))
+    #expect(model.sectionColourRanges(deck: .b, track: playing).first?.role == .intro)
+    #expect(model.arrangementCueTimeline(deck: .b) != nil)
+    #expect(model.playback.core.snapshot()?.b.generation == peer.generation)
+    #expect(model.playback.core.snapshot()?.b.phase == .playing)
+    #expect(model.performance.cues[saved.id]?[7] == manual)
+    var edited = arrangement
+    edited.sections[0].name = "Reviewed intro"
+    edited.sections[0].locked = true
+    #expect(model.updateArrangement(edited, deck: .b))
+    await model.flushPreferenceWrites()
+    #expect(await model.currentLibraryArrangement(playing)?.arrangement.sections.first?.name == "Reviewed intro")
+    #expect(try Data(contentsOf: sectionsURL) == originalBytes)
+
+    var verified = replacement
+    verified.analysis = try await AnalysisWorker.shared.waveformOnly(url: try #require(provider.item.assetURL))
+    verified.nativeSourceNeedsAnalysis = nil
+    #expect(model.arrangements[verified] == nil)
+    let replacementSections = TrackArrangement(sections: [.init(start: 0, end: end, role: .verse)], landmarks: [],
+                                                musicalEnd: end, rhythmicEnd: nil)
+    model.arrangements[verified] = replacementSections
+    #expect(model.sectionColourRanges(deck: .a, track: verified).first?.role == .verse)
+    #expect(model.sectionColourRanges(deck: .b, track: playing).first?.label == "Reviewed intro")
+    var returned = model.library
+    returned.replaceTrack(at: try #require(returned.trackIndex(id: saved.id)), with: saved)
+    returned.revision += 1
+    model.adoptLibrary(returned)
+    #expect(await model.currentLibraryArrangement(playing)?.arrangement.sections.first?.name == "Reviewed intro")
+    #expect(try Data(contentsOf: sectionsURL) == originalBytes)
+    await model.finishForShutdown()
+
+    try store.save(returned)
+    let idle = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let adopted = try await idle.saveSharedArrangement(cache, track: saved)
+    #expect(adopted?.arrangement.sections.first?.name == "Reviewed intro")
+    #expect(try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: sectionsURL))
+        .arrangement.sections.first?.name == "Reviewed intro")
+    await idle.finishForShutdown()
+}
+
 @Test @MainActor func deckRecallReopensTheExactNativeSourceWithoutExporting() async throws {
     let (first, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }

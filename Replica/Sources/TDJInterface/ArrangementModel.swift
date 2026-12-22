@@ -66,9 +66,8 @@ struct SectionColourCache {
 }
 
 struct DeckArrangementRead {
-    let trackID: String
+    let source: ArrangementSource
     let load: UUID?
-    let audio: AnalysisAudioIdentity
     let task: Task<ArrangementCache?, Never>
 }
 
@@ -88,8 +87,8 @@ extension ReplicaModel {
     }
 
     func sectionPresentation(deck: DeckID, track: Track, draft: TrackArrangement? = nil) -> TrackArrangement? {
-        guard let timing = sectionColourTiming(deck: deck, track: track),
-            let arrangement = draft ?? arrangements[track.id]
+        guard let source = track.arrangementSource, let arrangement = draft ?? arrangements[source],
+            let timing = sectionColourTiming(deck: deck, track: track)
         else { return nil }
         let fileEnd = Double(track.analysis.frameCount)
         if draft != nil { return arrangement.barAlignedPresentation(on: timing, fileEnd: fileEnd) }
@@ -107,16 +106,48 @@ extension ReplicaModel {
     func arrangementURL(_ id: String) -> URL {
         CloudPreparationVault.arrangementURL(root: store.root, trackID: id)
     }
+
+    nonisolated static func retainedArrangementURL(root: URL, source: ArrangementSource) -> URL {
+        let digest = CloudPreparationVault.digest(Data((source.trackID + "|" + source.audio.key).utf8))
+        let recovery = root.appendingPathComponent("RecoveryVersions", isDirectory: true)
+        return CloudPreparationVault.arrangementURL(root: recovery, trackID: "recording-" + digest)
+    }
+
+    nonisolated static func matchingArrangementCache(
+        _ data: Data?, source: ArrangementSource
+    ) -> ArrangementCache? {
+        guard let data, let cache = try? JSONDecoder().decode(ArrangementCache.self, from: data),
+            cache.content == source.audio.sha256,
+            cache.arrangement.isValid(fileEnd: Double(source.audio.frameCount))
+        else { return nil }
+        return cache
+    }
+
+    nonisolated static func latestArrangementCache(
+        _ primary: ArrangementCache?, url: URL, retainedURL: URL?, source: ArrangementSource
+    ) -> (cache: ArrangementCache?, retained: Bool) {
+        guard let retainedURL,
+            let retainedDate = try? retainedURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        else { return (primary, false) }
+        if primary != nil, let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+            date > retainedDate
+        {
+            return (primary, false)
+        }
+        guard let retained = matchingArrangementCache(try? Data(contentsOf: retainedURL), source: source)
+        else { return (primary, false) }
+        return (retained, true)
+    }
+
     private func readArrangementCache(track: Track) async -> ArrangementCache? {
+        guard let source = track.arrangementSource else { return nil }
         let url = arrangementURL(track.id)
-        let analysis = track.analysis
+        let root = store.root
+        let native = track.nativePlaybackIdentity != nil
         return await nativeMusic.arrangementFiles.run {
-            guard let data = try? Data(contentsOf: url),
-                let cache = try? JSONDecoder().decode(ArrangementCache.self, from: data),
-                cache.content == analysis.contentSHA256,
-                cache.arrangement.isValid(fileEnd: Double(analysis.frameCount))
-            else { return nil }
-            return cache
+            let primary = Self.matchingArrangementCache(try? Data(contentsOf: url), source: source)
+            let retained = native ? Self.retainedArrangementURL(root: root, source: source) : nil
+            return Self.latestArrangementCache(primary, url: url, retainedURL: retained, source: source).cache
         }
     }
 
@@ -142,6 +173,7 @@ extension ReplicaModel {
             UserDefaults.standard.bool(forKey: ReplicaModel.useGlobalAnalysisKey)
         }
     ) async throws -> ArrangementCache? {
+        guard track.arrangementSource != nil else { return nil }
         let analysis = track.analysis
         let context = MusicalStructureContext(track: track)
         let previous: ArrangementCache?
@@ -234,31 +266,42 @@ extension ReplicaModel {
     }
 
     func discardUnloadedArrangement(_ id: String) {
-        guard arrangementVersions[id] != nil, !loaded.values.contains(id) else { return }
-        arrangements[id] = nil
-        arrangementVersions[id] = nil
-        arrangementContexts[id] = nil
-        arrangementOrigins[id] = nil
+        guard !loaded.values.contains(id) else { return }
+        arrangements.remove(trackID: id)
+        for source in arrangementVersions.keys.filter({ $0.trackID == id }) {
+            arrangementVersions[source] = nil
+            arrangementContexts[source] = nil
+            arrangementOrigins[source] = nil
+        }
+    }
+
+    private func hasLoadedArrangement(_ source: ArrangementSource) -> Bool {
+        loaded.contains { deck, id in id == source.trackID && track(deck)?.arrangementSource == source }
+    }
+
+    private func arrangementMetadata(for track: Track, source: ArrangementSource) -> Track {
+        if let current = library.track(id: track.id), current.arrangementSource == source { return current }
+        return track
     }
 
     private func showLibraryArrangement(_ cache: ArrangementCache, track: Track) {
-        guard loaded.values.contains(track.id) else {
+        guard let source = track.arrangementSource, hasLoadedArrangement(source) else {
             discardUnloadedArrangement(track.id)
             return
         }
-        arrangements[track.id] = cache.arrangement
-        arrangementVersions[track.id] = cache.version
-        arrangementOrigins[track.id] = cache.migratedFromVersion
-        arrangementContexts[track.id] = cache.context
+        arrangements[source] = cache.arrangement
+        arrangementVersions[source] = cache.version
+        arrangementOrigins[source] = cache.migratedFromVersion
+        arrangementContexts[source] = cache.context
         installSectionCues(cache.arrangement, track: track, cachedCues: cache.automaticCues)
     }
 
-    private func showProvisionalArrangement(_ value: TrackArrangement, trackID: String) {
-        guard !Task.isCancelled, !loadedArrangementIsPaused, arrangements[trackID] == nil,
-            loaded.values.contains(trackID)
+    private func showProvisionalArrangement(_ value: TrackArrangement, source: ArrangementSource) {
+        guard !Task.isCancelled, !loadedArrangementIsPaused, arrangements[source] == nil,
+            hasLoadedArrangement(source)
         else { return }
-        arrangements[trackID] = value
-        arrangementVersions[trackID] = 1
+        arrangements[source] = value
+        arrangementVersions[source] = 1
     }
 
     func prepareArrangement(deck: DeckID) async {
@@ -266,45 +309,42 @@ extension ReplicaModel {
     }
 
     func prepareArrangement(deck: DeckID, readCache: @escaping @MainActor (Track) async -> ArrangementCache?) async {
-        guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck), let track = track(deck) else {
-            return
-        }
+        guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck), let track = track(deck),
+            let source = track.arrangementSource
+        else { return }
         let token = loadIdentity(deck)
         let id = track.id
         let analysis = track.analysis
-        let canonical = library.track(id: id) ?? track
+        let canonical = arrangementMetadata(for: track, source: source)
         let context = MusicalStructureContext(track: canonical)
-        if let value = arrangements[id], arrangementVersions[id] == MusicalStructureAnalyzer.version,
-            arrangementContexts[id] == context
+        if let value = arrangements[source], arrangementVersions[source] == MusicalStructureAnalyzer.version,
+            arrangementContexts[source] == context
         {
             installSectionCues(value, track: canonical)
             return
         }
-        let audio = AnalysisAudioIdentity(analysis)
         let read: Task<ArrangementCache?, Never>
-        if let pending = deckArrangementReads[deck], pending.trackID == id, pending.load == token,
-            pending.audio == audio
+        if let pending = deckArrangementReads[deck], pending.source == source, pending.load == token
         {
             read = pending.task
         } else {
             // A waveform update can cancel the view task while the file read waits.
             read = Task { await readCache(track) }
-            deckArrangementReads[deck] = .init(trackID: id, load: token, audio: audio, task: read)
+            deckArrangementReads[deck] = .init(source: source, load: token, task: read)
         }
         let old = await read.value
         if deckArrangementReads[deck]?.task == read { deckArrangementReads[deck] = nil }
         guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck),
-            loaded[deck] == id, loadIdentity(deck) == token,
-            self.track(deck).map({ AnalysisAudioIdentity($0.analysis) }) == audio
+            loadIdentity(deck) == token, self.track(deck)?.arrangementSource == source
         else { return }
-        if arrangements[id] == nil, let old {
-            arrangements[id] = old.arrangement
-            arrangementContexts[id] = old.context
-            arrangementVersions[id] = old.isUsable(for: analysis, context: context) ? old.version : 1
-            arrangementOrigins[id] = old.migratedFromVersion
+        if arrangements[source] == nil, let old {
+            arrangements[source] = old.arrangement
+            arrangementContexts[source] = old.context
+            arrangementVersions[source] = old.isUsable(for: analysis, context: context) ? old.version : 1
+            arrangementOrigins[source] = old.migratedFromVersion
         }
-        if arrangementVersions[id] == MusicalStructureAnalyzer.version, arrangementContexts[id] == context,
-            let value = arrangements[id]
+        if arrangementVersions[source] == MusicalStructureAnalyzer.version, arrangementContexts[source] == context,
+            let value = arrangements[source]
         {
             installSectionCues(value, track: canonical, cachedCues: old?.automaticCues)
             return
@@ -312,13 +352,13 @@ extension ReplicaModel {
         guard !loadedArrangementIsPaused, !analysis.waveform.isEmpty else { return }
         structureAnalyzing.insert(id)
         let task: Task<ArrangementPreparationResult, Never>
-        if let pending = arrangementTasks[id], !pending.isCancelled, arrangementTaskContexts[id] == context {
+        if let pending = arrangementTasks[source], !pending.isCancelled, arrangementTaskContexts[source] == context {
             task = pending
         } else {
-            arrangementTasks[id]?.cancel()
+            arrangementTasks[source]?.cancel()
             let pcm = BandWaveforms.cacheURL(track: track, store: store)
             let core = playback.core
-            let needsPreview = arrangements[id] == nil
+            let needsPreview = arrangements[source] == nil
             let libraryWork = Array(nativeMusic.analyses.values)
             if !libraryWork.isEmpty { cancelNativeMusicAnalysis() }
             task = Task.detached(priority: .utility) { [weak self] in
@@ -331,7 +371,7 @@ extension ReplicaModel {
                         let preview = try TrackArrangement.waveformArrangement(analysis: analysis, context: context) {
                             try WaveformWork.check(core, scope: .stoppedDecks)
                         }
-                        await self?.showProvisionalArrangement(preview, trackID: id)
+                        await self?.showProvisionalArrangement(preview, source: source)
                     } catch {
                         return .cancelled
                     }
@@ -349,40 +389,40 @@ extension ReplicaModel {
                 return await ArrangementPreparationQueue.shared.prepare(
                     pcm: pcm, analysis: analysis, context: context, shouldStop: playbackIsBusy)
             }
-            arrangementTasks[id] = task
-            arrangementTaskContexts[id] = context
+            arrangementTasks[source] = task
+            arrangementTaskContexts[source] = context
         }
         let result = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             Task { @MainActor [weak self] in
-                guard let self, !self.loaded.values.contains(id) else { return }
+                guard let self, !self.hasLoadedArrangement(source) else { return }
                 task.cancel()
             }
         }
-        let finishedTask = arrangementTasks[id] == task
+        let finishedTask = arrangementTasks[source] == task
         if finishedTask {
-            arrangementTasks[id] = nil
-            arrangementTaskContexts[id] = nil
-            structureAnalyzing.remove(id)
+            arrangementTasks[source] = nil
+            arrangementTaskContexts[source] = nil
+            if !arrangementTasks.keys.contains(where: { $0.trackID == id }) { structureAnalyzing.remove(id) }
         }
         defer { if finishedTask { startNativeMusicAnalysis() } }
-        guard !Task.isCancelled, !task.isCancelled, !loadedArrangementIsPaused, loaded[deck] == id,
-            !isPreparingTrack(deck), loadIdentity(deck) == token,
-            self.track(deck).map({ MusicalStructureContext(track: library.track(id: $0.id) ?? $0) }) == context
+        guard !Task.isCancelled, !task.isCancelled, !loadedArrangementIsPaused, !isPreparingTrack(deck),
+            loadIdentity(deck) == token, let current = self.track(deck), current.arrangementSource == source,
+            MusicalStructureContext(track: arrangementMetadata(for: current, source: source)) == context
         else { return }
         switch result {
         case .ready(var value):
-            if let previous = arrangements[id] { value.retainCorrections(from: previous) }
+            if let previous = arrangements[source] { value.retainCorrections(from: previous) }
             guard value.isValid(fileEnd: Double(analysis.frameCount)) else {
                 status = "Musical structure analysis returned invalid boundaries. Saved preparation is retained."
                 return
             }
-            arrangements[id] = value
-            arrangementVersions[id] = MusicalStructureAnalyzer.version
-            arrangementOrigins[id] = nil
-            arrangementContexts[id] = context
-            persistArrangement(trackID: id)
+            arrangements[source] = value
+            arrangementVersions[source] = MusicalStructureAnalyzer.version
+            arrangementOrigins[source] = nil
+            arrangementContexts[source] = context
+            persistArrangement(track: current, source: source)
             installSectionCues(value, track: canonical)
         case .failed(let message): status = message
         case .cancelled: break
@@ -422,7 +462,9 @@ extension ReplicaModel {
     private func installSectionCues(
         _ arrangement: TrackArrangement, track: Track, cachedCues: [Int: PerformanceCue]? = nil
     ) {
-        guard let cues = performance.sectionCueUpdate(arrangement, track: track, cachedCues: cachedCues) else { return }
+        guard let source = track.arrangementSource, library.track(id: track.id)?.arrangementSource == source,
+            let cues = performance.sectionCueUpdate(arrangement, track: track, cachedCues: cachedCues)
+        else { return }
         let trackID = track.id
         var updated = performance
         updated.cues[trackID] = cues
@@ -431,27 +473,28 @@ extension ReplicaModel {
         performance = updated
         savePerformance(warmingCuePositionsFor: trackID)
     }
-    func persistArrangement(trackID: String) {
-        guard let value = arrangements[trackID],
-            let track = DeckID.primary.compactMap({ self.track($0) }).first(where: { $0.id == trackID })
-        else { return }
-        let url = arrangementURL(trackID)
+    private func persistArrangement(track: Track, source: ArrangementSource) {
+        guard let value = arrangements[source] else { return }
+        let trackID = track.id
+        let current = library.track(id: trackID)
+        let retain = track.nativePlaybackIdentity != nil && current.map { $0.arrangementSource != source } == true
+        let url = retain ? Self.retainedArrangementURL(root: store.root, source: source) : arrangementURL(trackID)
         let cache = ArrangementCache(
-            version: arrangementVersions[trackID] ?? 1, content: track.analysis.contentSHA256,
-            configuration: track.analysis.configurationID, context: arrangementContexts[trackID], arrangement: value,
+            version: arrangementVersions[source] ?? 1, content: track.analysis.contentSHA256,
+            configuration: track.analysis.configurationID, context: arrangementContexts[source], arrangement: value,
             automaticCues: SectionCueAllocator.allocate(
                 sections: value.sections, existing: [:], alreadyPrepared: false),
             rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id,
-            migratedFromVersion: arrangementOrigins[trackID]
+            migratedFromVersion: arrangementOrigins[source]
         )
-        let writer = arrangementWriters[trackID] ?? CoalescingFileWriter<ArrangementCache>()
-        arrangementWriters[trackID] = writer
+        let writer = arrangementWriters[url] ?? CoalescingFileWriter<ArrangementCache>()
+        arrangementWriters[url] = writer
         writer.enqueue(
             cache,
             write: { try $0.write(to: url) }, reportError: { [weak self] in self?.status = $0 })
     }
     @discardableResult func updateArrangement(_ value: TrackArrangement, deck: DeckID) -> Bool {
-        guard let track = track(deck) else { return false }
+        guard let track = track(deck), let source = track.arrangementSource else { return false }
         let end = Double(track.analysis.frameCount)
         guard
             value.sections.allSatisfy({
@@ -490,9 +533,9 @@ extension ReplicaModel {
         corrected.landmarks.sort { $0.frame < $1.frame }
         corrected.sections = sorted
         corrected.distinguishAdjacentSectionColours()
-        arrangements[track.id] = corrected
-        persistArrangement(trackID: track.id)
-        installSectionCues(corrected, track: library.track(id: track.id) ?? track)
+        arrangements[source] = corrected
+        persistArrangement(track: track, source: source)
+        installSectionCues(corrected, track: arrangementMetadata(for: track, source: source))
         return true
     }
     func displayedLandmark(_ landmark: ArrangementLandmark, deck: DeckID) -> ArrangementLandmark? {
@@ -500,7 +543,7 @@ extension ReplicaModel {
         return landmark.barAligned(on: timing, within: 0..<Double(track.analysis.frameCount))
     }
     func promoteLandmark(_ landmark: ArrangementLandmark, deck: DeckID) {
-        guard let track = track(deck), landmark.state != .dismissed else { return }
+        guard let track = track(deck), track.arrangementSource != nil, landmark.state != .dismissed else { return }
         guard let displayed = displayedLandmark(landmark, deck: deck) else {
             status = "Choose a landmark with room for a full bar."
             return
@@ -522,7 +565,7 @@ extension ReplicaModel {
         status = "Added \(landmark.name) to hot cue \(slot+1)."
     }
     func arrangementStatus(deck: DeckID, prepareBars: Int = 32) -> ArrangementStatus? {
-        guard let track = track(deck), let arrangement = arrangements[track.id] else { return nil }
+        guard let track = track(deck), let arrangement = arrangements[track] else { return nil }
         let state = playbackSnapshot?[deck]
         let reliable =
             track.preparation.gridIsManual || track.preparation.gridLocked || track.analysis.tempoConfidence >= 0.6

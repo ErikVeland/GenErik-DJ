@@ -2501,7 +2501,7 @@ private enum ReplayBrowserStart: String {
                 let display = try #require(model.waveformTrack(.a))
                 let visible = display.analysis.waveform.count
                 #expect(display.id == saved.id && visible > 0)
-                let sections = model.arrangements[current.id]?.sections.count ?? 0
+                let sections = model.arrangements[current]?.sections.count ?? 0
                 let cueBank = model.performance.cues[current.id]
                 let cues = cueBank?.values.filter {
                     $0.category != .grid && $0.fits(before: Double(saved.analysis.frameCount))
@@ -2519,7 +2519,8 @@ private enum ReplayBrowserStart: String {
                     + "sections=\(sections) cues=\(cues)")
                 if hasArrangement {
                     #expect(sections > 0 && cues > 0)
-                    #expect(model.arrangementVersions[current.id] == MusicalStructureAnalyzer.version)
+                    #expect(model.arrangementVersions[try #require(current.arrangementSource)]
+                        == MusicalStructureAnalyzer.version)
                 }
             }
             #if os(macOS)

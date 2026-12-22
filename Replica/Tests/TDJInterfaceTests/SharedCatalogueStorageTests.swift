@@ -232,7 +232,7 @@
                     deck.synchronizeGridCue(trackID: after.id, grid: grid)
                 }
                 await deck.prepareArrangement(deck: .a)
-                #expect(deck.arrangements[after.id] == saved.arrangement)
+                #expect(deck.arrangements[after] == saved.arrangement)
                 let slots = deck.performance.cues[after.id] ?? [:]
                 let actionable = slots.filter { slot, cue in
                     (0..<8).contains(slot) && cue.category != .grid && cue.fits(before: Double(after.analysis.frameCount))

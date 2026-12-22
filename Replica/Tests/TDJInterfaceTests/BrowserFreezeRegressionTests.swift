@@ -249,8 +249,8 @@ final class BrowserFreezeCounter: @unchecked Sendable {
         _ = model.sectionColourRanges(deck: .a, track: first)
     } onChange: { colour.increment() }
     withObservationTracking { _ = model.trackLoadFailures[.a] } onChange: { failure.increment() }
-    withObservationTracking { _ = model.arrangements[second.id] } onChange: { destination.increment() }
-    model.arrangements[second.id] = TrackArrangement.prepare(analysis: second.analysis)
+    withObservationTracking { _ = model.arrangements[second] } onChange: { destination.increment() }
+    model.arrangements[second] = TrackArrangement.prepare(analysis: second.analysis)
     model.trackLoadFailures[.b] = "The file is missing."
     #expect(destination.value == 1)
     #expect(colour.value == 0)
@@ -260,7 +260,7 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     withObservationTracking {
         _ = model.sectionColourRanges(deck: .b, track: first)
     } onChange: { shared.increment() }
-    model.arrangements[first.id] = TrackArrangement.prepare(analysis: first.analysis)
+    model.arrangements[first] = TrackArrangement.prepare(analysis: first.analysis)
     #expect(colour.value == 1)
     #expect(shared.value == 1)
     model.trackLoadFailures[.a] = "The file is missing."

@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-public struct AnalysisAudioIdentity: Codable, Equatable, Sendable {
+public struct AnalysisAudioIdentity: Codable, Hashable, Sendable {
     public let sha256: String
     public let sampleRate: Double
     public let frameCount: Int64
@@ -21,7 +21,7 @@ public struct AnalysisAudioIdentity: Codable, Equatable, Sendable {
         channels = analysis.channelCount
     }
 
-    var key: String { analysisDigest(Data("\(sha256)|\(sampleRate.bitPattern)|\(frameCount)|\(channels)".utf8)) }
+    package var key: String { analysisDigest(Data("\(sha256)|\(sampleRate.bitPattern)|\(frameCount)|\(channels)".utf8)) }
 }
 
 /// Versions describe evidence and decisions separately so policy changes can reuse predictions.

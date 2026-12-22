@@ -340,7 +340,7 @@ func idleMatchingRestoresUnavailableNativeWaveforms(damaged: Bool) async throws 
     await reopened.flushDeckAnalysis()
     await reopened.prepareArrangement(deck: .a)
     #expect(reopened.track(.a)?.nativeSourceNeedsAnalysis != true)
-    #expect(reopened.arrangements[track.id] == cache.arrangement)
+    #expect(reopened.arrangements[track] == cache.arrangement)
     #expect(reopened.performance.cues[track.id]?[0]?.frame == 42)
     #expect(try Data(contentsOf: cacheURL) == saved)
     #expect(provider.preparations == 0)

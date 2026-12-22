@@ -39,7 +39,7 @@
         let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
         model.adoptLibrary(library)
         model.loaded[deck] = track.id
-        model.arrangements[track.id] = TrackArrangement(
+        model.arrangements[track] = TrackArrangement(
             sections: [
                 .init(start: 0, end: 6.5 * rate, role: .intro),
                 .init(start: 6.5 * rate, end: 10.5 * rate, role: .chorus),

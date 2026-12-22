@@ -34,7 +34,7 @@ import Testing
     try #require(core.snapshot()?.a.phase == .playing)
     await model.prepareArrangement(deck: .a)
     let url = model.arrangementURL(track.id)
-    #expect(model.arrangements[track.id] == nil)
+    #expect(model.arrangements[track] == nil)
     #expect(!FileManager.default.fileExists(atPath: url.path))
 
     try core.stopAll()
@@ -64,11 +64,11 @@ import Testing
         return .cancelled
     }
     defer { work.cancel() }
-    model.arrangementTasks[track.id] = work
+    model.arrangementTasks[try #require(track.arrangementSource)] = work
     await model.finishForShutdown()
     #expect(work.isCancelled)
     await model.prepareArrangement(deck: .a)
-    #expect(model.arrangements[track.id] == nil)
+    #expect(model.arrangements[track] == nil)
 }
 
 @Test @MainActor func arrangementEditsPersistWithoutChangingHotCuesOrGrid() async throws {
@@ -77,7 +77,7 @@ import Testing
     model.performance.cues[track.id] = [0: .init(frame: 42), 3: .init(frame: 100, loopEnd: 200)]
     let original = model.performance.cues
     let grid = model.grid(.a)
-    var value = try #require(model.arrangements[track.id])
+    var value = try #require(model.arrangements[track])
     value.sections[0].name = "VERSE 2"
     value.sections[0].role = .verse
     value.sections[0].locked = true
@@ -100,11 +100,11 @@ import Testing
 @Test @MainActor func arrangementRejectsInvalidRegionsWithoutLosingPreparation() async throws {
     let (model, root, track) = try await arrangementFixture()
     defer { try? FileManager.default.removeItem(at: root) }
-    let original = try #require(model.arrangements[track.id])
+    let original = try #require(model.arrangements[track])
     var invalid = original
     invalid.landmarks.append(.init(frame: 100, end: 50, name: "Invalid region"))
     #expect(!model.updateArrangement(invalid, deck: .a))
-    #expect(model.arrangements[track.id] == original)
+    #expect(model.arrangements[track] == original)
     await model.finishForShutdown()
 }
 
@@ -133,7 +133,7 @@ import Testing
     let saved = TrackArrangement(sections: [
         .init(start: 0, end: arrival.frame, role: .intro), .init(start: arrival.frame, end: end, role: .chorus),
     ], landmarks: [downbeat, arrival, mix, manual, short], musicalEnd: end, rhythmicEnd: nil)
-    model.arrangements[track.id] = saved
+    model.arrangements[track] = saved
     model.performance.cues[track.id] = [0: .init(frame: 42)]
 
     let visible = try #require(model.sectionPresentation(deck: .a, track: track))
@@ -153,7 +153,7 @@ import Testing
     #expect(cues[3]?.frame == manual.frame)
     #expect(cues[4]?.frame == 0.25 * rate)
     #expect(cues[5] == nil)
-    #expect(model.arrangements[track.id] == saved)
+    #expect(model.arrangements[track] == saved)
     await model.finishForShutdown()
 }
 
@@ -208,7 +208,7 @@ func cachedSectionCuesFollowTheSavedBarGrid(hasManualCue: Bool, analysedStart: D
     #expect(cues[firstSectionSlot + 1]?.sectionName == sections[1].label)
     #expect(cues[firstSectionSlot + 1]?.sectionColour == sections[1].colourHex)
     if hasManualCue { #expect(cues[0] == manual) }
-    #expect(model.arrangements[track.id] == arrangement)
+    #expect(model.arrangements[track] == arrangement)
 
     await model.prepareArrangement(deck: .a)
     #expect(model.localCueInputGeneration == generationBeforeInstall + 1)
@@ -287,7 +287,7 @@ func restoredCuesWarmOnlyDecksWithThatRecording(restoreGridCue: Bool) async thro
         ArrangementSection(
             start: Double(i) * size, end: Double(i + 1) * size, role: role, name: role.label, locked: true)
     }
-    model.arrangements[track.id] = .init(
+    model.arrangements[track] = .init(
         sections: sections, landmarks: [.init(frame: size * 3, name: "Chorus", kind: .arrival)], musicalEnd: end,
         rhythmicEnd: nil)
     model.loaded[.b] = track.id

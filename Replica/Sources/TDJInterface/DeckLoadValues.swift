@@ -5,23 +5,51 @@ enum WaveformPreparation: Equatable {
     case audio, waveform
 }
 
-/// Both decks can display sections for the same recording.
+struct ArrangementSource: Hashable, Sendable {
+    let trackID: String
+    let audio: AnalysisAudioIdentity
+}
+
+extension Track {
+    var arrangementSource: ArrangementSource? {
+        guard nativeSourceNeedsAnalysis != true, !analysis.configurationID.hasPrefix("native-refresh-")
+        else { return nil }
+        return .init(trackID: id, audio: .init(analysis))
+    }
+}
+
+/**
+ * Shares section observation between decks with the same recording.
+ */
 @MainActor final class TrackArrangementValues {
     @Observable fileprivate final class Slot {
         var value: TrackArrangement?
     }
-    private var slots: [String: Slot] = [:]
+    private var slots: [ArrangementSource: Slot] = [:]
 
-    private func slot(for id: String) -> Slot {
-        if let existing = slots[id] { return existing }
+    private func slot(for source: ArrangementSource) -> Slot {
+        if let existing = slots[source] { return existing }
         let added = Slot()
-        slots[id] = added
+        slots[source] = added
         return added
     }
 
-    subscript(_ id: String) -> TrackArrangement? {
-        get { slot(for: id).value }
-        set { slot(for: id).value = newValue }
+    subscript(_ source: ArrangementSource) -> TrackArrangement? {
+        get { slot(for: source).value }
+        set { slot(for: source).value = newValue }
+    }
+
+    subscript(_ track: Track) -> TrackArrangement? {
+        get { track.arrangementSource.flatMap { self[$0] } }
+        set {
+            if let source = track.arrangementSource { self[source] = newValue }
+        }
+    }
+
+    func remove(trackID: String) {
+        for source in slots.keys.filter({ $0.trackID == trackID }) {
+            slots.removeValue(forKey: source)?.value = nil
+        }
     }
 }
 

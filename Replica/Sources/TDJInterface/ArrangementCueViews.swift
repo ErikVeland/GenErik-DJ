@@ -22,7 +22,7 @@ struct ArrangementCueCache {
 extension ReplicaModel {
     func arrangementCueTimeline(deck: DeckID, track loadedTrack: Track? = nil) -> ArrangementCueTimeline? {
         guard pendingNativeSelection[deck] == nil, let track = loadedTrack ?? track(deck),
-            let savedArrangement = arrangements[track.id]
+            let savedArrangement = arrangements[track]
         else { return nil }
         let arrangement = sectionPresentation(deck: deck, track: track) ?? savedArrangement
         let state = playbackSnapshot?[deck]

@@ -63,16 +63,17 @@ struct ArrangementColourRegion {
     let deck: DeckID
 
     private struct Request: Equatable {
-        let track: String
+        let source: ArrangementSource
         let load: UUID?
         let hasWaveform: Bool
         let waveformCache: UUID?
     }
 
     private var request: Request? {
-        guard !model.isPreparingTrack(deck), let track = model.track(deck) else { return nil }
+        guard !model.isPreparingTrack(deck), let track = model.track(deck), let source = track.arrangementSource
+        else { return nil }
         return Request(
-            track: track.id, load: model.loadIdentity(deck), hasWaveform: !track.analysis.waveform.isEmpty,
+            source: source, load: model.loadIdentity(deck), hasWaveform: !track.analysis.waveform.isEmpty,
             waveformCache: model.nativeWaveformCacheReady[deck])
     }
 
@@ -121,7 +122,7 @@ struct ArrangementColourRegion {
             if showsEditorButton {
                 Button(action: openEditor) { Image(systemName: "diamond").frame(width: 44, height: 44) }
                     .accessibilityLabel("Edit sections and analysis landmarks").disabled(
-                        model.track(deck).flatMap { model.arrangements[$0.id] } == nil)
+                        model.track(deck).flatMap { model.arrangements[$0] } == nil)
             }
         }.font(.system(size: 11, weight: .semibold, design: .monospaced)).padding(.horizontal, inHeader ? 0 : 8).frame(
             height: rowHeight
@@ -148,7 +149,8 @@ struct ArrangementColourRegion {
     }
     private var editorOverlay: some View {
         Canvas { context, size in
-            guard let arrangement = editorDraft ?? model.arrangements[track.id] else { return }
+            guard let source = track.arrangementSource, let arrangement = editorDraft ?? model.arrangements[source]
+            else { return }
             let presentation = model.sectionPresentation(deck: deck, track: track, draft: editorDraft)
             let left = center - span / 2
             func x(_ frame: Double) -> Double { (frame - left) / max(1, span) * size.width }
@@ -306,7 +308,7 @@ struct ArrangementColourRegion {
                 combinedForm
             }
         }.onAppear {
-            if draft == nil, validLoad { draft = model.arrangements[identity.trackID] }
+            if draft == nil, validLoad, let track = model.track(deck) { draft = model.arrangements[track] }
             if usesColumns, editCursor == nil { editCursor = position }
         }.onChange(
             of: isPresented

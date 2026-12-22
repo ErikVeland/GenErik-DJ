@@ -174,7 +174,7 @@
         let manual = PerformanceCue(frame: 1234)
         model.performance.cues[track.id] = [3: manual]
         if editing { model.toggleGridEditing(deck: .a) }
-        try #require(model.arrangements[track.id] == nil)
+        try #require(model.arrangements[track] == nil)
         model.nativeMusic.closed = false
 
         let view = DeckView(model: model, deck: .a, panels: DeckPanelPresentation())
@@ -185,11 +185,11 @@
         host.frame = bounds
         host.layoutSubtreeIfNeeded()
         let deadline = ContinuousClock.now + .seconds(1)
-        while model.arrangements[track.id] == nil, ContinuousClock.now < deadline {
+        while model.arrangements[track] == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(model.editing.contains(.a) == editing)
-        #expect(model.arrangements[track.id] == saved)
+        #expect(model.arrangements[track] == saved)
         #expect(model.performance.cues[track.id]?[0]?.frame == 0)
         #expect(model.performance.cues[track.id]?[3] == manual)
         #expect(model.playback.core.snapshot()?.b.generation == peer.generation)
@@ -372,7 +372,7 @@
         let key = "interface.mixingHints"
         let previous = UserDefaults.standard.object(forKey: key)
         defer { UserDefaults.standard.set(previous, forKey: key) }
-        model.arrangements[track.id] = TrackArrangement(
+        model.arrangements[track] = TrackArrangement(
             sections: [.init(start: 0, end: Double(track.analysis.frameCount), role: .intro)],
             landmarks: [], musicalEnd: Double(track.analysis.frameCount), rhythmicEnd: nil)
 
@@ -411,7 +411,7 @@
         #expect(!hidden.contains("INTRO") && !hidden.contains("MUSIC END"))
         UserDefaults.standard.set(true, forKey: key)
         #expect(try readHeader(width: 320) == wide)
-        #expect(model.arrangements[track.id]?.sections.first?.role == .intro)
+        #expect(model.arrangements[track]?.sections.first?.role == .intro)
         await model.finishForShutdown()
     }
 
@@ -428,7 +428,7 @@
             }
         }
         let frames = Double(track.analysis.frameCount)
-        model.arrangements[track.id] = TrackArrangement(
+        model.arrangements[track] = TrackArrangement(
             sections: [
                 ArrangementSection(start: 0, end: frames / 2, role: .verse),
                 ArrangementSection(start: frames / 2, end: frames, role: .chorus),

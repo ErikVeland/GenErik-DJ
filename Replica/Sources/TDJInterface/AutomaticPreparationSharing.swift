@@ -160,45 +160,52 @@ extension ReplicaModel {
     @discardableResult func saveSharedArrangement(
         _ incoming: ArrangementCache, track: Track, libraryJobIsCurrent: (() -> Bool)? = nil
     ) async throws -> ArrangementCache? {
-        guard CloudPreparationArchive.hasAudioIdentity(track),
+        guard let source = track.arrangementSource,
+            CloudPreparationArchive.hasAudioIdentity(track),
             incoming.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
         else { return nil }
-        await arrangementWriters[track.id]?.flush()
-        try Task.checkCancellation()
         let url = arrangementURL(track.id)
+        let retainedURL = track.nativePlaybackIdentity.map { _ in
+            Self.retainedArrangementURL(root: store.root, source: source)
+        }
+        await arrangementWriters[url]?.flush()
+        if let retainedURL { await arrangementWriters[retainedURL]?.flush() }
+        try Task.checkCancellation()
         let readPrevious: @Sendable () throws -> Data? = {
             do { return try Data(contentsOf: url) }
             catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
         }
-        let (previousBytes, previous) = try await nativeMusic.arrangementFiles.run {
+        let (previousBytes, matchingPrimary, previous) = try await nativeMusic.arrangementFiles.run {
             Result {
                 let bytes = try readPrevious()
-                let decoded = bytes.flatMap { try? JSONDecoder().decode(ArrangementCache.self, from: $0) }
-                let matching = decoded.flatMap { cache in
-                    cache.content == track.analysis.contentSHA256
-                        && cache.arrangement.isValid(fileEnd: Double(track.analysis.frameCount)) ? cache : nil
-                }
-                return (bytes, matching)
+                let matching = Self.matchingArrangementCache(bytes, source: source)
+                let latest = Self.latestArrangementCache(matching, url: url, retainedURL: retainedURL, source: source)
+                return (bytes, matching != nil, latest)
             }
         }.get()
-        if let previous,
-            previous.isUsable(for: track.analysis, context: .init(track: track)),
-            previous.automaticCues != nil,
-            previous.migratedFromVersion == nil || incoming.migratedFromVersion != nil
-        {
-            return previous
+        let usable = previous.cache.flatMap { cache in
+            cache.isUsable(for: track.analysis, context: .init(track: track))
+                && cache.automaticCues != nil
+                && (cache.migratedFromVersion == nil || incoming.migratedFromVersion != nil) ? cache : nil
         }
-        let saved = await nativeMusic.files.run {
-            var candidate = incoming
-            if let previous { candidate.arrangement.retainCorrections(from: previous.arrangement) }
-            candidate.automaticCues = SectionCueAllocator.allocate(
-                sections: candidate.arrangement.sections, existing: [:], alreadyPrepared: false)
-            return candidate
+        if let usable, !previous.retained { return usable }
+        let saved: ArrangementCache
+        if let usable {
+            saved = usable
+        } else {
+            saved = await nativeMusic.files.run {
+                var candidate = incoming
+                if let cache = previous.cache { candidate.arrangement.retainCorrections(from: cache.arrangement) }
+                candidate.automaticCues = SectionCueAllocator.allocate(
+                    sections: candidate.arrangement.sections, existing: [:], alreadyPrepared: false)
+                return candidate
+            }
         }
         try Task.checkCancellation()
         guard cloudPlaybackIsIdle, !loaded.values.contains(track.id), nativeMusic.loadOwners.isEmpty,
             libraryJobIsCurrent?() ?? (nativeMusic.activeTrackID != track.id),
             let current = library.track(id: track.id),
+            current.arrangementSource == source,
             CloudPreparationArchive.hasAudioIdentity(current),
             incoming.isUsable(for: current.analysis, context: .init(track: current))
         else {
@@ -213,7 +220,7 @@ extension ReplicaModel {
                 guard !workGate.isProtected, try readPrevious() == previousBytes else { throw CancellationError() }
                 if let previousBytes {
                     let recovery = store.root.appendingPathComponent("RecoveryVersions", isDirectory: true)
-                    if previous != nil {
+                    if matchingPrimary {
                         let history = try CloudPreparationVault(root: recovery)
                         try history.retain(
                             CloudPreparationVault.capture(store: store, track: current, performance: performance))

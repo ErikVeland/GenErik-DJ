@@ -59,7 +59,7 @@ struct PerformanceControls: View {
     private func sectionsButton(_ open: @escaping () -> Void) -> some View {
         Button(action: open) {
             Image(systemName: "bookmark.fill")
-        }.disabled(model.track(deck).flatMap { model.arrangements[$0.id] } == nil)
+        }.disabled(model.track(deck).flatMap { model.arrangements[$0] } == nil)
             .accessibilityLabel("Edit sections and analysis landmarks on deck \(deck.rawValue.uppercased())")
     }
     private var freezeButton: some View {

@@ -124,10 +124,11 @@ func sharedCatalogueStopsReadingAtTheNextTrack(cancelTask: Bool) async throws {
     await gate.waitUntilPaused()
     let read = Task { await model.prepareArrangement(deck: .a) }
     let deadline = ContinuousClock.now + .seconds(2)
-    while model.arrangementVersions[track.id] == nil && ContinuousClock.now < deadline && !Task.isCancelled {
+    let source = try #require(track.arrangementSource)
+    while model.arrangementVersions[source] == nil && ContinuousClock.now < deadline && !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(5))
     }
-    let sections = model.arrangements[track.id]
+    let sections = model.arrangements[track]
     let cues = model.performance.cues[track.id] ?? [:]
     gate.release()
     await other.value
@@ -191,7 +192,7 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
 
     #expect(!gate.timedOut && observations.allBackground)
     #expect(observations.values == (reload ? [1, 2] : [1]))
-    #expect(model.arrangements[track.id]?.sections.map(\.name) == ["Intro", "Break"])
+    #expect(model.arrangements[track]?.sections.map(\.name) == ["Intro", "Break"])
     let cues = model.performance.cues[track.id] ?? [:]
     #expect(cues[3] == manual)
     #expect(cues.values.contains { $0.sectionName == "Break" })
