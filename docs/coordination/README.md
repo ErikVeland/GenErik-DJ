@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, closed browser during playback.** Making the closed tablet browser transparent shortened both early selection callbacks. It delayed both first callbacks with a cue tied to the deck request and added a late repeat cue. Keep the current browser presentation. [R1421](r1421-closed-browser-opacity.md)
+
 **23 December, drawer layout during browser resize.** The trial kept closed FX and EQ drawer heights steady. Browser captures matched, but the FX-to-EQ transition differed in both comparison orders. Keep the current drawer layout. [R1420](r1420-closed-drawer-height.md)
 
 **23 December, waveform index and cue timing.** All eight traced first loads with immediate Music replies accepted the cue before the full index request. With the normal worker, the exact overview drew 3.82 to 5.13 ms after the loaded view mounted with all bins. All 56 private loads kept peer audio exact. [R1419](r1419-waveform-index-draw-timing.md)
