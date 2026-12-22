@@ -50,6 +50,11 @@ import Testing
 @Test func artworkIsDownsampledAndConcurrentRequestsReuseDecodedThumbnail() async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: url) }
+    let cache = ArtworkThumbnails()
+    #expect(await cache.load(url) == nil)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+    #expect(await cache.load(url) == nil)
+    try FileManager.default.removeItem(at: url)
     let context = try #require(
         CGContext(
             data: nil, width: 1024, height: 512, bitsPerComponent: 8, bytesPerRow: 4096,
@@ -58,7 +63,6 @@ import Testing
     let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
     CGImageDestinationAddImage(destination, source, nil)
     #expect(CGImageDestinationFinalize(destination))
-    let cache = ArtworkThumbnails()
     async let first = cache.load(url)
     async let second = cache.load(url)
     let (a, b) = await (first, second)

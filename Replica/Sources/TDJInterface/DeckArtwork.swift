@@ -149,16 +149,20 @@ actor ArtworkThumbnails {
         let worker = self.worker
         let decode = self.decode
         let task = Task.detached(priority: .background) { () -> ArtworkThumbnail? in
-            let initial: (image: CGImage?, asset: URL?)? = await worker.run {
+            let initial: (image: CGImage?, assets: [URL])? = await worker.run {
                 guard demand.start() else { return nil }
-                if let file = source.file, let decoded = decode(file) { return (decoded.image, nil) }
+                if let file = source.file, let decoded = decode(file) { return (decoded.image, []) }
                 let native = Self.nativeArtwork(source.native)
-                return (native.data.flatMap { Self.thumbnail($0) }, native.asset)
+                if let image = native.data.flatMap({ Self.thumbnail($0) }) { return (image, []) }
+                let assets = [native.asset ?? source.asset, source.managedAsset].compactMap { url -> URL? in
+                    guard let url, Self.canReadArtworkAsset(url) else { return nil }
+                    return url
+                }
+                return (nil, assets)
             }
             guard let initial else { return nil }
             if let image = initial.image { return .init(source: source, image: image) }
-            let asset = initial.asset ?? source.asset
-            for url in [asset, source.managedAsset].compactMap({ $0 }) {
+            for url in initial.assets {
                 if let data = await Self.embeddedArtwork(url), let image = await worker.run({ Self.thumbnail(data) }) {
                     return .init(source: source, image: image)
                 }
@@ -168,12 +172,30 @@ actor ArtworkThumbnails {
         return Read(demand: demand, task: task)
     }
 
-    // ImageIO source creation and decoding both stay inside the enforced queue block.
+    /**
+     * Checks the prepared path before ImageIO opens it on the artwork worker.
+     */
     static func decodeThumbnail(_ url: URL) -> ArtworkThumbnail? {
-        thumbnail(CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)).map {
+        guard !url.isFileURL || hasArtworkFile(url) else { return nil }
+        return thumbnail(CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)).map {
             ArtworkThumbnail(source: .init(file: url), image: $0)
         }
     }
+
+    private static func canReadArtworkAsset(_ url: URL) -> Bool {
+        if url.isFileURL { return hasArtworkFile(url) }
+        #if os(iOS)
+            return url.scheme?.lowercased() == "ipod-library"
+        #else
+            return false
+        #endif
+    }
+
+    private static func hasArtworkFile(_ url: URL) -> Bool {
+        var directory = ObjCBool(false)
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) && !directory.boolValue
+    }
+
     static func thumbnail(_ data: Data) -> CGImage? { thumbnail(CGImageSourceCreateWithData(data as CFData, nil)) }
     static func thumbnail(_ source: CGImageSource?) -> CGImage? {
         guard let source else { return nil }

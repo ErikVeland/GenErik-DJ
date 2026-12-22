@@ -149,6 +149,14 @@ private func artworkPNG() throws -> Data {
     let media = output.deletingLastPathComponent()
     let importedSource = try #require(ArtworkSource.track(track, media: media))
     #expect(await cache.load(importedSource)?.image.width == 192)
+    let missingAsset = media.appendingPathComponent(UUID().uuidString + ".m4a", isDirectory: false)
+    let missingSource = ArtworkSource(file: importedSource.file, asset: missingAsset, managedAsset: output)
+    #expect(await cache.load(missingSource)?.image.width == 192)
+    #if os(macOS)
+        let savedMusicURL = try #require(URL(string: "ipod-library://item/1"))
+        let transferredSource = ArtworkSource(file: importedSource.file, asset: savedMusicURL, managedAsset: output)
+        #expect(await cache.load(transferredSource)?.image.width == 192)
+    #endif
     let item = MusicLibraryItem(
         source: .init(platform: .iosMusic, persistentID: "1"), title: track.title, artist: "",
         assetURL: source, availability: .available)
