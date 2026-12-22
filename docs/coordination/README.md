@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, retained recommendation rows.** [R1337](r1337-closed-recommendation-rows.md) kept the rows in the clipped browser during a trial. Late cues fell from 28 to 23 per 32 loads. The worst first cue rose to 32.13 ms, and the trial was set aside.
+
 **22 December, saved arrangements on battery.** [R1336](r1336-saved-arrangements-on-battery.md) restores a saved arrangement during idle library preparation when fresh analysis waits for power. The private R1235 case recovered its arrangement on simulated battery power without opening audio.
 
 **22 December, local section recovery.** [R1335](r1335-library-arrangement-recovery.md) lets the library structure pass use a saved arrangement reply before it opens audio. The private Mac replay recovered the repaired recording during catalogue backoff and reopened all 152 arrangements.
