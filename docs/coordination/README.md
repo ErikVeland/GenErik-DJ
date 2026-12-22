@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, live tablet pane placement.** [R1361](r1361-tablet-pane-placement.md) matched the workspace pixels at each stop. The first headphone buffer changed sooner in all six Mac pairs. Main-thread timing varied and both layouts had four late repeats. Keep the stack.
+
 **22 December, browser detail layout.** [R1360](r1360-recommendation-task-scope.md) moved recommendation reads out of the detail layout in the Mac trial. Detail evaluations stayed the same. The first native cue took longer in all four pairs. Set aside the trial.
 
 **22 December, repeat headphone cues.** [R1359](r1359-repeat-cue-buffer-phase.md) measured six late signal changes in 16 loads at 512 frames and two at 256 frames. Both shorter-buffer misses followed three completed buffers before native submission. The comparison runs in the Mac replay.
