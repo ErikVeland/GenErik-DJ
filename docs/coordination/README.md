@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, Music transport handoff.** The trial starts transport sooner and shifts the wait to the asset worker return. All eight closed-browser cues tied to the deck request missed the deadline. Keep the current task order. [R1429](r1429-music-transport-task.md)
+
 **23 December, registration handoff trace.** Snapshot adoption took at most 0.22 ms. SwiftUI graph and layer work accounted for most samples from the deck request to the transport request. [R1428](r1428-registration-handoff-profile.md)
 
 **23 December, first Music registration.** Appending the lookup saved worker time. All four held-worker comparisons had longer main-queue gaps after release. Keep the current registration path. [R1427](r1427-registration-lookup.md)
