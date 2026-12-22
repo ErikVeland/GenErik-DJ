@@ -316,16 +316,20 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
     }
     @ObservationIgnored private var browserVisibilityID = UUID()
+    @ObservationIgnored weak var activeLibraryWorkspace: WorkspaceLibrary?
     @ObservationIgnored private(set) var dismissedLibrarySelectionID: String?
     struct LibraryLoadPresentation: Equatable {
         let visibilityID: UUID
         let presentationID: UUID
         let selectionRevision: UInt64
+        let layoutRevision: UUID?
     }
     func currentLibraryLoadPresentation() -> LibraryLoadPresentation? {
-        guard browserVisible else { return nil }
+        let workspace = activeLibraryWorkspace
+        guard browserVisible, workspace?.panel.isDragging != true else { return nil }
         return .init(visibilityID: browserVisibilityID, presentationID: browserPresentationID,
-                     selectionRevision: libraryTrackSelection.revision)
+                     selectionRevision: libraryTrackSelection.revision,
+                     layoutRevision: workspace?.layoutRevision)
     }
     func revealDeck(for presentation: LibraryLoadPresentation?) {
         guard let presentation, presentation == currentLibraryLoadPresentation() else { return }

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, browser resize during a mix load.** The browser now keeps an active drag through the deck handoff. All eight private mix loads preserved the drag. The slowest first callback during a drag fell from 36.54 to 20.61 ms. [R1404](r1404-browser-resize-ownership.md)
+
 **23 December, interrupted library preparation.** The idle queue keeps a cancelled job eligible for retry. All 18 private R1235 recordings recovered from saved replies without a second audio request. [R1403](r1403-retry-interrupted-library-preparation.md)
 
 **23 December, saved arrangement upgrade.** Idle preparation uses a verified version 8 reply from disk before it opens audio for a migrated cache. All 18 paired R1235 recordings upgraded without an audio request. [R1402](r1402-saved-arrangement-upgrade.md)

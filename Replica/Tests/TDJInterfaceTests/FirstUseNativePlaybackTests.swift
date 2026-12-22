@@ -189,6 +189,79 @@ func delayedMusicLoadKeepsTheNewestBrowserHighlight(returnToOriginal: Bool) asyn
     await model.finishForShutdown()
 }
 
+enum PendingMusicBrowserResize: CaseIterable {
+    case none, alreadyDragging, startedWhileOpening, finishedWhileOpening, adjustedWhileOpening
+}
+
+@Test(arguments: PendingMusicBrowserResize.allCases) @MainActor
+func delayedMusicLoadPreservesBrowserResize(resize: PendingMusicBrowserResize) async throws {
+    let (model, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let opening = AsyncStream<Void>.makeStream()
+    provider.openingGate = opening.stream
+    defer { opening.continuation.finish() }
+    let library = WorkspaceLibrary()
+    model.activeLibraryWorkspace = library
+    library.panel.updateViewport(width: 1112, height: 774, presented: false)
+    library.panel.present(fullyExpanded: true)
+    let dismissals = BrowserFreezeCounter()
+    let subscription = model.browserLoadDismissals.sink {
+        dismissals.increment()
+        library.panel.setPresented(false)
+    }
+    defer { subscription.cancel() }
+
+    let entry = LibraryBrowserEntry(nativeItem: provider.item, track: nil)
+    model.showLibrary(fullyExpanded: true)
+    model.selectedTrackID = entry.id
+    if resize == .alreadyDragging {
+        library.panel.beginDrag()
+        library.panel.updateDrag(translation: -100)
+    }
+    model.loadLibraryEntry(entry, deck: .a)
+    try #require(model.pendingNativeSelection[.a]?.id == provider.item.id && model.browserVisible)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while provider.directOpens == 0, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(provider.directOpens == 1)
+
+    switch resize {
+    case .none, .alreadyDragging:
+        break
+    case .startedWhileOpening, .finishedWhileOpening:
+        library.panel.beginDrag()
+        library.panel.updateDrag(translation: -100)
+        if resize == .finishedWhileOpening { library.panel.endDrag(velocity: 0) }
+    case .adjustedWhileOpening:
+        library.panel.adjust(by: -100)
+    }
+    let extent = library.panel.extent
+    let dragging = library.panel.isDragging
+    model.pressPlay(deck: .a)
+    #expect(model.playWhenReady.contains(.a))
+    opening.continuation.finish()
+    await model.flushWrites()
+
+    #expect(model.track(.a)?.musicLibrarySources == [provider.item.source])
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    #expect(model.playback.core.renderOffline(frames: 512).left.contains { $0 != 0 })
+    #expect(provider.directOpens == 1 && provider.exports == 0)
+    if resize == .none {
+        #expect(!model.browserVisible && library.panel.isAtClosedStop && dismissals.value == 1)
+        #expect(model.selectedTrackID == nil && model.dismissedLibrarySelectionID == entry.id)
+    } else {
+        #expect(model.browserVisible && library.panel.extent == extent && library.panel.isDragging == dragging)
+        #expect(model.selectedTrackID == entry.id && model.dismissedLibrarySelectionID == nil && dismissals.value == 0)
+        if dragging {
+            library.panel.updateDrag(translation: -140)
+            #expect(library.panel.extent == extent - 40)
+            library.panel.endDrag(velocity: 0)
+        }
+    }
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func nativePreviewStaysVisibleUntilThePlaybackTaskStarts() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }

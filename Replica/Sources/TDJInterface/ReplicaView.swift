@@ -17,8 +17,14 @@ private let surface = PerformancePalette.panel
         didSet {
             let closed = panel.isAtClosedStop
             if closed != oldValue.isAtClosedStop { isAtClosedStop = closed }
+            let startedDrag = panel.isDragging && !oldValue.isDragging
+            let settledHeightChanged = !panel.isDragging && panel.extent != oldValue.extent
+            if startedDrag || settledHeightChanged {
+                layoutRevision = UUID()
+            }
         }
     }
+    @ObservationIgnored private(set) var layoutRevision = UUID()
     private(set) var isAtClosedStop = true
 }
 
@@ -441,11 +447,14 @@ private let surface = PerformancePalette.panel
                                         duration: TactileFeedback.isEnabled && library.panel.isAtStop ? 0.18 : 0.25),
                                 value: library.panel.extent
                             ).onAppear {
+                                model.activeLibraryWorkspace = library
                                 library.panel.updateViewport(
                                     width: space.size.width, height: workspaceSize.height, presented: model.browserVisible,
                                     handleExtent: workspaceHandle)
                                 deckSplit.updateViewport(
                                     width: space.size.width, height: workspaceSize.height, innerPortrait: innerPortrait)
+                            }.onDisappear {
+                                if model.activeLibraryWorkspace === library { model.activeLibraryWorkspace = nil }
                             }.onChange(of: workspaceSize) { _, size in
                                 library.panel.updateViewport(
                                     width: size.width, height: size.height, presented: model.browserVisible,
