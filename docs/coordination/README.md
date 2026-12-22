@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, registration handoff trace.** Snapshot adoption took at most 0.22 ms. SwiftUI graph and layer work accounted for most samples from the deck request to the transport request. [R1428](r1428-registration-handoff-profile.md)
+
 **23 December, first Music registration.** Appending the lookup saved worker time. All four held-worker comparisons had longer main-queue gaps after release. Keep the current registration path. [R1427](r1427-registration-lookup.md)
 
 **23 December, priority crate replay.** The app reopened full waveforms, rhythm, arrangements and actionable cues for all 99 matching saved registrations. The same checks passed for 39 simulated registrations in the older fixture. [R1426](r1426-priority-crate-replay.md)

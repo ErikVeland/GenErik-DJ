@@ -1534,6 +1534,7 @@ private enum ReplayBrowserStart: String {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIRST_AUDIO"] == "1"))
     @MainActor func retainedMixReachesHeadphonesWhilePeerLoopStaysExact() async throws {
         let environment = ProcessInfo.processInfo.environment
+        let traceHandoff = environment["TDJ_MIX_REPLAY_TRACE_HANDOFF"] == "1"
         let fixture = try #require(environment["TDJ_MIX_REPLAY_FIXTURE"])
         let sources = try JSONDecoder().decode([ReplaySource].self, from: Data(contentsOf: URL(fileURLWithPath: fixture)))
         let mix = try #require(sources.first { $0.frames > 100_000_000 })
@@ -1799,6 +1800,16 @@ private enum ReplayBrowserStart: String {
                         print("Queued Play check browser=\(browser.rawValue) handlerMS=\(touch.handlerMS) held=true")
                     }
                 }
+            }
+            if traceHandoff {
+                if replayProfileLog.signpostsEnabled {
+                    let observed = ProcessInfo.processInfo.systemUptime
+                    os_signpost(.event, log: replayProfileLog, name: "Mix replay registration handoff",
+                                "load=%{public}d selectionAgoNS=%{public}lld commitAgoNS=%{public}lld",
+                                Int32(pass), Int64((observed - selected) * 1e9), Int64((observed - committed) * 1e9))
+                }
+                let stages = try JSONEncoder().encode(trace.stages)
+                print("First output stages load=\(pass) \(String(decoding: stages, as: UTF8.self))")
             }
             print("First mix output browser=\(browser.rawValue) delayMS=\(delay) pass=\(pass) "
                 + "selectionToCommitMS=\((committed - selected) * 1000) playToHeadphonesMS=\((output.time - play) * 1000) "
