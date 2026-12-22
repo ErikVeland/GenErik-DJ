@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, waveform publication after mount.** [R1351](r1351-waveform-publication-after-mount.md) moved the full overview draw past the first callback. Three of four first callbacks still took longer. Set aside the trial.
+
 **22 December, highlighted mix waveform.** [R1350](r1350-highlighted-mix-waveform.md) drew the full overview earlier in all four first-load pairs. The first callback took longer in all four. Set aside immediate publication of the prepared waveform.
 
 **22 December, empty pending overview.** [R1349](r1349-empty-pending-overview.md) skipped the empty Canvas in all six first trial loads. Expanded-browser callbacks arrived sooner. The closed-browser trial with a held reply delayed the first headphone buffer. Set aside the trial.
