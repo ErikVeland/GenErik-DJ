@@ -385,6 +385,65 @@
         await model.finishForShutdown()
     }
 
+    @Test(arguments: [true, false]) @MainActor
+    func pendingWaveformObeysColourPreference(showsPendingHeader: Bool) async throws {
+        let (model, root, fixture) = try await loadPlayheadFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = DeckToolSettings.sectionWaveformColours
+        let suite = "PendingWaveform-" + root.lastPathComponent
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let bin = try JSONDecoder().decode(
+            WaveformBin.self, from: Data(#"{"minimum":-0.8,"maximum":0.8,"rms":0.4}"#.utf8))
+        var track = fixture
+        track.analysis = fixture.analysis.replacingWaveform(Array(repeating: bin, count: fixture.analysis.waveform.count))
+        track.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: track.analysis.sampleRate)
+        let frames = Double(track.analysis.frameCount)
+        model.arrangements[track] = TrackArrangement(
+            sections: [.init(start: 0, end: frames, role: .chorus)], landmarks: [],
+            musicalEnd: frames, rhythmicEnd: frames)
+        model.loaded[.a] = fixture.id
+        model.pendingNativeWaveforms[.a] = track
+        if showsPendingHeader {
+            model.pendingNativeSelection[.a] = .init(
+                source: .init(platform: .iosMusic, persistentID: "pending-colours"), title: track.title, artist: "",
+                assetURL: model.store.mediaDirectory.appendingPathComponent(track.mediaFilename), availability: .available)
+        }
+
+        let panels = DeckPanelPresentation()
+        panels.configure(width: 1004, portrait: false, handleExtent: 0)
+        for sectionColours in [true, false] {
+            defaults.set(sectionColours, forKey: key)
+            let view = DeckView(
+                model: model, deck: .a, panels: panels, showsSideHandles: false, sharedPreviewStripHeight: 36
+            ).frame(width: 1004, height: 344).environment(\.colorScheme, .dark)
+                .defaultAppStorage(defaults)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            var visible = 0
+            var chorus = 0
+            for y in stride(from: 80, to: 235, by: 4) {
+                for x in stride(from: 560, to: 880, by: 4) {
+                    guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) > 0.3 { visible += 1 }
+                    if pixel.redComponent > 0.3 && pixel.redComponent > pixel.greenComponent * 1.35
+                        && pixel.blueComponent > pixel.greenComponent * 1.20
+                    {
+                        chorus += 1
+                    }
+                }
+            }
+            #expect(visible > 100)
+            if sectionColours {
+                #expect(chorus > 100)
+            } else {
+                #expect(chorus == 0)
+            }
+        }
+        await model.finishForShutdown()
+    }
+
     @Test(arguments: [DeckID.a, .b], [false, true]) @MainActor
     func pendingWaveformKeepsHotcueHeight(deck: DeckID, pads: Bool) async throws {
         var base = URL(fileURLWithPath: #filePath)

@@ -2240,6 +2240,7 @@ enum RecordingOutputIndicator {
     @Binding var visibleSeconds: Double
     let mixerVisible: Bool
     @AppStorage(BrowserSettings.superSlicerKey) private var superSlicer = true
+    @AppStorage(DeckToolSettings.sectionWaveformColours) private var sectionColours = true
 
     var body: some View {
         Group {
@@ -2250,9 +2251,11 @@ enum RecordingOutputIndicator {
                 Group {
                     if let preview = model.pendingNativeWaveforms[deck], !preview.analysis.waveform.isEmpty {
                         let timing = preview.timing
-                        let sections = timing.flatMap {
-                            model.sectionReadout(deck: deck, track: preview, timing: $0)?.arrangement.sections
-                        } ?? []
+                        let sections: [ArrangementSection] = if sectionColours, let timing {
+                            model.sectionReadout(deck: deck, track: preview, timing: timing)?.arrangement.sections ?? []
+                        } else {
+                            []
+                        }
                         WaveformView(
                             track: preview, grid: timing?.fixed, centerFrame: 0, visibleSeconds: visibleSeconds,
                             adaptiveMap: timing?.adaptive, playheadFrame: 0, sections: sections, pendingOpening: true)
@@ -2268,7 +2271,7 @@ enum RecordingOutputIndicator {
                         SuperSlicerControls(model: model, deck: deck)
                     }
                     DeckWaveformDrawing(model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
-                                        load: model.loadIdentity(deck)).overlay
+                                        load: model.loadIdentity(deck), sectionColours: sectionColours).overlay
                     {
                         if model.waveformPreparation[deck] == .audio {
                             Text("Preparing audio…").font(.caption).foregroundStyle(.secondary).allowsHitTesting(false)
@@ -2320,7 +2323,7 @@ enum RecordingOutputIndicator {
     let track: Track
     let visibleSeconds: Double
     let load: UUID?
-    @AppStorage(DeckToolSettings.sectionWaveformColours) private var sectionColours = true
+    let sectionColours: Bool
     @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     @State private var band: (PCMCache.Identity, BandWaveform)?
     @Environment(\.snapshotBandWaveforms) private var snapshotBands
