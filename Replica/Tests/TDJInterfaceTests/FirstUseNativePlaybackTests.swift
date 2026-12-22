@@ -14,10 +14,10 @@ import Testing
     var directOpens = 0
     var failOpening = false
     var openingGate: AsyncStream<Void>?
-    init(url: URL) {
+    init(url: URL, duration: Double = 0) {
         item = .init(
             source: .init(platform: .iosMusic, persistentID: "direct-first-use"), title: "Direct first use",
-            artist: "Fixture", assetURL: url, availability: .available)
+            artist: "Fixture", duration: duration, assetURL: url, availability: .available)
     }
     func catalog() async throws -> MusicLibraryCatalog { .init(items: [item], playlists: []) }
     func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? {
@@ -556,8 +556,13 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true]) @MainActor
-func inlineNativePreviewPublishesOnceWhileAudioOpens(complete: Bool) async throws {
+private enum InlineNativePreviewCase: CaseIterable {
+    case openPartial, openShort, closedShort, openMix
+}
+
+@Test(arguments: InlineNativePreviewCase.allCases) @MainActor
+private func inlineNativePreviewPublishesOnceWhileAudioOpens(_ scenario: InlineNativePreviewCase) async throws {
+    let complete = scenario != .openPartial
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -575,7 +580,8 @@ func inlineNativePreviewPublishesOnceWhileAudioOpens(complete: Bool) async throw
         for _ in 0..<4 { base.deleteLastPathComponent() }
         url = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
     }
-    let provider = DirectNativeLibrary(url: url)
+    let duration = scenario == .openMix ? NativeAnalysisPlan.mixThresholdSeconds + 1 : 0
+    let provider = DirectNativeLibrary(url: url, duration: duration)
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
     let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: provider.item.id)
     var analysis = opening.analysis
@@ -587,14 +593,16 @@ func inlineNativePreviewPublishesOnceWhileAudioOpens(complete: Bool) async throw
     model.adoptLibrary(registration.snapshot)
     let inline = try #require(model.preparedTrack(for: provider.item))
     try #require(!inline.analysis.waveform.isEmpty && inline.analysis.waveformReference == nil)
+    try #require(model.cachedNativePreview(for: inline) == nil)
     let gate = AsyncStream<Void>.makeStream()
     provider.openingGate = gate.stream
     defer { gate.continuation.finish() }
 
-    model.showLibrary()
+    if scenario != .closedShort { model.showLibrary() }
     model.loadNativeMusic(provider.item, deck: .b)
     try #require(model.pendingNativeWaveforms[.b]?.analysis.waveform == analysis.waveform)
-    #expect(model.browserVisible)
+    #expect(model.browserVisible == (scenario == .openPartial || scenario == .openShort))
+    #expect((model.nativePreviewTasks[.b] != nil) == (scenario == .openShort))
     let publications = BrowserFreezeCounter()
     withObservationTracking { _ = model.pendingNativeWaveforms[.b] } onChange: { publications.increment() }
     await model.flushNativeWaveformPreviews()
@@ -606,6 +614,8 @@ func inlineNativePreviewPublishesOnceWhileAudioOpens(complete: Bool) async throw
     gate.continuation.finish()
     await model.flushWrites()
     #expect(model.track(.b)?.id == inline.id)
+    #expect(!model.browserVisible)
+    if complete { #expect(model.waveformTrack(.b)?.analysis.waveform == analysis.waveform) }
     #expect(model.pendingNativeWaveforms[.b] == nil)
     await model.finishForShutdown()
 }

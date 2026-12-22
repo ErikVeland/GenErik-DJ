@@ -782,6 +782,7 @@ extension ReplicaModel {
                 let needsRead = known.analysis.waveform.isEmpty && known.analysis.waveformReference != nil
                 let canReveal = selection.isOnDevice && known.hasRegisteredNativePlayback
                     && known.analysis.waveformDecodedFrames == nil
+                    && libraryPresentation != nil && libraryPresentation == currentLibraryLoadPresentation()
                 if needsRead || (canReveal && !known.analysis.waveform.isEmpty) {
                     nativePreviewTasks[deck] = Task { [weak self] in
                         guard let self else { return nil }

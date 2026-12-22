@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, Music preview dismissal.** A ready preview skips its browser dismissal task when the selection no longer owns the browser. All 48 R1235 loads kept peer audio exact. Waveform timing varied and all early headphone cues missed the limit. [R1398](r1398-preview-dismissal-ownership.md)
+
 **23 December, headphone cue boundary.** The Mac renderer took all 32 cue commands in the first callback after native acceptance. Of 23 late headphone buffers, 16 were late at acceptance and seven waited for a callback. [R1397](r1397-cue-render-boundary.md)
 
 **23 December, section header.** Horizontal inputs preserved the section colours during height changes. The trial added late headphone cues in all four deck-request pairs. Keep the existing header. [R1396](r1396-section-header-geometry.md)
