@@ -1886,6 +1886,28 @@ private enum ReplayBrowserStart: String {
     #expect(!observed.invalidated)
 }
 
+@Test @MainActor func nativeWaveformHandoffChecksOwnershipUntilFullCoverage() {
+    let health = PerformanceHealthRecorder()
+    let original = UUID(), originalWaveform = UUID()
+    health.beginLoad(original, deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
+    health.bindWaveform(originalWaveform, deck: .a, owner: original)
+    health.waveformMounted(originalWaveform, deck: .a, coverage: .awaitingFullWaveform)
+    health.waveformMounted(originalWaveform, deck: .a, coverage: .awaitingFullWaveform)
+    #expect(health.report.nativeLoads.last?.stages.map(\.name) == ["selection", "waveformMounted"])
+
+    let replacement = UUID(), replacementWaveform = UUID()
+    health.beginLoad(replacement, deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
+    health.bindWaveform(replacementWaveform, deck: .a, owner: replacement)
+    health.waveformMounted(originalWaveform, deck: .a, coverage: .complete)
+    health.waveformMounted(replacementWaveform, deck: .b, coverage: .complete)
+    #expect(health.report.nativeLoads.last?.stages.map(\.name) == ["selection"])
+
+    health.waveformMounted(replacementWaveform, deck: .a, coverage: .awaitingFullWaveform)
+    health.waveformMounted(replacementWaveform, deck: .a, coverage: .complete)
+    health.waveformMounted(replacementWaveform, deck: .a, coverage: .complete)
+    #expect(health.report.nativeLoads.last?.stages.map(\.name) == ["selection", "waveformMounted", "fullWaveformMounted"])
+}
+
 /// Use local files only. Compare the asset reader with a saved device trace before the offline playback run.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIXTURE"] != nil))
 @MainActor func localMixWithLoopReplay() async throws {
@@ -2369,6 +2391,16 @@ private enum ReplayBrowserStart: String {
             let start = try #require(report.stages.first?.uptimeSeconds)
             if windowed {
                 #expect(report.audioFingerprint == source.fingerprint)
+                if ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WAVEFORM_HANDOFF"] == "1" {
+                    let pending = try #require(report.stages.first { $0.name == "pendingMounted" })
+                    let waveform = try #require(report.stages.first { $0.name == "waveformMounted" })
+                    let full = try #require(report.stages.first { $0.name == "fullWaveformMounted" })
+                    #expect(pending.mainThread && waveform.mainThread && full.mainThread)
+                    #expect(pending.uptimeSeconds <= waveform.uptimeSeconds && waveform.uptimeSeconds <= full.uptimeSeconds)
+                    print("Mac waveform handoff load=\(ordinal) pendingMS=\((pending.uptimeSeconds - start) * 1000) "
+                        + "waveformMS=\((waveform.uptimeSeconds - start) * 1000) "
+                        + "fullMS=\((full.uptimeSeconds - start) * 1000)")
+                }
                 let stages = report.stages.map { "\($0.name)=\(Int(($0.uptimeSeconds - start) * 1000))" }
                 print("Mac load stages in ms", ordinal, stages.joined(separator: " "))
                 let contexts = report.stages.map { "\($0.name)=\($0.thread)/\($0.mainThread ? "main" : "worker")" }

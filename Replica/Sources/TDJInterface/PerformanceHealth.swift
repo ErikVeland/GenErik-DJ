@@ -323,10 +323,15 @@ struct PerformanceHealthReport: Encodable, Sendable {
         waveformOwners[deck] = (load, owner)
     }
 
-    func waveformMounted(_ load: UUID?, deck: DeckID) {
+    enum WaveformCoverage: Equatable {
+        case unreported, awaitingFullWaveform, complete
+    }
+
+    func waveformMounted(_ load: UUID?, deck: DeckID, coverage: WaveformCoverage = .unreported) {
         guard let pending = waveformOwners[deck], pending.load == load else { return }
-        waveformOwners[deck] = nil
+        if coverage != .awaitingFullWaveform { waveformOwners[deck] = nil }
         markLoad(pending.owner, "waveformMounted")
+        if coverage == .complete { markLoad(pending.owner, "fullWaveformMounted") }
         if windows[deck]?.owner == pending.owner { windows[deck]?.waveformMounted = true }
     }
 

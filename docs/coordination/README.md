@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, browser and waveform handoff.** [R1343](r1343-waveform-handoff.md) measures when the Mac mounts the loaded waveform view and receives the full bins. The header layout trial delayed native cue submission in all six pairs. Keep the waveform trace for the dismissal and layout checks.
+
 **22 December, selection layout.** [R1342](r1342-selection-layout-isolation.md) found zero playing-deck content evaluations before the first callback in 32 loads. The closed-browser profile still had a 21.54 ms queue interval. Set aside the deck reuse trial and keep the paired replay.
 
 **22 December, artwork source checks.** [R1341](r1341-artwork-file-admission.md) removed 4,746 missing-cover opens and 7,216 unsupported-URL errors from the paired Mac profiles. The cue delay still includes SwiftUI and layer work.

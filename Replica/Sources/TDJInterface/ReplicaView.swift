@@ -2176,7 +2176,8 @@ enum RecordingOutputIndicator {
                     if model.frozen.contains(deck), !editing, superSlicer {
                         SuperSlicerControls(model: model, deck: deck)
                     }
-                    DeckWaveformDrawing(model: model, deck: deck, track: track, visibleSeconds: visibleSeconds).overlay
+                    DeckWaveformDrawing(model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
+                                        load: model.loadIdentity(deck)).overlay
                     {
                         if model.waveformPreparation[deck] == .audio {
                             Text("Preparing audio…").font(.caption).foregroundStyle(.secondary).allowsHitTesting(false)
@@ -2227,11 +2228,26 @@ enum RecordingOutputIndicator {
     let deck: DeckID
     let track: Track
     let visibleSeconds: Double
+    let load: UUID?
     @AppStorage(DeckToolSettings.sectionWaveformColours) private var sectionColours = true
     @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     @State private var band: (String, BandWaveform)?
     @Environment(\.snapshotBandWaveforms) private var snapshotBands
     @Environment(\.scenePhase) private var scenePhase
+
+    #if os(macOS)
+        private struct WaveformMount: Equatable {
+            let load: UUID?
+            let coverage: PerformanceHealthRecorder.WaveformCoverage
+        }
+
+        private var waveformMount: WaveformMount {
+            let analysis = track.analysis
+            let complete = analysis.waveformDecodedFrames == nil && !analysis.waveform.isEmpty
+            return .init(load: load, coverage: complete ? .complete : .awaitingFullWaveform)
+        }
+    #endif
+
     var body: some View {
         // SwiftUI can update this drawing once more while the pending preview replaces it.
         if model.pendingNativeSelection[deck] == nil { drawing }
@@ -2267,6 +2283,9 @@ enum RecordingOutputIndicator {
             #else
             stationary(model.waveformPlayback(deck), timing, bands, sectionColours ? sections : [], loop,
                        model.viewport[deck] ?? 0, span)
+                .onChange(of: waveformMount, initial: true) { _, mount in
+                    model.performanceHealth.waveformMounted(mount.load, deck: deck, coverage: mount.coverage)
+                }
             #endif
         }.task(id: [track.id, model.nativeWaveformCacheReady[deck]?.uuidString ?? ""]) {
             let id = track.id
