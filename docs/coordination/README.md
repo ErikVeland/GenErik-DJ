@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, headphone cue boundary.** The Mac renderer took all 32 cue commands in the first callback after native acceptance. Of 23 late headphone buffers, 16 were late at acceptance and seven waited for a callback. [R1397](r1397-cue-render-boundary.md)
+
 **23 December, section header.** Horizontal inputs preserved the section colours during height changes. The trial added late headphone cues in all four deck-request pairs. Keep the existing header. [R1396](r1396-section-header-geometry.md)
 
 **23 December, host layout.** Forcing layout moved about 24 ms of first-load CPU into the measured call with the browser partly open. All 32 cues still missed the Mac limit. Earlier traces put graph work before that call and layer commits after it. [R1395](r1395-host-layout-boundaries.md)

@@ -576,6 +576,8 @@ private final class ReplayRead: @unchecked Sendable {
         struct Block: Sendable {
             let start: Double
             let end: Double
+            let startTicks: UInt64
+            let endTicks: UInt64
             let frame: UInt64
             let cueTarget: Bool
             let firstSignalChange: Int?
@@ -670,7 +672,9 @@ private final class ReplayRead: @unchecked Sendable {
                         guard !state.withLock({ $0.stopping }) else { break }
                         let cpuStart = measuresCadence ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
                         let start = ProcessInfo.processInfo.systemUptime
+                        let startTicks = mach_absolute_time()
                         let rendered = render(trial, actual)
+                        let endTicks = mach_absolute_time()
                         let end = ProcessInfo.processInfo.systemUptime
                         let cpuTime = measuresCadence ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart : 0
                         guard rendered, render(reference, expected),
@@ -706,7 +710,8 @@ private final class ReplayRead: @unchecked Sendable {
                                 max(abs(referenceCue[$0]), abs(referenceCue[frames + $0])) >= threshold
                                     && max(abs(actualCue[$0]), abs(actualCue[frames + $0])) < threshold
                             }
-                            let block = Block(start: start, end: end, frame: frame, cueTarget: cueTarget,
+                            let block = Block(start: start, end: end, startTicks: startTicks, endTicks: endTicks,
+                                frame: frame, cueTarget: cueTarget,
                                 firstSignalChange: signalChange, firstReferenceAudible: referenceAudible,
                                 firstAudible: audible, firstQuiet: quiet,
                                 matchedCue: (0..<(frames * 2)).allSatisfy { actualCue[$0] == referenceCue[$0] },
@@ -859,17 +864,24 @@ private final class ReplayRead: @unchecked Sendable {
             if let audio {
                 let blocks = try audio.takeCue()
                 try #require(blocks.contains {
-                    $0.start >= due - 0.08 && $0.end < accepted && $0.cueTarget != expected
+                    $0.start >= due - 0.08 && $0.endTicks < native.acceptedMachTicks && $0.cueTarget != expected
                         && (expected ? $0.silentCue : $0.matchedCue)
                 })
-                let rendered = try #require(blocks.first { $0.end >= accepted && $0.cueTarget == expected })
+                let rendered = try #require(blocks.first {
+                    $0.endTicks >= native.acceptedMachTicks && $0.cueTarget == expected
+                })
                 if audio.measuresCadence {
                     let firstAfterDeadline = try #require(blocks.first { $0.start >= due })
                     let completedBeforeNative = blocks.prefix { $0.frame < rendered.frame }.filter {
-                        $0.start >= due && $0.end < accepted
+                        $0.start >= due && $0.endTicks < native.acceptedMachTicks
                     }.count
                     print("Clocked cue cadence load=\(load) firstAfterDeadlineMS=\((firstAfterDeadline.start - due) * 1000) "
                         + "completedBeforeNative=\(completedBeforeNative)")
+                    let firstAfterNative = try #require(blocks.first { $0.startTicks >= native.acceptedMachTicks })
+                    let nextRenderMS = Double(firstAfterNative.startTicks - native.acceptedMachTicks) * tickSeconds * 1000
+                    print("Clocked cue application load=\(load) targetFrame=\(rendered.frame) "
+                        + "firstFrameAfterNative=\(firstAfterNative.frame) nextRenderMS=\(nextRenderMS)")
+                    #expect(rendered.frame <= firstAfterNative.frame, "The first render after native acceptance can apply the cue.")
                 }
                 let changedBlocks = blocks.drop(while: { $0.frame < rendered.frame })
                 let signal = try #require(changedBlocks.first { $0.firstSignalChange != nil })
