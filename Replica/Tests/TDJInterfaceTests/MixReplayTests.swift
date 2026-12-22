@@ -2175,6 +2175,11 @@ private enum ReplayBrowserStart: String {
                 print("Replay hotcue pads on deck B")
             }
             let layoutProbe = selectionLayout.map { _ in ReplayHostLayoutProbe() }
+            let highlightLeadMS = try environment["TDJ_MIX_REPLAY_HIGHLIGHT_TO_LOAD_MS"].map { value in
+                let milliseconds = try #require(Int(value))
+                try #require((1...350).contains(milliseconds) && browserStart == .expanded && windowed)
+                return milliseconds
+            }
             let window = windowed ? try makeReplayWindow(model: model, cue: cue, layoutProbe: layoutProbe) : nil
             if let selectionLayout { print("Mac replay selection layout=\(selectionLayout.rawValue)") }
             // Advance the offline loop during the existing wait for the window to settle.
@@ -2246,7 +2251,11 @@ private enum ReplayBrowserStart: String {
                     try await catalogueBrowse.run(window: window, playback: playback, rendersOnMainActor: rendersOnMainActor)
                 }
             #endif
-            if highlight { model.selectedTrackID = try #require(row?.id) }
+            #if os(macOS)
+                if highlight && highlightLeadMS == nil { model.selectedTrackID = try #require(row?.id) }
+            #else
+                if highlight { model.selectedTrackID = try #require(row?.id) }
+            #endif
             #if os(macOS)
                 // Capture the last cue state during the window's existing settle interval.
                 if clockedSelectionCue { cue?.prepareSelection(model: model) }
@@ -2259,7 +2268,15 @@ private enum ReplayBrowserStart: String {
                         if browserStart == .closed { model.browserVisible = false }
                         window.contentView?.layoutSubtreeIfNeeded()
                     }
-                    try await settleWindow(milliseconds: 350)
+                    if let highlightLeadMS {
+                        try #require(highlight && model.selectedTrackID == nil)
+                        try await settleWindow(milliseconds: 350 - highlightLeadMS)
+                        model.selectedTrackID = try #require(row?.id)
+                        window.contentView?.layoutSubtreeIfNeeded()
+                        try await settleWindow(milliseconds: highlightLeadMS)
+                    } else {
+                        try await settleWindow(milliseconds: 350)
+                    }
                     window.contentView?.layoutSubtreeIfNeeded()
                     if let browserStart {
                         try #require(model.browserVisible == (browserStart == .expanded))
