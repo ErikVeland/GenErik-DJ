@@ -43,7 +43,8 @@ public enum SharedAnalysisCatalogue {
                 break
             }
             inspected += 1
-            let rhythm = track.analysis.deepBeatAnalysis == nil ? recordName(for: track.analysis) : nil
+            let rhythm = DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
+                ? recordName(for: track.analysis) : nil
             let structure: [String]
             switch structureStatus(track) {
             case .missing: structure = SharedTrackArrangement.lookupNames(for: track.analysis)
@@ -67,7 +68,8 @@ public enum SharedAnalysisCatalogue {
     public static func targets(
         tracks: [Track], catalog: MusicLibraryCatalog, excluding: Set<String>, checked: Set<String>,
         limit: Int = batchSize, recordName: (Track) -> String? = { track in
-            track.analysis.deepBeatAnalysis == nil ? Self.recordName(for: track.analysis) : nil
+            DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
+                ? Self.recordName(for: track.analysis) : nil
         }
     ) -> [String: [Track]] {
         guard !catalog.playlists.isEmpty else { return [:] }

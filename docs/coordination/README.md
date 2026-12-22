@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, shared rhythm upgrades.** [R1333](r1333-pool-rhythm-upgrades.md) applies the existing profile upgrade policy when the catalogue selects and saves a reply. Two private replays upgraded all 13 seeded older results and preserved the current results. One run covered 17 simulated record failures.
+
 **22 December, retained FX selectors.** [R1332](r1332-retained-effect-selectors.md) shortened both immediate-source first headphone cues during ordinary dismissal. In the held-source profile, all four cue handlers took longer to start. The trial was set aside.
 
 **22 December, headphone signal timing.** [R1331](r1331-cue-signal-timing.md) separates the first changed sample from the replay threshold. All 32 cues changed in the first buffer with the new target. One threshold crossed 31.38 ms after that buffer. All eight first changed buffers exceeded 16.67 ms.

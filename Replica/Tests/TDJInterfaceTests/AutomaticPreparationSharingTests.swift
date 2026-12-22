@@ -200,6 +200,65 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test @MainActor func sharedCatalogueUpgradesOlderRhythmAndKeepsAResultSavedDuringLookup() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let current = DeepAnalysisProfile.current
+    let older = DeepAnalysisProfile(
+        generation: current.generation - 1, model: current.model, weightsSHA256: current.weightsSHA256,
+        conversion: current.conversion, preprocessing: current.preprocessing, decisionPolicy: current.decisionPolicy - 1,
+        upgradeBenefit: "Fixture")
+    func result(for analysis: AudioAnalysis, profile: DeepAnalysisProfile = .current) -> DeepBeatAnalysis {
+        .init(audio: .init(analysis), profile: profile, coveredFrames: analysis.frameCount, windowCount: 1, candidate: nil)
+    }
+    let items = (1...3).map { number in
+        MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: String(number)), title: "Track \(number)",
+            artist: "", assetURL: root, availability: .available)
+    }
+    var library = LibrarySnapshot()
+    library.tracks = try items.enumerated().map { index, item in
+        var analysis = AudioAnalysis(
+            implementation: "fixture", configurationID: "fixture", contentSHA256: String(format: "%064x", index + 1),
+            sampleRate: 44100, frameCount: 441000, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+            bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        analysis.deepBeatAnalysis = result(for: analysis, profile: index < 2 ? older : current)
+        var track = try Track(title: item.title, mediaFilename: "\(index).wav", analysis: analysis)
+        track.musicLibrarySources = [item.source]
+        track.preparation.gridLocked = true
+        track.preparation.correctedKey = .init(tonic: 4, mode: .minor)
+        return track
+    }
+    let target = library.tracks[0], concurrent = library.tracks[1], upToDate = library.tracks[2]
+    let targetName = SharedAnalysisCatalogue.recordName(for: target.analysis)
+    let concurrentName = SharedAnalysisCatalogue.recordName(for: concurrent.analysis)
+    let currentName = SharedAnalysisCatalogue.recordName(for: upToDate.analysis)
+    try store.save(library)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    model.musicLibraryCatalog = .init(items: items, playlists: [.init(id: "set", name: "Set", itemIDs: items.map(\.id))])
+    let cues = [3: PerformanceCue(frame: 22050, sectionName: "Manual")]
+    model.performance.cues[target.id] = cues
+
+    let newResult = result(for: target.analysis)
+    var localResult = result(for: concurrent.analysis)
+    localResult.completedAt = Date(timeIntervalSinceReferenceDate: 2000)
+    var remoteResult = localResult
+    remoteResult.completedAt = Date(timeIntervalSinceReferenceDate: 3000)
+    try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+        #expect(names.contains(targetName) && names.contains(concurrentName) && !names.contains(currentName))
+        let service = try await model.service
+        model.adoptLibrary(try await service.adoptDeepAnalysis(localResult, trackID: concurrent.id))
+        return [targetName: try JSONEncoder().encode(newResult), concurrentName: try JSONEncoder().encode(remoteResult)]
+    }
+    let reopened = try store.load(includeWaveforms: false)
+    let upgraded = try #require(reopened.track(id: target.id))
+    #expect(upgraded.analysis.deepBeatAnalysis == newResult)
+    #expect(upgraded.preparation == target.preparation && model.performance.cues[target.id] == cues)
+    #expect(reopened.track(id: concurrent.id)?.analysis.deepBeatAnalysis == localResult)
+    #expect(reopened.track(id: upToDate.id) == upToDate)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRepairsEmptySectionsAndKeepsManualEdits(version: Int, empty: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

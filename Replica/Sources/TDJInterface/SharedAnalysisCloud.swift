@@ -385,8 +385,7 @@ extension ReplicaModel {
         if !matches.isEmpty {
             let protected = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
             let oldRevision = library.revision
-            adoptLibrary(try await service.adoptDeepAnalyses(
-                matches, protectedTracks: protected, onlyMissing: true, workGate: workGate))
+            adoptLibrary(try await service.adoptSharedDeepAnalyses(matches, protectedTracks: protected, workGate: workGate))
             if library.revision != oldRevision { logAnalysis("Shared catalogue saved deep analysis for playlist tracks.") }
         }
 

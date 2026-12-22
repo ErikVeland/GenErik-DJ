@@ -767,6 +767,22 @@ public actor LibraryService {
         _ results: [String: DeepBeatAnalysis], protectedTracks: Set<String> = [], onlyMissing: Bool = false,
         workGate: PerformanceWorkGate? = nil
     ) async throws -> LibrarySnapshot {
+        try await saveDeepAnalyses(results, protectedTracks: protectedTracks, workGate: workGate,
+                                  eligible: onlyMissing ? { $0 == nil } : nil)
+    }
+
+    package func adoptSharedDeepAnalyses(
+        _ results: [String: DeepBeatAnalysis], protectedTracks: Set<String>, workGate: PerformanceWorkGate
+    ) async throws -> LibrarySnapshot {
+        try await saveDeepAnalyses(results, protectedTracks: protectedTracks, workGate: workGate) {
+            DeepAnalysisProfile.current.needsAnalysis(after: $0)
+        }
+    }
+
+    private func saveDeepAnalyses(
+        _ results: [String: DeepBeatAnalysis], protectedTracks: Set<String>, workGate: PerformanceWorkGate?,
+        eligible: ((DeepBeatAnalysis?) -> Bool)?
+    ) async throws -> LibrarySnapshot {
         func checkIdle() throws {
             try Task.checkCancellation()
             if workGate?.isProtected == true { throw CancellationError() }
@@ -778,8 +794,8 @@ public actor LibraryService {
             try Task.checkCancellation()
             let original = changed.tracks[index]
             guard !protectedTracks.contains(original.id), let result = results[original.id] else { continue }
-            if onlyMissing {
-                guard original.analysis.deepBeatAnalysis == nil, CloudPreparationArchive.hasAudioIdentity(original),
+            if let eligible {
+                guard eligible(original.analysis.deepBeatAnalysis), CloudPreparationArchive.hasAudioIdentity(original),
                     result.audio == AnalysisAudioIdentity(original.analysis)
                 else { continue }
             }

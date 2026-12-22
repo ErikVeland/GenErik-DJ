@@ -151,18 +151,25 @@
         let reopened = try store.load(includeWaveforms: false)
         try #require(reopened.tracks.count == original.tracks.count)
         let deck = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
-        var adopted = 0, existing = 0, sections = 0, cues = 0
+        var adopted = 0, upgraded = 0, retainedOlder = 0, existing = 0, sections = 0, cues = 0
         for before in original.tracks {
             let after = try #require(reopened.track(id: before.id))
             let issues = try #require(flags[after.id])
             let deep = try #require(after.analysis.deepBeatAnalysis)
-            if let previous = before.analysis.deepBeatAnalysis {
+            let previous = before.analysis.deepBeatAnalysis
+            if let previous, !DeepAnalysisProfile.current.needsAnalysis(after: previous) {
                 #expect(deep == previous)
                 existing += 1
             } else {
                 let data = try #require(try reply(SharedAnalysisCatalogue.recordName(for: before.analysis)))
                 #expect(SharedAnalysisCatalogue.decode(data, matching: before) == deep)
-                adopted += 1
+                if previous == nil {
+                    adopted += 1
+                } else if deep == previous {
+                    retainedOlder += 1
+                } else {
+                    upgraded += 1
+                }
             }
             #expect(deep.coveredFrames == after.analysis.frameCount)
             #expect(after.preparation.correctedKey == before.preparation.correctedKey)
@@ -218,6 +225,7 @@
             print("Stored track id=\(after.id) issues=\(issues.joined(separator: ","))")
         }
         await deck.finishForShutdown()
-        print("Stored replay pages=\(pages) adopted=\(adopted) existing=\(existing) sections=\(sections) cues=\(cues) waves=\(includesWaves)")
+        print("Stored replay pages=\(pages) adopted=\(adopted) upgraded=\(upgraded) retainedOlder=\(retainedOlder) existing=\(existing) "
+            + "sections=\(sections) cues=\(cues) waves=\(includesWaves)")
     }
 #endif
