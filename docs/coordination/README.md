@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, rapid dismissal profile.** [R1357](r1357-profile-rapid-dismissal.md) found about 12 ms of main-thread work before selection on the current path. The ranking trial used less total CPU across the selection window. Its first callback took about 7.4 ms longer in both direct replay pairs.
+
 **22 December, rapid browser selection.** [R1356](r1356-recommendation-highlight.md) removed 24 duplicate ranking starts in the trial. All 16 rapid trial loads missed the headphone cue deadline. The app keeps the current ranking request, and the Mac replay keeps the short highlight wait.
 
 **22 December, saved waveform read.** [R1355](r1355-waveform-read-scheduling.md) started all six first reads within 0.5 ms in the trial. The full waveform arrived sooner with immediate replies. Both held dismissal pairs delayed the first headphone buffer, so the app keeps the current scheduling.
