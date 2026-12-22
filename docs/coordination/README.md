@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, saved arrangement upgrade.** Idle preparation uses a verified version 8 reply from disk before it opens audio for a migrated cache. All 18 paired R1235 recordings upgraded without an audio request. [R1402](r1402-saved-arrangement-upgrade.md)
+
 **23 December, interrupted arrangement save.** The catalogue retains an exact section reply before saving it, including when rhythm is current. A private R1235 restart recovered five sections and five cues without a service response. Both private replays reopened 152 arrangements. [R1401](r1401-interrupted-arrangement-save.md)
 
 **23 December, dock control layout.** The trial matched all 13 captures and kept peer audio exact across 64 loads. Half-open first callbacks took longer in both selection pairs. The deck-request cue had one more late buffer overall. Set aside the trial. [R1400](r1400-dock-control-layout.md)

@@ -196,7 +196,9 @@ extension ReplicaModel {
             return previous
         }
         let usableCache = previous?.isUsable(for: analysis, context: context) == true && previous?.automaticCues != nil
-        if !usableCache, let recovered = try await recoverPendingLibraryArrangement(track: track, enabled: useSavedSharedReply) {
+        if let recovered = try await recoverPendingLibraryArrangement(
+            track: track, allowMigratedReply: !usableCache, enabled: useSavedSharedReply
+        ) {
             useCachedLibraryArrangement(recovered, track: track, source: "savedSharedArrangement")
             return recovered
         }

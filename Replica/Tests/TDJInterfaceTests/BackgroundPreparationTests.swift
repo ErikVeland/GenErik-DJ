@@ -776,6 +776,95 @@ func libraryRecoversSavedArrangementOnBattery(hot: Bool, globalAnalysisEnabled: 
     await model.finishForShutdown()
 }
 
+@Test(arguments: [6, 8], [false, true]) @MainActor
+func libraryUpgradesMigratedArrangementFromSavedReplyOnPower(version: Int, sharedEnabled: Bool) async throws {
+    let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: workspace) }
+    let item = clockItem("saved-arrangement-upgrade", duration: 16)
+    var analysis = try AudioAnalyzer.waveformOnly(url: clockFixture())
+    analysis.deepBeatAnalysis = .init(audio: .init(analysis), profile: .current, coveredFrames: analysis.frameCount,
+                                      windowCount: 1, candidate: nil)
+    var track = try Track(title: item.title, mediaFilename: "clock.native", analysis: analysis)
+    track.nativeLibraryOnly = true
+    track.musicLibrarySources = [item.source]
+    track.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: analysis.sampleRate)
+    track.preparation.gridLocked = true
+    track.preparation.correctedKey = .init(tonic: 5, mode: .minor)
+
+    let end = Double(analysis.frameCount)
+    let old = SharedTrackArrangement(analysis: analysis, arrangement: .init(
+        sections: [.init(start: 0, end: end, role: .intro)], landmarks: [], musicalEnd: end, rhythmicEnd: nil))
+    var fields = try #require(JSONSerialization.jsonObject(with: old.encoded()) as? [String: Any])
+    fields["version"] = 6
+    let names = SharedTrackArrangement.lookupNames(for: analysis)
+    let migrated = try #require(SharedTrackArrangement.resolve(
+        [names[1]: try JSONSerialization.data(withJSONObject: fields)], for: track))
+    let new = SharedTrackArrangement(analysis: analysis, arrangement: .init(sections: [
+        .init(start: 0, end: end / 2, role: .intro),
+        .init(start: end / 2, end: end, role: .chorus),
+    ], landmarks: [], musicalEnd: end, rhythmicEnd: nil))
+    let current = try #require(SharedTrackArrangement.resolve([new.recordName: try new.encoded()], for: track))
+    _ = try await checkMigratedLibraryArrangementUpgrade(
+        workspace: workspace, track: track, item: item, migrated: migrated,
+        reply: version == 6 ? migrated : current, sharedEnabled: sharedEnabled)
+}
+
+@MainActor private func checkMigratedLibraryArrangementUpgrade(
+    workspace: URL, track: Track, item: MusicLibraryItem, migrated: SharedTrackArrangement.Resolution,
+    reply: SharedTrackArrangement.Resolution, sharedEnabled: Bool = true
+) async throws -> ArrangementCache {
+    let store = try WorkspaceStore(root: workspace)
+    var snapshot = LibrarySnapshot()
+    snapshot.tracks = [track]
+    let original = try #require(try store.save(snapshot).tracks.first)
+    let pending = PendingSharedArrangement(root: workspace, track: original)
+    var old = pending.cache(for: migrated)
+    let mark = ArrangementLandmark(frame: 22050, name: "Manual landmark", state: .accepted, locked: true)
+    old.arrangement.landmarks.append(mark)
+    old.automaticCues = SectionCueAllocator.allocate(sections: old.arrangement.sections, existing: [:], alreadyPrepared: false)
+    let url = CloudPreparationVault.arrangementURL(root: workspace, trackID: track.id)
+    try old.write(to: url)
+    let previous = try Data(contentsOf: url)
+    let reference = try #require(original.analysis.waveformReference)
+    let waveform = store.waveformDirectory.appendingPathComponent(reference)
+    let previousWaveform = try Data(contentsOf: waveform)
+    try pending.retain(reply)
+
+    let provider = ClockMusicLibrary([item])
+    provider.beforePreparation = { _ in throw MusicLibraryError.missingAudio }
+    let model = try ReplicaModel(root: workspace, playback: PlaybackController(offline: true),
+                                 musicLibraryProvider: provider, automaticTraktorSources: [])
+    let cue = PerformanceCue(frame: 44100, sectionName: "Manual cue")
+    model.performance.cues[track.id] = [3: cue]
+    model.updateLibraryAnalysisConditions(.init(externalPower: true, thermalState: .nominal))
+    model.musicLibraryCatalog = provider.snapshot
+    model.nativeMusic.wanted = true
+    model.startNativeMusicAnalysis(useSavedSharedReply: { sharedEnabled })
+    await model.flushNativeMusicAnalysis()
+    await model.finishForShutdown()
+
+    let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: url))
+    if sharedEnabled && reply.version == MusicalStructureAnalyzer.version {
+        #expect(provider.preparations == 0)
+        #expect(saved.isCurrent(for: original.analysis, context: .init(track: original)))
+        var expected = reply.arrangement
+        expected.retainCorrections(from: old.arrangement)
+        #expect(saved.arrangement == expected)
+        #expect(saved.automaticCues?.isEmpty == false && !pending.hasSavedReply)
+        #expect(try measuredAttempts(workspace).contains { $0.pass == "structure" && $0.source == "savedSharedArrangement" })
+        let vault = try CloudPreparationVault(root: workspace.appendingPathComponent("RecoveryVersions"))
+        let revision = try #require(try vault.list().first)
+        #expect(try vault.read(revision.id).arrangement == previous)
+    } else {
+        #expect(provider.preparations == 1)
+        #expect(try Data(contentsOf: url) == previous && pending.hasSavedReply)
+    }
+    #expect(try Data(contentsOf: waveform) == previousWaveform)
+    #expect(try store.load(includeWaveforms: false).track(id: track.id)?.preparation == original.preparation)
+    #expect(model.performance.cues[track.id]?[3] == cue)
+    return saved
+}
+
 @Test(arguments: [false, true]) @MainActor
 func structureCancelsForPowerOrHeatAndResumesWithoutRepeatingMatching(heat: Bool) async throws {
     let item = clockItem("structure-interruption", duration: 16)

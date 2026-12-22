@@ -222,7 +222,9 @@ extension ReplicaModel {
     static let includeOtherDownloadsKey = "globalAnalysisIncludeOtherDownloads"
     static let contributeGlobalAnalysisKey = "contributeGlobalAnalysis"
 
-    func recoverPendingLibraryArrangement(track: Track, enabled: @escaping () -> Bool) async throws -> ArrangementCache? {
+    func recoverPendingLibraryArrangement(
+        track: Track, allowMigratedReply: Bool = true, enabled: @escaping () -> Bool
+    ) async throws -> ArrangementCache? {
         let pending = PendingSharedArrangement(root: store.root, track: track)
         guard let owner = libraryAnalysisOwner, !pending.needsRhythm else { return nil }
         func jobIsCurrent() -> Bool {
@@ -234,7 +236,8 @@ extension ReplicaModel {
         let result = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
             try pending.resolve([:], checkWorkAllowed: check)
         }
-        guard let result, jobIsCurrent() else { return nil }
+        guard let result, allowMigratedReply || result.version == MusicalStructureAnalyzer.version, jobIsCurrent()
+        else { return nil }
         guard let saved = try await saveSharedArrangement(pending.cache(for: result), track: track,
                                                           libraryJobIsCurrent: jobIsCurrent)
         else { return nil }
