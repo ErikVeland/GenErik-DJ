@@ -16,6 +16,8 @@ struct LibraryAnalysisConditions: Equatable, Sendable {
         #endif
     }
 
+    var permitsSavedArrangementRecovery: Bool { thermalState == .nominal || thermalState == .fair }
+
     var pauseMessage: String? {
         guard externalPower else { return "Connect power to continue detailed analysis." }
         switch thermalState {

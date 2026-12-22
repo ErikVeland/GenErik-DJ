@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, saved arrangements on battery.** [R1336](r1336-saved-arrangements-on-battery.md) restores a saved arrangement during idle library preparation when fresh analysis waits for power. The private R1235 case recovered its arrangement on simulated battery power without opening audio.
+
 **22 December, local section recovery.** [R1335](r1335-library-arrangement-recovery.md) lets the library structure pass use a saved arrangement reply before it opens audio. The private Mac replay recovered the repaired recording during catalogue backoff and reopened all 152 arrangements.
 
 **22 December, original arrangement replies.** [R1334](r1334-arrangement-replies-through-rhythm-upgrade.md) retains an original until the rhythm upgrade and arrangement save finish. Both sections-first Mac replays kept all 139 required originals, including 13 that the baseline discarded.

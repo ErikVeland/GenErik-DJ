@@ -215,6 +215,10 @@ extension ReplicaModel {
     }
 
     public func startNativeMusicAnalysis() {
+        startNativeMusicAnalysis(useSavedSharedReply: { UserDefaults.standard.bool(forKey: Self.useGlobalAnalysisKey) })
+    }
+
+    func startNativeMusicAnalysis(useSavedSharedReply: @escaping () -> Bool) {
         let state = nativeMusic
         #if os(iOS) && !targetEnvironment(simulator)
             if state.wanted, !state.closed, !state.checkedStartupCloud {
@@ -301,7 +305,7 @@ extension ReplicaModel {
                 }
                 let conditionsRecovered = state.waitingForStructure != nil && state.conditions.pauseMessage == nil
                 if Task.isCancelled || conditionsRecovered, libraryAnalysisOwner == nil {
-                    startNativeMusicAnalysis()
+                    startNativeMusicAnalysis(useSavedSharedReply: useSavedSharedReply)
                 }
             }
             await removeStaleNativeSources()
@@ -367,14 +371,30 @@ extension ReplicaModel {
                         cancelNativeMusicAnalysis()
                         break
                     }
+                    let measurement = AnalysisMeasurement(
+                        runID: token.uuidString, jobID: job.id,
+                        pass: pass == .matching ? "matching" : pass == .deep ? "deep" : "structure",
+                        duration: job.duration)
+                    var preparedStructure: (cache: ArrangementCache, source: String)?
                     if pass != .matching, let trackID = matched[job.id], let track = library.track(id: trackID),
                         let message = state.conditions.pauseMessage
                     {
-                        let cached =
-                            pass == .deep
-                            ? !DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
+                        let cached: Bool
+                        if pass == .deep {
+                            cached = !DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
                                 || loaded.values.contains(trackID)
-                            : await hasCurrentLibraryArrangement(track)
+                        } else {
+                            do {
+                                preparedStructure = try await prepareSavedLibraryStructure(
+                                    track, useSavedSharedReply: useSavedSharedReply)
+                            } catch is CancellationError {
+                                cancelNativeMusicAnalysis()
+                                break batches
+                            } catch {
+                                logAnalysis("Saved sections could not be recovered for \(track.title). \(error.localizedDescription)")
+                            }
+                            cached = preparedStructure != nil
+                        }
                         if !cached {
                             state.waitingForStructure = (version, library.revision)
                             analysisProgress?.message = message
@@ -382,12 +402,9 @@ extension ReplicaModel {
                             break batches
                         }
                     }
+                    guard !Task.isCancelled, libraryAnalysisOwner == token else { break batches }
                     analysisProgress?.message = nil
                     musicLibraryProgress = "\(pass.title) for \(job.title)"
-                    let measurement = AnalysisMeasurement(
-                        runID: token.uuidString, jobID: job.id,
-                        pass: pass == .matching ? "matching" : pass == .deep ? "deep" : "structure",
-                        duration: job.duration)
                     var matchingSource = LibraryMatchingSource.failed
                     var outcome = "success"
                     let trackShare = 0.94 / Double(max(1, total))
@@ -430,7 +447,19 @@ extension ReplicaModel {
                                                     throw CoreError.staleContext
                                                 }
                                                 measurement.capture(track.analysis)
-                                                let arrangement = try await prepareLibraryStructure(job, track: track)
+                                                let arrangement: ArrangementCache
+                                                if let preparedStructure {
+                                                    arrangement = preparedStructure.cache
+                                                    guard arrangement.isUsable(for: track.analysis, context: .init(track: track)) else {
+                                                        cancelNativeMusicAnalysis()
+                                                        throw CancellationError()
+                                                    }
+                                                    useCachedLibraryArrangement(arrangement, track: track,
+                                                                                source: preparedStructure.source)
+                                                } else {
+                                                    arrangement = try await prepareLibraryStructure(
+                                                        job, track: track, useSavedSharedReply: useSavedSharedReply)
+                                                }
                                                 return arrangement.automaticCues?.isEmpty != false
                                                     ? "No reliable section starts were found for hot cues." : nil
                                             }
@@ -649,7 +678,22 @@ extension ReplicaModel {
         }
     }
 
-    private func prepareLibraryStructure(_ job: NativeMusicAnalysisQueue.Job, track: Track) async throws
+    private func prepareSavedLibraryStructure(
+        _ track: Track, useSavedSharedReply: @escaping () -> Bool
+    ) async throws -> (cache: ArrangementCache, source: String)? {
+        if let cache = await currentLibraryArrangement(track) { return (cache, "structureCache") }
+        guard nativeMusic.conditions.permitsSavedArrangementRecovery else { return nil }
+        if let recovered = try await recoverPendingLibraryArrangement(track: track, enabled: {
+            self.nativeMusic.conditions.permitsSavedArrangementRecovery && useSavedSharedReply()
+        }) {
+            return (recovered, "savedSharedArrangement")
+        }
+        return nil
+    }
+
+    private func prepareLibraryStructure(
+        _ job: NativeMusicAnalysisQueue.Job, track: Track, useSavedSharedReply: @escaping () -> Bool
+    ) async throws
         -> ArrangementCache
     {
         let span = AnalysisMeasurement.begin("pass2Total")
@@ -657,16 +701,18 @@ extension ReplicaModel {
         switch job {
         case .managed:
             let source = store.mediaDirectory.appendingPathComponent(track.mediaFilename)
-            guard let arrangement = try await prepareLibraryArrangement(track: track, source: source) else {
+            guard let arrangement = try await prepareLibraryArrangement(
+                track: track, source: source, useSavedSharedReply: useSavedSharedReply) else {
                 throw MusicLibraryError.missingAudio
             }
             return arrangement
         case .native(let item, _):
-            if let arrangement = try await prepareLibraryArrangement(track: track, source: nil) { return arrangement }
+            if let arrangement = try await prepareLibraryArrangement(
+                track: track, source: nil, useSavedSharedReply: useSavedSharedReply) { return arrangement }
             return try await withNativeAudio(item) { prepared in
                 guard
                     let arrangement = try await self.prepareLibraryArrangement(
-                        track: track, source: prepared.url)
+                        track: track, source: prepared.url, useSavedSharedReply: useSavedSharedReply)
                 else { throw MusicLibraryError.missingAudio }
                 return arrangement
             }

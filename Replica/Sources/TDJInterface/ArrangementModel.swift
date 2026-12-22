@@ -121,9 +121,20 @@ extension ReplicaModel {
     }
 
     func hasCurrentLibraryArrangement(_ track: Track) async -> Bool {
-        guard let cache = await readArrangementCache(track: track) else { return false }
-        return cache.isCurrent(for: track.analysis, context: .init(track: track))
-            && cache.automaticCues != nil
+        await currentLibraryArrangement(track) != nil
+    }
+
+    func currentLibraryArrangement(_ track: Track) async -> ArrangementCache? {
+        guard let cache = await readArrangementCache(track: track),
+            cache.isCurrent(for: track.analysis, context: .init(track: track)), cache.automaticCues != nil
+        else { return nil }
+        return cache
+    }
+
+    func useCachedLibraryArrangement(_ cache: ArrangementCache, track: Track, source: String) {
+        AnalysisMeasurement.current?.cacheHit("structureAndCues")
+        AnalysisMeasurement.current?.update { $0.source = source }
+        showLibraryArrangement(cache, track: track)
     }
 
     func prepareLibraryArrangement(
@@ -142,15 +153,12 @@ extension ReplicaModel {
         AnalysisMeasurement.current?.update { $0.structureVersion = MusicalStructureAnalyzer.version }
         try Task.checkCancellation()
         if let previous, previous.isCurrent(for: analysis, context: context), previous.automaticCues != nil {
-            AnalysisMeasurement.current?.cacheHit("structureAndCues")
-            AnalysisMeasurement.current?.update { $0.source = "structureCache" }
-            showLibraryArrangement(previous, track: track)
+            useCachedLibraryArrangement(previous, track: track, source: "structureCache")
             return previous
         }
         let usableCache = previous?.isUsable(for: analysis, context: context) == true && previous?.automaticCues != nil
         if !usableCache, let recovered = try await recoverPendingLibraryArrangement(track: track, enabled: useSavedSharedReply) {
-            AnalysisMeasurement.current?.cacheHit("structureAndCues")
-            AnalysisMeasurement.current?.update { $0.source = "savedSharedArrangement" }
+            useCachedLibraryArrangement(recovered, track: track, source: "savedSharedArrangement")
             return recovered
         }
 
