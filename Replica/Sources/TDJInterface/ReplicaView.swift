@@ -1248,7 +1248,11 @@ struct WaveformView: View, Equatable {
     @Environment(\.displayScale) private var displayScale
     @State private var prepared: (WaveformIndexKey, WaveformRangeIndex)?
     @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
+    private var matchingBand: BandWaveform? {
+        band.flatMap { $0.frameCount == track.analysis.frameCount ? $0 : nil }
+    }
     var indexRequest: WaveformIndexKey? {
+        guard matchingBand == nil else { return nil }
         if pendingOpening, centerFrame == 0, WaveformIndexes.coversOpening(track.analysis, visibleSeconds: visibleSeconds) {
             return nil
         }
@@ -1256,6 +1260,7 @@ struct WaveformView: View, Equatable {
     }
     var body: some View {
         let request = indexRequest
+        let band = matchingBand
         Canvas { context, size in
             let a = track.analysis
             let span = max(1, visibleSeconds * a.sampleRate)
@@ -1269,7 +1274,7 @@ struct WaveformView: View, Equatable {
             }
             let regions = ArrangementColourRegion.visible(
                 sections, left: left, span: span, width: size.width, height: size.height)
-            if let band, band.frameCount == a.frameCount {
+            if let band {
                 WaveformView.draw(
                     BandWaveformColumns(band, left: left, span: span, pixelWidth: columns, height: size.height),
                     in: &context, size: size, scale: scale, regions: regions)
@@ -1302,6 +1307,7 @@ struct WaveformView: View, Equatable {
                 }
             }
         }.clipped().task(id: request) {
+            guard band == nil else { return }
             guard let key = request, !track.analysis.waveform.isEmpty else {
                 if prepared != nil { prepared = nil }
                 return

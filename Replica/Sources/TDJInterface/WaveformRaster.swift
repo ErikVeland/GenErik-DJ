@@ -241,11 +241,28 @@ actor WaveformRasterWorker {
 }
 
 struct WaveformRasterSource: Sendable {
-    let index: WaveformRangeIndex
-    let framesPerBin: Int
-    let band: BandWaveform?
+    enum Signal: Sendable {
+        case bands(BandWaveform)
+        case peaks(WaveformRangeIndex, framesPerBin: Int)
+    }
+
+    let signal: Signal
     let decodedFrames: Int64?
     let sections: [ArrangementSection]
+
+    @MainActor static func prepare(
+        track: Track, band: BandWaveform?, sections: [ArrangementSection], indexes: WaveformIndexes = .shared
+    ) async -> Self {
+        let analysis = track.analysis
+        let signal: Signal
+        if let band {
+            signal = .bands(band)
+        } else {
+            let index = await indexes.load(analysis, nativeFingerprint: track.nativeAudioFingerprint)
+            signal = .peaks(index, framesPerBin: analysis.waveformFramesPerBin)
+        }
+        return .init(signal: signal, decodedFrames: analysis.waveformDecodedFrames, sections: sections)
+    }
 
     func rasterise(left: Double, span: Double, size: CGSize, scale: Double, pixelWidth: Int? = nil) -> CGImage? {
         guard !Task.isCancelled, left.isFinite, span.isFinite, span > 0, scale.isFinite, scale > 0,
@@ -269,13 +286,17 @@ struct WaveformRasterSource: Sendable {
         }
 
         let heights: [[Double]]
-        if let band {
+        let banded: Bool
+        switch signal {
+        case .bands(let band):
             let columns = BandWaveformColumns(band, left: left, span: span, pixelWidth: width, height: size.height)
             heights = [columns.low, columns.mid, columns.high]
-        } else {
+            banded = true
+        case .peaks(let index, let framesPerBin):
             let columns = WaveformLayers(index: index, framesPerBin: framesPerBin, left: left, span: span,
                                         width: width, height: size.height)
             heights = WaveformSilhouette.heights(columns, count: width)
+            banded = false
         }
         guard !Task.isCancelled else { return nil }
         let paths = heights.map { WaveformSilhouette.path($0, scale: horizontalScale, middle: size.height / 2) }
@@ -290,7 +311,7 @@ struct WaveformRasterSource: Sendable {
         for (rect, _) in regions { context.addRect(rect) }
         context.clip(using: .evenOdd)
         for (i, colour) in [WaveformLayerColour.low, .mid, .high].enumerated() {
-            colour.fill(in: context, alpha: band == nil ? 1 : WaveformLayerColour.bandOpacity[i])
+            colour.fill(in: context, alpha: banded ? WaveformLayerColour.bandOpacity[i] : 1)
             context.addPath(paths[i])
             context.fillPath()
         }

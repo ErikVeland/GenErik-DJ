@@ -10,10 +10,12 @@ import Testing
 
 @testable import TDJInterface
 
-private func displayAnalysis(count: Int, content: String = "same-audio", level: Float = 0.4) -> AudioAnalysis {
+private func displayAnalysis(
+    count: Int, content: String = "same-audio", level: Float = 0.4, frameCount: Int64 = 48000 * 1200
+) -> AudioAnalysis {
     AudioAnalysis(
         implementation: "test", configurationID: "opening", contentSHA256: content, sampleRate: 48000,
-        frameCount: 48000 * 1200, channelCount: 2, waveformFramesPerBin: 480,
+        frameCount: frameCount, channelCount: 2, waveformFramesPerBin: 480,
         waveform: Array(repeating: WaveformBin(minimum: -level, maximum: level, rms: level / 2), count: count),
         bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
 }
@@ -225,8 +227,8 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
 
 @Test @MainActor func waveformRasterLayersKeepTheSamePixelsDuringMotionAndLoopJumps() throws {
     let analysis = displayAnalysis(count: 240)
-    let source = WaveformRasterSource(index: WaveformRangeIndex(analysis.waveform), framesPerBin: 480,
-                                      band: nil, decodedFrames: nil, sections: [])
+    let source = WaveformRasterSource(signal: .peaks(WaveformRangeIndex(analysis.waveform), framesPerBin: 480),
+                                      decodedFrames: nil, sections: [])
     let size = CGSize(width: 1596.75, height: 180)
     let images = try (-2...10).map { index in
         try #require(source.rasterise(left: Double(index) * 48_000, span: 48_000,
@@ -304,8 +306,8 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     let configuration = WaveformRasterWindow.Configuration(
         analysis: WaveformIndexKey(analysis), decodedFrames: nil, bandMaximum: nil,
         sections: [], size: size, scale: 2, span: tile.span)
-    let source = WaveformRasterSource(index: WaveformRangeIndex(analysis.waveform), framesPerBin: 480,
-                                     band: nil, decodedFrames: nil, sections: [])
+    let source = WaveformRasterSource(signal: .peaks(WaveformRangeIndex(analysis.waveform), framesPerBin: 480),
+                                      decodedFrames: nil, sections: [])
     var cache = WaveformRasterWindow()
     let window = tile.preparationWindow
     let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: 2)
@@ -381,7 +383,7 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
 @Test func waveformRasterKeepsSectionBoundaryAndHeadroom() throws {
     let analysis = displayAnalysis(count: 240)
     let source = WaveformRasterSource(
-        index: WaveformRangeIndex(analysis.waveform), framesPerBin: 480, band: nil, decodedFrames: nil,
+        signal: .peaks(WaveformRangeIndex(analysis.waveform), framesPerBin: 480), decodedFrames: nil,
         sections: [.init(start: 0, end: 48_000, behaviour: .dropping)])
     let image = try #require(source.rasterise(left: 0, span: 96_000, size: CGSize(width: 128, height: 80), scale: 2))
     let data = try #require(image.dataProvider?.data)
@@ -425,6 +427,38 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
 }
 
 #if os(macOS)
+    @Test @MainActor func colourDetailLeavesThePeakIndexForTheOverview() async throws {
+        let analysis = displayAnalysis(count: 100, frameCount: 48_000)
+        let track = try Track(title: "Colour detail", mediaFilename: "detail.native", analysis: analysis)
+        var samples = [Float](repeating: 0, count: 96_000)
+        for frame in stride(from: 0, to: 48_000, by: 80) {
+            samples[2 * frame] = 0.8
+            samples[2 * frame + 1] = 0.8
+        }
+        let band = samples.withUnsafeBufferPointer {
+            BandWaveform(interleavedStereo: $0, sampleRate: 48_000, checkCancellation: {})
+        }
+        let size = CGSize(width: 128, height: 80)
+        let sections = [ArrangementSection(start: 0, end: 24_000, role: .intro)]
+        let indexes = WaveformIndexes()
+        let source = await WaveformRasterSource.prepare(track: track, band: band, sections: sections, indexes: indexes)
+        #expect(await indexes.cachedBytes == 0)
+        let image = try #require(source.rasterise(left: 0, span: 48_000, size: size, scale: 2))
+        let expected = WaveformRasterSource(signal: .bands(band), decodedFrames: nil, sections: sections)
+        let reference = try #require(expected.rasterise(left: 0, span: 48_000, size: size, scale: 2))
+        let pixels = try #require(image.dataProvider?.data) as Data
+        #expect(try #require(reference.dataProvider?.data) as Data == pixels)
+
+        let detail = WaveformView(track: track, grid: nil, centerFrame: 0, visibleSeconds: 2.5, band: band)
+        let overview = WaveformView(track: track, grid: nil, centerFrame: 24_000, visibleSeconds: 1)
+        #expect(detail.indexRequest == nil)
+        #expect(overview.indexRequest == WaveformIndexKey(track))
+        let peak = await WaveformRasterSource.prepare(track: track, band: nil, sections: sections, indexes: indexes)
+        #expect(await indexes.cachedBytes > 0)
+        let fallback = try #require(peak.rasterise(left: 0, span: 48_000, size: size, scale: 2))
+        #expect(try #require(fallback.dataProvider?.data) as Data != pixels)
+    }
+
     @Test @MainActor func pendingOpeningUsesOnlyTheBinsNeededAtTheCurrentZoom() throws {
         var bins = displayAnalysis(count: 400).waveform
         for i in bins.indices {

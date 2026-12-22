@@ -260,10 +260,7 @@ private struct WaveformTileOffset: ViewModifier {
                 guard snapshotIndexes.isEmpty else { return }
                 let window = tile.preparationWindow(loopStart: loopStart)
                 cache.retain(window, configuration: configuration)
-                let index = await WaveformIndexes.shared.load(analysis, nativeFingerprint: track.nativeAudioFingerprint)
-                let source = WaveformRasterSource(index: index, framesPerBin: analysis.waveformFramesPerBin,
-                                                  band: usableBand, decodedFrames: analysis.waveformDecodedFrames,
-                                                  sections: sections)
+                let source = await WaveformRasterSource.prepare(track: track, band: usableBand, sections: sections)
                 for candidate in window {
                     guard !Task.isCancelled else { return }
                     if cache.image(for: candidate, configuration: configuration) != nil { continue }
