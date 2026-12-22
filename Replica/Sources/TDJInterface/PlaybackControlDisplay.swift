@@ -222,6 +222,7 @@ extension ReplicaModel {
             return scale.readout(frame: 0)
         }
         let scale = DeckTimeScale(analysis: track(deck)?.analysis)
+        if let frame = unacceptedLoadFrame(deck) { return scale.readout(frame: frame) }
         if usesStripe, let frame = displayedStripePlayhead(deck) { return scale.readout(frame: frame) }
         return controlDisplay[deck].time(in: scale)
     }

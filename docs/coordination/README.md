@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, Music deck clock.** The pending time row follows the requested start until transport accepts the load. The private R1235 replay showed 0:00 at handoff in both fixed runs. [R1415](r1415-pending-deck-clocks.md)
+
 **23 December, Music overview timing.** The overview uses the incoming track's grid while the waveform remains pending. In both private R1235 runs the fix held all 8,208 sampled pixels after a deck grid change. All 48 ordinary loads kept peer audio exact. [R1414](r1414-pending-overview-timing.md)
 
 **23 December, browser header close.** The header releases straight to the closed stop in one geometry update. The private comparison verified the release during eight held Music loads. All 48 ordinary mix loads kept peer audio exact. [R1413](r1413-browser-header-close.md)

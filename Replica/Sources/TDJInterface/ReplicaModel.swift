@@ -1307,16 +1307,18 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private struct LoadPreparation {
         let token: UUID
         var track: Track
+        let sourceFrame: Double
         let openingPreview: OpeningWaveformPreview?
         let artworkFile: ArtworkSource.OpenedFile?
         private let playbackGeneration: PlaybackGeneration
         var generation: UInt64? { playbackGeneration.value }
 
-        init(token: UUID, track: Track, generation: UInt64? = nil,
+        init(token: UUID, track: Track, sourceFrame: Double, generation: UInt64? = nil,
              openingPreview: OpeningWaveformPreview? = nil,
              artworkFile: ArtworkSource.OpenedFile? = nil) {
             self.token = token
             self.track = track
+            self.sourceFrame = sourceFrame
             self.openingPreview = openingPreview
             self.artworkFile = artworkFile
             playbackGeneration = PlaybackGeneration(generation)
@@ -1523,6 +1525,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     public func grid(_ deck: DeckID) -> BeatGrid? { gridDraft[deck] ?? track(deck)?.grid }
     func loadIdentity(_ deck: DeckID) -> UUID? { loadPreparations[deck]?.token }
+
+    /// Keeps the requested source position visible until playback accepts the load.
+    func unacceptedLoadFrame(_ deck: DeckID) -> Double? {
+        guard let request = loadPreparations[deck], request.generation == nil else { return nil }
+        return request.sourceFrame
+    }
 
     func waveformPlayback(_ deck: DeckID) -> DeckPlaybackSnapshot? {
         guard !isPreparingTrack(deck),
@@ -2130,7 +2138,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             .init(url: sourceURL, source: nativeMetadata.source, recording: PCMCache.Identity(track))
         } else { nil }
         loadPreparations[deck] = .init(
-            token: token, track: track,
+            token: token, track: track, sourceFrame: sourceFrame,
             openingPreview: openingPreview(for: track, opening: opening, source: nativeMetadata?.source),
             artworkFile: artworkFile)
         if loaded[deck] != trackID { loaded[deck] = trackID }
@@ -2197,7 +2205,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                             }
                         }
                         let actual = LoadPreparation(
-                            token: token, track: acceptedTrack, generation: generation,
+                            token: token, track: acceptedTrack, sourceFrame: requested.sourceFrame,
+                            generation: generation,
                             openingPreview: requested.openingPreview, artworkFile: requested.artworkFile)
                         self.committedPreparations[deck] = actual
                         let frozenView = !recalling && self.performance.freezeOnLoad
@@ -2472,7 +2481,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     }
                 }
                 let accepted = LoadPreparation(
-                    token: token, track: updated, generation: generation, artworkFile: pin.artworkFile)
+                    token: token, track: updated, sourceFrame: pin.sourceFrame,
+                    generation: generation, artworkFile: pin.artworkFile)
                 self.loadPreparations[deck] = accepted
                 self.committedPreparations[deck] = accepted
                 if pin.track.analysis.contentSHA256 != updated.analysis.contentSHA256 {

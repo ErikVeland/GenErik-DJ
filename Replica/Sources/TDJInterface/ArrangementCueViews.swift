@@ -21,7 +21,8 @@ struct ArrangementCueCache {
 
 extension ReplicaModel {
     func arrangementCueTimeline(deck: DeckID, track loadedTrack: Track? = nil) -> ArrangementCueTimeline? {
-        guard pendingNativeSelection[deck] == nil, let track = loadedTrack ?? track(deck),
+        guard pendingNativeSelection[deck] == nil, unacceptedLoadFrame(deck) == nil,
+            let track = loadedTrack ?? track(deck),
             let savedArrangement = arrangements[track]
         else { return nil }
         let readout = sectionReadout(deck: deck, track: track) ?? ArrangementReadout(unindexed: savedArrangement)
@@ -199,7 +200,9 @@ struct ArrangementWaveformMarkers: Equatable {
     var body: some View {
         let display = model.controlDisplay[deck]
         HStack(spacing: 4) {
-            if model.pendingNativeSelection[deck] == nil, let ending = display.endingState {
+            if model.pendingNativeSelection[deck] == nil, model.unacceptedLoadFrame(deck) == nil,
+                let ending = display.endingState
+            {
                 switch ending {
                 case .reverse:
                     Label("Reverse", systemImage: "backward.fill")

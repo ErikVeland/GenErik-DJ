@@ -295,6 +295,48 @@ func delayedMusicLoadPreservesBrowserResize(resize: PendingMusicBrowserResize) a
     await model.finishForShutdown()
 }
 
+@Test(arguments: [DeckID.a, .b]) @MainActor
+func nativeHandoffShowsTheIncomingClockBeforeTransportAccepts(deck: DeckID) async throws {
+    let (model, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.loadNativeMusic(provider.item, deck: deck)
+    await model.flushWrites()
+    let track = try #require(model.track(deck))
+    let fileEnd = Double(track.analysis.frameCount)
+    model.arrangements[track] = .init(
+        sections: [.init(start: 0, end: fileEnd, role: .intro)], landmarks: [],
+        musicalEnd: fileEnd, rhythmicEnd: nil)
+    model.jump(8 * track.analysis.sampleRate, deck: deck, quantized: false)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    try #require(model.deckTimeValues(deck).elapsed == 8 && model.arrangementCueTimeline(deck: deck) != nil)
+    let openingTime = DeckTimeScale(analysis: track.analysis).readout(frame: 0)
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    model.playbackLoads = Task { for await _ in gate.stream {} }
+    model.playback.loadCheckpoint = { [weak model] checkpoint in
+        if let model, case .decoded = checkpoint {
+            #expect(model.pendingNativeWaveforms[deck] == nil)
+            #expect(model.deckTimeValues(deck) == openingTime)
+            #expect(model.arrangementCueTimeline(deck: deck) == nil)
+        }
+    }
+
+    model.loadNativeMusic(provider.item, deck: deck)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while model.nativeMusic.rootLoads.isEmpty, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(!model.nativeMusic.rootLoads.isEmpty && model.pendingNativeSelection[deck] == nil)
+    try #require(model.pendingNativeWaveforms[deck] != nil)
+    #expect(model.deckTimeValues(deck) == openingTime)
+    #expect(model.arrangementCueTimeline(deck: deck) == nil)
+    gate.continuation.finish()
+    await model.flushWrites()
+    #expect(model.deckTimeValues(deck) == openingTime && model.arrangementCueTimeline(deck: deck) != nil)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func queuedNativePlayDoesNotWaitForLibraryPersistence() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }

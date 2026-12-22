@@ -333,6 +333,39 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     #expect(display.time(in: scale) == .init(elapsed: 1, remaining: 1))
 }
 
+@Test @MainActor func deckClockUsesTheRequestedPositionDuringANonzeroLoad() async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let deck = DeckID.a
+    let rate = track.analysis.sampleRate
+    model.load(trackID: track.id, deck: deck)
+    await model.playbackLoads?.value
+    let generation = try #require(model.playback.generations[deck])
+    try model.playback.core.seek(frame: 8 * rate, deck: deck, generation: generation)
+    try #require(model.playback.core.processControlsWhileIdle())
+    model.refreshPlayback()
+    try #require(model.deckTimeValues(deck).elapsed == 8)
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    model.playbackLoads = Task { for await _ in gate.stream {} }
+
+    let start = 3.25 * rate
+    let task = try #require(model.loadPreparedTrack(
+        trackID: track.id, deck: deck, sourceURL: nil, nativeMetadata: nil, nativeLoadOwner: nil, sourceFrame: start))
+    let expected = DeckTimeScale(analysis: track.analysis).readout(frame: start)
+    #expect(model.deckTimeValues(deck) == expected)
+    #expect(model.deckTimeValues(deck, usesStripe: false) == expected)
+    let changes = DisplayChangeCounter()
+    withObservationTracking { _ = model.deckTimeValues(deck) } onChange: { changes.changed() }
+    model.controlDisplay[deck].updateTime(frame: 9 * rate, scale: DeckTimeScale(analysis: track.analysis))
+    #expect(changes.value == 0)
+    gate.continuation.finish()
+    await task.value
+    #expect(changes.value == 1)
+    #expect(model.deckTimeValues(deck) == expected)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: DeckID.allCases) @MainActor
 func sectionHeaderFollowsOnlyItsOwnPlayheadAndViewport(deck: DeckID) async throws {
     let (model, root, _) = try await loadPlayheadFixture(prepared: true)
