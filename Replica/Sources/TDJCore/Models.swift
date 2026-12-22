@@ -200,7 +200,7 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
     public var dateAdded: Date?
     public var nativeLibraryOnly: Bool? = nil
     public var nativePlaybackIdentity: String? = nil
-    var nativeAudioFingerprint: String? = nil
+    package var nativeAudioFingerprint: String? = nil
     public var nativeSourceNeedsAnalysis: Bool? = nil
     package var hasRegisteredNativePlayback: Bool {
         nativeLibraryOnly == true && nativePlaybackIdentity != nil && nativeAudioFingerprint != nil

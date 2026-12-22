@@ -968,6 +968,82 @@ func pendingWaveformFollowsTheOpenedMusicReplacement(sameRevision: Bool) async t
     await model.finishForShutdown()
 }
 
+@Test @MainActor func pendingDrawRejectsTheEarlierOpeningAtTheSameMusicRevision() async throws {
+    var fixtures = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { fixtures.deleteLastPathComponent() }
+    fixtures.appendPathComponent("Analysis/Traktor-DJ-1x/fixtures")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appendingPathComponent("clock.wav")
+    func install(_ fixture: String) throws {
+        try Data(contentsOf: fixtures.appendingPathComponent(fixture)).write(to: source, options: .atomic)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1000)], ofItemAtPath: source.path)
+    }
+    try install("clock-a-120.wav")
+    let provider = DirectNativeLibrary(url: source)
+    let model = try ReplicaModel(
+        root: root.appendingPathComponent("Library"), playback: PlaybackController(offline: true),
+        musicLibraryProvider: provider)
+    let service = try await model.service
+    let started = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    let busy = Task { await service.holdLibraryForPlaybackCheck(started: started.continuation, release: release) }
+    for await _ in started.stream { break }
+    func pending(replacing previous: AudioAnalysis? = nil) async throws -> Track {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        while clock.now < deadline {
+            if let preview = model.pendingNativeWaveforms[.a], preview.analysis.waveform != previous?.waveform {
+                return preview
+            }
+            try await clock.sleep(for: .milliseconds(2))
+        }
+        throw CancellationError()
+    }
+
+    model.loadNativeMusic(provider.item, deck: .a)
+    let original = try await pending()
+    let previous = WaveformView(track: original, grid: nil, centerFrame: 0, visibleSeconds: 8, pendingOpening: true)
+    let previousKey = try #require(previous.indexRequest)
+    let indexes = WaveformIndexes()
+    let oldIndex = await indexes.load(original.analysis, nativeFingerprint: original.nativeAudioFingerprint)
+    #expect(indexes.readyIndex(for: previousKey) != nil)
+
+    try install("clock-b-120.wav")
+    model.loadNativeMusic(provider.item, deck: .a)
+    let replacement = try await pending(replacing: original.analysis)
+    try #require(replacement.analysis.contentSHA256 == original.analysis.contentSHA256)
+    try #require(replacement.analysis.frameCount == original.analysis.frameCount)
+    try #require(replacement.analysis.waveform.count == original.analysis.waveform.count)
+    let fingerprint = try #require(replacement.nativeAudioFingerprint)
+    #expect(fingerprint != original.nativeAudioFingerprint)
+    #expect(model.loaded[.a] == nil)
+    let next = WaveformView(track: replacement, grid: nil, centerFrame: 0, visibleSeconds: 8, pendingOpening: true)
+    let nextKey = try #require(next.indexRequest)
+    #expect(previous != next)
+    #expect(previousKey != nextKey)
+    #expect(indexes.readyIndex(for: nextKey) == nil)
+    let firstDraw = WaveformIndexes.visible(
+        replacement.analysis, nativeFingerprint: fingerprint, prepared: (previousKey, oldIndex), readyIndexes: indexes)
+    let warmed = await indexes.load(replacement.analysis, nativeFingerprint: fingerprint)
+    let expected = WaveformRangeIndex(replacement.analysis.waveform)
+    for bin in replacement.analysis.waveform.indices {
+        let extent = expected.extent(from: bin, to: bin + 1)
+        #expect(firstDraw.extent(from: bin, to: bin + 1) == extent)
+        #expect(warmed.extent(from: bin, to: bin + 1) == extent)
+    }
+
+    release.signal()
+    #expect(await busy.value)
+    await model.flushWrites()
+    #expect(model.track(.a)?.nativePlaybackIdentity == replacement.analysis.contentSHA256)
+    #expect(model.playback.core.snapshot()?.a.phase == .ready)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func registeredMusicCanStartWhileTheLibraryIsBusy() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }

@@ -1163,7 +1163,7 @@ struct DeckRailButtonStyle: ButtonStyle {
 
 struct WaveformView: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        WaveformIndexKey(lhs.track.analysis) == WaveformIndexKey(rhs.track.analysis)
+        WaveformIndexKey(lhs.track) == WaveformIndexKey(rhs.track)
             && lhs.track.analysis.frameCount == rhs.track.analysis.frameCount
             && lhs.track.analysis.sampleRate == rhs.track.analysis.sampleRate
             && lhs.track.analysis.waveformDecodedFrames == rhs.track.analysis.waveformDecodedFrames
@@ -1245,7 +1245,7 @@ struct WaveformView: View, Equatable {
         if pendingOpening, centerFrame == 0, WaveformIndexes.coversOpening(track.analysis, visibleSeconds: visibleSeconds) {
             return nil
         }
-        return WaveformIndexKey(track.analysis)
+        return WaveformIndexKey(track)
     }
     var body: some View {
         let request = indexRequest
@@ -1268,7 +1268,8 @@ struct WaveformView: View, Equatable {
                     in: &context, size: size, scale: scale, regions: regions)
             } else if !a.waveform.isEmpty {
                 let index = WaveformIndexes.visible(
-                    a, prepared: request == nil ? nil : prepared, snapshots: snapshotIndexes,
+                    a, nativeFingerprint: track.nativeAudioFingerprint, prepared: request == nil ? nil : prepared,
+                    snapshots: snapshotIndexes,
                     readyIndexes: request == nil ? nil : .shared)
                 WaveformView.draw(
                     WaveformLayers(
@@ -1298,7 +1299,7 @@ struct WaveformView: View, Equatable {
                 if prepared != nil { prepared = nil }
                 return
             }
-            let index = await WaveformIndexes.shared.load(track.analysis)
+            let index = await WaveformIndexes.shared.load(track.analysis, nativeFingerprint: track.nativeAudioFingerprint)
             guard !Task.isCancelled else { return }
             prepared = (key, index)
         }
@@ -1475,7 +1476,8 @@ extension ReplicaView {
         var indexes: [WaveformIndexKey: WaveformRangeIndex] = [:]
         for deck in DeckID.primary {
             if let track = model.track(deck) {
-                indexes[WaveformIndexKey(track.analysis)] = await WaveformIndexes.shared.load(track.analysis)
+                indexes[WaveformIndexKey(track)] = await WaveformIndexes.shared.load(
+                    track.analysis, nativeFingerprint: track.nativeAudioFingerprint)
             }
         }
         let collection =

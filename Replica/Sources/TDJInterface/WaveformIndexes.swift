@@ -21,8 +21,17 @@ struct WaveformIndexKey: Hashable, Sendable {
     let frameCount: Int64
     let sampleRate: Double
     let count: Int
-    init(_ analysis: AudioAnalysis) {
-        content = analysis.contentSHA256
+
+    init(_ track: Track) {
+        self.init(track.analysis, nativeFingerprint: track.nativeAudioFingerprint)
+    }
+
+    init(_ analysis: AudioAnalysis, nativeFingerprint: String? = nil) {
+        if let nativeFingerprint, analysis.configurationID.hasPrefix("native-") {
+            content = analysis.contentSHA256 + ":" + nativeFingerprint
+        } else {
+            content = analysis.contentSHA256
+        }
         implementation = analysis.implementation
         configuration = analysis.configurationID
         binFrames = analysis.waveformFramesPerBin
@@ -47,10 +56,10 @@ actor WaveformIndexes {
     }
 
     nonisolated static func visible(
-        _ analysis: AudioAnalysis, prepared: (WaveformIndexKey, WaveformRangeIndex)?,
+        _ analysis: AudioAnalysis, nativeFingerprint: String? = nil, prepared: (WaveformIndexKey, WaveformRangeIndex)?,
         snapshots: [WaveformIndexKey: WaveformRangeIndex] = [:], readyIndexes: WaveformIndexes? = nil
     ) -> WaveformRangeIndex {
-        let key = WaveformIndexKey(analysis)
+        let key = WaveformIndexKey(analysis, nativeFingerprint: nativeFingerprint)
         if let index = snapshots[key] { return index }
         if let prepared, prepared.0 == key {
             return prepared.1
@@ -97,8 +106,8 @@ actor WaveformIndexes {
     nonisolated func readyIndex(for key: WaveformIndexKey) -> WaveformRangeIndex? {
         cache.withLockIfAvailable { $0.indexes[key] } ?? nil
     }
-    func load(_ analysis: AudioAnalysis) async -> WaveformRangeIndex {
-        let key = WaveformIndexKey(analysis)
+    func load(_ analysis: AudioAnalysis, nativeFingerprint: String? = nil) async -> WaveformRangeIndex {
+        let key = WaveformIndexKey(analysis, nativeFingerprint: nativeFingerprint)
         if let result = cache.withLock({ $0.indexes[key] }) {
             return result
         }

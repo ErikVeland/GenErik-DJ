@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, waveform index identity.** A replacement Music opening now draws its own bins even if its source revision stays the same. The revised key kept the peer loop exact across 32 private loads. Headphone cue timing remains open. [R1377](r1377-native-waveform-index.md)
+
 **22 December, live section ownership.** The playing deck keeps its own section colours and edits when Music replaces the recording under the same ID. The private replay kept the peer audio exact across 64 loads. Dismissal cues still missed the response deadline. [R1376](r1376-live-arrangement-source.md)
 
 **22 December, saved arrangement recovery.** [R1375](r1375-arrangement-source-recovery.md) saves verified replacement sections when the older section file belongs to different audio. The private replay reopened 152 arrangements and kept the other recording's file in recovery.

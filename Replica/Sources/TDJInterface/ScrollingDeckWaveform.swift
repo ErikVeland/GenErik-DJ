@@ -222,7 +222,7 @@ private struct WaveformTileOffset: ViewModifier {
     @State private var cache = WaveformRasterWindow()
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.track.id == rhs.track.id && WaveformIndexKey(lhs.track.analysis) == WaveformIndexKey(rhs.track.analysis)
+        lhs.track.id == rhs.track.id && WaveformIndexKey(lhs.track) == WaveformIndexKey(rhs.track)
             && lhs.track.analysis.waveformDecodedFrames == rhs.track.analysis.waveformDecodedFrames
             && lhs.band?.maximum == rhs.band?.maximum && lhs.band?.frameCount == rhs.band?.frameCount
             && lhs.sections == rhs.sections && lhs.grid == rhs.grid && lhs.map == rhs.map && lhs.size == rhs.size
@@ -233,7 +233,7 @@ private struct WaveformTileOffset: ViewModifier {
         let analysis = track.analysis
         let usableBand = band.flatMap { $0.frameCount == analysis.frameCount ? $0 : nil }
         let configuration = WaveformRasterWindow.Configuration(
-            analysis: WaveformIndexKey(analysis), decodedFrames: analysis.waveformDecodedFrames,
+            analysis: WaveformIndexKey(track), decodedFrames: analysis.waveformDecodedFrames,
             bandMaximum: usableBand?.maximum, sections: sections, size: size, scale: max(1, displayScale), span: tile.span)
         let request = WaveformRasterWindow.Request(configuration: configuration, index: tile.index, loopStart: loopStart)
         let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: configuration.scale)
@@ -260,7 +260,7 @@ private struct WaveformTileOffset: ViewModifier {
                 guard snapshotIndexes.isEmpty else { return }
                 let window = tile.preparationWindow(loopStart: loopStart)
                 cache.retain(window, configuration: configuration)
-                let index = await WaveformIndexes.shared.load(analysis)
+                let index = await WaveformIndexes.shared.load(analysis, nativeFingerprint: track.nativeAudioFingerprint)
                 let source = WaveformRasterSource(index: index, framesPerBin: analysis.waveformFramesPerBin,
                                                   band: usableBand, decodedFrames: analysis.waveformDecodedFrames,
                                                   sections: sections)

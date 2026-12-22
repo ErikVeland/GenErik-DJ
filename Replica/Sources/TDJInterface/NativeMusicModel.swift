@@ -858,6 +858,7 @@ extension ReplicaModel {
                             mediaFilename: opening.analysis.contentSHA256 + ".native", analysis: opening.analysis)
                         preview.nativeLibraryOnly = true
                         preview.musicLibrarySources = [item.source]
+                        preview.nativeAudioFingerprint = opening.audioFingerprint
                         pendingNativeWaveforms[deck] = preview
                     }
                     revealDeck(for: libraryPresentation)
