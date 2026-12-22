@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, waveform draws.** [R1348](r1348-waveform-canvas-handoff.md) tracked the first non-empty Canvas draw. In the three immediate first loads, the opening waited about 21 to 25 ms for the main actor.
+
 **22 December, live dismissal transaction.** [R1347](r1347-live-dismissal-transaction.md) set aside the animation transaction trial. The expanded-browser first callback took longer in three of four pairs. All 48 loads kept the exact waveform and peer audio.
 
 **22 December, replay thread states.** [R1346](r1346-replay-thread-states.md) tied 13.91 ms of a 55.26 ms trial gap to preemption. The current build spent 16.53 ms on CPU in its 18.29 ms first cue wait. The earlier 100.73 ms gap remains open.
