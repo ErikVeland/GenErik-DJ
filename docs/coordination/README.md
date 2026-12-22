@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, replay thread states.** [R1346](r1346-replay-thread-states.md) tied 13.91 ms of a 55.26 ms trial gap to preemption. The current build spent 16.53 ms on CPU in its 18.29 ms first cue wait. The earlier 100.73 ms gap remains open.
+
 **22 December, layer work after commit.** [R1345](r1345-post-commit-layer-work.md) found graph, layout or layer work in every sampled stack during three first cue waits. Set aside the combined overview Canvas after the paired timing comparison.
 
 **22 December, tablet layout at transport commit.** [R1344](r1344-tablet-playback-policy.md) removed one extra workspace geometry evaluation after the first commit in all eight paired Mac checks. Late headphone buffers occurred once per 32 loads in each path. Other layout and cue waits remain open.
