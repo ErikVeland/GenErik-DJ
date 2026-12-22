@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**22 December, retained deck drawers.** [R1365](r1365-deck-drawer-content.md) shortened the 28 ms deck handoff with immediate replies. The trial added a late first cue in both 4 ms dismissal pairs. Set aside the trial.
+
 **22 December, cue deadlines during loading.** [R1364](r1364-selection-cue-deadlines.md) found two waits. Of 15 late cues, 11 reached the native queue before the deck load request and four reached it at the transport request. The later waits occurred with immediate Music replies in both browser states. All 64 timed loads preserved the peer loop and exact waveform data.
 
 **22 December, pending section layer.** [R1363](r1363-pending-section-canvas.md) shortened the first native cue wait in four dismissal pairs. Both first headphone cues missed the Mac deadline with the browser already closed. Set aside the trial.
