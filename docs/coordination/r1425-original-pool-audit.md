@@ -32,11 +32,13 @@ The catalogue has 7,208 entries. The saved library resolves 6,088 to 5,973 of it
 | Selected key available | 5,895 | 5,903 |
 | Full waveform reopened | 1 | 100 |
 | Usable arrangement | 1 | 1,856 |
-| Actionable cue | 0 saved | 1,829 after cue calculation |
+| Actionable cue | 0 saved | 1,868 after cue calculation |
 
 All 1,540 separate rhythm replies passed exact identity and coverage checks. One duplicated an embedded result. The adoption rules changed one automatic grid and preserved the protected grids and corrected keys. The two gaps identified in [R1230](r1230-unlisted-audio.md) remain open.
 
-The current resolver used 99 version 8 replies and migrated 1,756 version 6 replies. The existing local cache adds one arrangement. The arrangements contain 22,060 sections. The cue calculation found an actionable cue for 17 recordings before section cues ran and for 1,829 afterwards.
+The current resolver used 99 version 8 replies and migrated 1,756 version 6 replies. The existing local cache adds one arrangement. The arrangements contain 22,060 sections. The cue calculation found an actionable cue for 17 recordings before section cues ran and for 1,868 afterwards.
+
+[R1426](r1426-priority-crate-replay.md) reran the cue audit with the same allocator the app uses when it saves a reply. It also checked crate totals against the expanded set of waveform files. The tables include those corrections.
 
 The test matched waveform filenames to saved references and checked the transfer digests. The current reader reopened and verified all 100 distinct cache files. Eighty recordings had all measured preparation components with no automatic bar analysis pending. Musical accuracy and offline playback still need separate checks.
 
@@ -47,7 +49,7 @@ The counts use the saved catalogue entries. An entry can lack several components
 | Crate | Entries | Registered | Full waveform | Usable arrangement | Actionable cue |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | H&D 00 Floor Run | 59 | 47 | 47 | 47 | 47 |
-| FNAF 00 Floor Run | 68 | 52 | 0 | 52 | 51 |
+| FNAF 00 Floor Run | 68 | 52 | 52 | 52 | 52 |
 | FNAF Priority Requests | 25 | 10 | 10 | 10 | 10 |
 
 All registered entries in the three crates have a valid current rhythm result after replay. One registered entry in FNAF 00 Floor Run lacks a grid. Across the three crates, 11 registered entries lack a selected key.

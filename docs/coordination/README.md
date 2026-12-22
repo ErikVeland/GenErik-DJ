@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, priority crate replay.** The app reopened full waveforms, rhythm, arrangements and actionable cues for all 99 matching saved registrations. The same checks passed for 39 simulated registrations in the older fixture. [R1426](r1426-priority-crate-replay.md)
+
 **23 December, private analysis archive.** All 93,624 plan payloads passed exact identity and full rhythm checks. The saved library replay reopened 100 full waveforms and resolved 1,856 arrangements. [R1425](r1425-original-pool-audit.md)
 
 **23 December, waveform section paint.** Limiting colour regions cut the isolated opening render CPU and preserved every sampled pixel. Both early selection comparisons reached the first callback and full waveform later. Keep the current paint path. [R1424](r1424-waveform-section-coverage.md)
