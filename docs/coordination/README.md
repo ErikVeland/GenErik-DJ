@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, browser header close.** The header releases straight to the closed stop in one geometry update. The private comparison verified the release during eight held Music loads. All 48 ordinary mix loads kept peer audio exact. [R1413](r1413-browser-header-close.md)
+
 **23 December, headphone cue delivery.** All 24 partly open Mac loads missed the cue deadline before the native queue, across all three delivery routes. All 48 private mix loads kept peer audio exact. [R1412](r1412-cue-run-loop-replay.md)
 
 **23 December, Music waveform colours.** The first waveform uses the selected palette while the track loads. Both pending header states passed the Mac render check. All 32 private mix loads kept peer audio exact. [R1411](r1411-pending-waveform-colours.md)

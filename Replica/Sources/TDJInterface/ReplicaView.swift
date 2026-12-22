@@ -70,6 +70,13 @@ private let surface = PerformancePalette.panel
         panel.cancelDrag()
         return true
     }
+
+    func finishHeaderPull(close: Bool) -> Bool {
+        guard close else { return cancelDrag(from: .header) }
+        guard dragOwner == .header else { return false }
+        panel.setPresented(false)
+        return true
+    }
 }
 
 // Keep the browser actions stable as the surrounding workspace moves.
@@ -89,8 +96,7 @@ private let surface = PerformancePalette.panel
             beginHeaderPull: isPhone ? nil : { library.beginDrag(from: .header) },
             updateHeaderPull: { library.updateDrag(translation: -$0, from: .header) },
             finishHeaderPull: { close in
-                if library.cancelDrag(from: .header), close {
-                    library.panel.setPresented(false)
+                if library.finishHeaderPull(close: close), close {
                     model.browserVisible = false
                 }
             }

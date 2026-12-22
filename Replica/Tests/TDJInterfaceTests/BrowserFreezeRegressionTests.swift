@@ -13,6 +13,20 @@ final class BrowserFreezeCounter: @unchecked Sendable {
     var value: Int { lock.withLock { count } }
 }
 
+@MainActor final class BrowserPanelWriteLog {
+    private(set) var previousHeights: [Double] = []
+
+    func watch(_ library: WorkspaceLibrary) {
+        withObservationTracking { _ = library.panel.extent } onChange: { [weak self, weak library] in
+            MainActor.assumeIsolated {
+                guard let self, let library else { return }
+                self.previousHeights.append(library.panel.extent)
+                self.watch(library)
+            }
+        }
+    }
+}
+
 @MainActor func browserFreezeFixture() async throws -> (ReplicaModel, URL) {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
@@ -112,9 +126,30 @@ final class BrowserFreezeCounter: @unchecked Sendable {
 
     library.updateDrag(translation: -180, from: .header)
     #expect(!library.cancelDrag(from: .header))
+    #expect(!library.finishHeaderPull(close: true))
     #expect(library.panel.isDragging && library.panel.extent == original - 40)
     #expect(library.endDrag(velocity: 0, from: .handle) == false)
     #expect(!library.panel.isDragging && library.panel.extent == original - 40)
+}
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func browserHeaderReleasePublishesOneHeight(close: Bool, pastClosed: Bool) throws {
+    let library = WorkspaceLibrary()
+    library.panel.updateViewport(width: 1112, height: 774, presented: true)
+    let openHeight = library.panel.extent
+    try #require(library.beginDrag(from: .header))
+    library.updateDrag(translation: pastClosed ? -openHeight - 12 : -80, from: .header)
+    let pulledHeight = library.panel.extent
+    let writes = BrowserPanelWriteLog()
+    writes.watch(library)
+
+    try #require(library.finishHeaderPull(close: close))
+    #expect(writes.previousHeights == [pulledHeight])
+    #expect(library.isAtClosedStop == close)
+    #expect(!library.panel.isDragging)
+    #expect(library.panel.extent == (close ? 0 : openHeight))
+    library.panel.setPresented(true)
+    #expect(library.panel.extent == openHeight)
 }
 
 @Test(arguments: [false, true]) @MainActor
