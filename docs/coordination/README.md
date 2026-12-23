@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, deck expansion after dismissal.** Deferring expansion to the next display callback reduced the worst repeat display gap in all four Mac comparisons. The slowest repeat full waveform took longer in all four. All 32 timed loads kept peer audio exact. The trial was removed. [R1496](r1496-frame-aligned-deck-resize.md)
+
 **24 December, internal deck placement.** Direct placement matched all 22 workspace and raster captures. The slowest repeat cue improved in two comparisons and took longer in two. All 32 loads kept peer audio exact. Keep the current deck stack. [R1495](r1495-deck-region-placement.md)
 
 **24 December, isolate each deck resize.** Holding both deck heights during dismissal shortened the slowest repeat cue by 2.00 to 17.79 ms in four matched Mac comparisons. Holding either deck alone gave mixed results. All 64 loads kept peer audio exact. [R1494](r1494-isolate-deck-resize.md)
