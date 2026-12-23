@@ -1430,6 +1430,7 @@ extension EnvironmentValues {
     var trackLoaderFeedback = false
     var selectionID: String? = nil
     var phase: (DeckID) -> PlaybackPhase = { _ in .empty }
+    var pulse: (DeckID) -> Double = { _ in 0 }
     let load: (DeckID) -> Void
     @State private var gesture = LoadSliderGestureSession()
     @State private var detent = LoadSliderDetent()
@@ -1496,7 +1497,7 @@ extension EnvironmentValues {
                         }.onEnded { value in
                             let deck = isEnabled && !ignoreUntilRelease && panelPresented ? handle(.ended, at: value.location) : nil
                             cancelContact(untilRelease: false, animated: usesSpringTravel && gesture.offset != 0)
-                            if let deck { load(deck) }
+                            if let deck, !phase(deck).active { load(deck) }
                         })
                 }
             }.onChange(of: dragging) { _, active in if !active { cancelContact(untilRelease: false) } }.onChange(
@@ -1508,20 +1509,20 @@ extension EnvironmentValues {
             }.accessibilityLabel(
                 "Load track. Drag up for deck \(targets.upper.rawValue.uppercased()) or down for deck \(targets.lower.rawValue.uppercased())."
             ).accessibilityValue(
-                warning.map { deck in
+                Text([targets.upper, targets.lower].filter { phase($0).active }.map { deck in
                     let name = deck.rawValue.uppercased()
-                    return phase(deck) == .queued ? Text("Deck \(name) is queued to play") : Text("Deck \(name) is playing")
-                } ?? Text("")
+                    return phase(deck) == .queued ? "Deck \(name) is queued and protected" : "Deck \(name) is playing and protected"
+                }.joined(separator: ". "))
             ).accessibilityAction(named: "Load deck \(targets.upper.rawValue.uppercased())") {
-                if panelPresented && acceptsNewContacts { load(targets.upper) }
+                if panelPresented && acceptsNewContacts && !phase(targets.upper).active { load(targets.upper) }
             }.accessibilityAction(named: "Load deck \(targets.lower.rawValue.uppercased())") {
-                if panelPresented && acceptsNewContacts { load(targets.lower) }
+                if panelPresented && acceptsNewContacts && !phase(targets.lower).active { load(targets.lower) }
             }.onDisappear { cancelContact() }
     }
     private func targetLabel(_ deck: DeckID, direction: DeckID, warning: DeckID?) -> some View {
         let warns = gesture.armedDeck == direction && warning == deck
-        return Text(deck.rawValue.uppercased()).font(.system(size: tall ? 28 : 9, weight: .heavy))
-            .foregroundStyle(gesture.armedDeck == direction ? PerformancePalette.cyan : Color(white: tall ? 0.45 : 0.88))
+        return LoadDeckLetter(deck: deck, tall: tall, armed: gesture.armedDeck == direction,
+                              phase: phase, pulse: pulse)
             .frame(height: tall ? TallLoadSliderMetrics.labelHeight : nil)
             .overlay(alignment: .trailing) {
                 if warns {
@@ -2696,5 +2697,25 @@ enum RecordingOutputIndicator {
         var index = 0
         while index < 4 && !grid.isDownbeat(beat - index) { index += 1 }
         return index % 4 + 1
+    }
+}
+
+/// Only the active letter observes the changing playhead; the browser and loader do not tick.
+@MainActor private struct LoadDeckLetter: View {
+    let deck: DeckID
+    let tall: Bool
+    let armed: Bool
+    let phase: (DeckID) -> PlaybackPhase
+    let pulse: (DeckID) -> Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let state = phase(deck)
+        let strength = state == .playing && !reduceMotion ? pulse(deck) : 1
+        let color = state.active
+            ? PerformancePalette.protectedOrange.opacity(LibraryDeckBeat.protectionOpacity(phase: state, strength: strength, reduceMotion: reduceMotion))
+            : (armed ? PerformancePalette.cyan : Color(white: tall ? 0.45 : 0.88))
+        Text(deck.rawValue.uppercased()).font(.system(size: tall ? 28 : 9, weight: .heavy))
+            .foregroundStyle(color)
     }
 }

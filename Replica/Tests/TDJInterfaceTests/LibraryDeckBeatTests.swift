@@ -24,3 +24,24 @@ import Testing
     #expect(LibraryDeckBeat.pulse(phase: .playing, sourceFrame: 30_000, timing: BeatTiming(fixed: fixed)) < 0.10)
     #expect(LibraryDeckBeat.pulse(phase: .playing, sourceFrame: .nan, timing: flex) == 0)
 }
+
+@Test func protectedLoadLetterUsesBeatPulseAndHonoursReducedMotion() {
+    #expect(LibraryDeckBeat.protectionOpacity(phase: .playing, strength: 1, reduceMotion: false) == 1)
+    #expect(LibraryDeckBeat.protectionOpacity(phase: .playing, strength: 0, reduceMotion: false) == 0.48)
+    #expect(LibraryDeckBeat.protectionOpacity(phase: .queued, strength: 0, reduceMotion: false) == 1)
+    #expect(LibraryDeckBeat.protectionOpacity(phase: .playing, strength: 0, reduceMotion: true) == 1)
+    for phase: PlaybackPhase in [.empty, .ready, .paused, .ended] {
+        #expect(LibraryDeckBeat.protectionOpacity(phase: phase, strength: 1, reduceMotion: false) == 0)
+    }
+}
+
+@Test(arguments: [640.0, 960, 1300])
+func selectedPlaylistReservesRoomForTheSameTrackDetail(width: Double) {
+    let before = PlaylistBrowserColumns(available: width, showsDetail: false)
+    #expect(before.detail == 0)
+    #expect(before.playlists == before.songs)
+    let selected = PlaylistBrowserColumns(available: width, showsDetail: true)
+    #expect(selected.detail > 0 && selected.songs == selected.detail)
+    #expect(abs(selected.playlists + selected.songs + selected.detail - width) < 0.001)
+    #expect(selected.playlists < before.playlists)
+}

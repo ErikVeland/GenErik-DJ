@@ -283,8 +283,15 @@ struct BrowserView: View {
                     } else if displayedSection == .history {
                         HistoryBrowser(model: model)
                     } else if displayedSection == .playlists {
-                        playlistColumn.frame(width: available / 2).clipped()
-                        listColumn.frame(width: available / 2).clipped()
+                        let showDetail = currentSelection != nil && !layout.detailHidden
+                        let columns = PlaylistBrowserColumns(available: available, showsDetail: showDetail)
+                        playlistColumn.frame(width: columns.playlists).clipped()
+                        listColumn.frame(width: columns.songs).clipped()
+                        if showDetail {
+                            LibraryPaneContent { detailPane(width: columns.detail, height: geometry.size.height) }
+                                .frame(width: columns.detail, height: geometry.size.height, alignment: .topLeading)
+                                .clipped()
+                        }
                     } else {
                         if !hasSearchQuery && (!layout.categoriesHidden || layout.categoryOffset > 0) {
                             categoryColumn.frame(width: categoryWidth).offset(
@@ -504,7 +511,7 @@ struct BrowserView: View {
                     }
                 case .load(let deck):
                     guard let selected = entry(at: selectedIndex() ?? 0) else { continue }
-                    model.loadLibraryEntry(selected, deck: deck)
+                    model.loadLibraryEntry(selected, deck: deck, revealImmediately: displayedSection == .playlists)
                 case .prepare(let top):
                     guard let selected = entry(at: selectedIndex() ?? 0) else { continue }
                     model.enqueue(selected.id, atStart: top)
@@ -583,12 +590,8 @@ struct BrowserView: View {
             }
             if let targets = options.loadTargets {
                 Menu {
-                    Button("Load to deck \(targets.upper.rawValue.uppercased())") {
-                        model.loadLibraryEntry(entry, deck: targets.upper)
-                    }
-                    Button("Load to deck \(targets.lower.rawValue.uppercased())") {
-                        model.loadLibraryEntry(entry, deck: targets.lower)
-                    }
+                    BrowserDeckLoadMenuItem(model: model, deck: targets.upper, entry: entry, revealImmediately: true)
+                    BrowserDeckLoadMenuItem(model: model, deck: targets.lower, entry: entry, revealImmediately: true)
                 } label: {
                     Image(systemName: "arrow.down.to.line").frame(width: 44, height: 44)
                 }.accessibilityLabel("Load \(entry.title)")
@@ -732,6 +735,10 @@ extension BrowserView {
                 loading: groupSourceLoading, counts: playlistCounts
             ) { chosen in
                 guard let chosen else { return }
+                if group != chosen.id {
+                    selectedEntry = nil
+                    model.selectedTrackID = nil
+                }
                 panes.open(group: chosen.id)
                 selectSort(nil)
             }.padding(.horizontal, 10).padding(.top, 8)
@@ -1085,10 +1092,11 @@ extension BrowserView {
             if !layout.tallLoader { detailPrepButton(entry) }
             LoadSlider(
                 tall: layout.tallLoader, trackLoaderFeedback: true, selectionID: entry?.id,
-                phase: { model.controlDisplay[$0].phase }
+                phase: { model.controlDisplay[$0].phase },
+                pulse: { model.libraryLoadBeatPulse($0) }
             ) { deck in
                 guard let entry, model.selectedTrackID == entry.id, model.allowsCoverSuggestionLoad(on: deck) else { return }
-                model.loadLibraryEntry(entry, deck: deck)
+                model.loadLibraryEntry(entry, deck: deck, revealImmediately: displayedSection == .playlists)
             }.disabled(entry?.canLoad != true).layoutPriority(1)
         }.padding(.leading, BrowserDetailHeaderLayout.leadingInset)
             .padding(.trailing, BrowserDetailHeaderLayout.trailingInset)
@@ -1323,5 +1331,32 @@ extension EnvironmentValues {
     var snapshotCollectionProjection: CollectionProjection? {
         get { self[SnapshotCollectionProjectionKey.self] }
         set { self[SnapshotCollectionProjectionKey.self] = newValue }
+    }
+}
+
+/// Selected playlist tracks use the same detail and recommendation pane as Songs.
+struct PlaylistBrowserColumns: Equatable {
+    let playlists: Double
+    let songs: Double
+    let detail: Double
+
+    init(available: Double, showsDetail: Bool) {
+        let width = max(0, available)
+        playlists = showsDetail ? min(180, width * 0.15) : width / 2
+        detail = showsDetail ? (width - playlists) / 2 : 0
+        songs = max(0, width - playlists - detail)
+    }
+}
+
+@MainActor struct BrowserDeckLoadMenuItem: View {
+    let model: ReplicaModel
+    let deck: DeckID
+    let entry: LibraryBrowserEntry
+    let revealImmediately: Bool
+
+    var body: some View {
+        Button("Load to deck \(deck.rawValue.uppercased())") {
+            model.loadLibraryEntry(entry, deck: deck, revealImmediately: revealImmediately)
+        }.disabled(model.controlDisplay[deck].phase.active || !model.allowsCoverSuggestionLoad(on: deck))
     }
 }

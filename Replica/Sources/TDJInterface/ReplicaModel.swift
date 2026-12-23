@@ -2035,18 +2035,19 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     public func load(
-        trackID: String, deck: DeckID, sourceURL: URL? = nil, nativeMetadata: MusicLibraryImportMetadata? = nil
+        trackID: String, deck: DeckID, sourceURL: URL? = nil, nativeMetadata: MusicLibraryImportMetadata? = nil,
+        revealImmediately: Bool = false
     ) {
         // Use the Music loader's live deck check before the first layout.
         if sourceURL == nil, let track = storedLibrary.track(id: trackID), track.nativeLibraryOnly == true,
             let item = musicLibraryCatalog?.firstDownload(matching: track.musicLibrarySources ?? [])
         {
-            loadNativeMusic(item, deck: deck)
+            loadNativeMusic(item, deck: deck, revealImmediately: revealImmediately)
             return
         }
         _ = loadPreparedTrack(
             trackID: trackID, deck: deck, sourceURL: sourceURL, nativeMetadata: nativeMetadata, nativeLoadOwner: nil,
-            libraryPresentation: currentLibraryLoadPresentation())
+            libraryPresentation: currentLibraryLoadPresentation(), revealImmediately: revealImmediately)
     }
 
     func cloneTrackDeck(to deck: DeckID) {
@@ -2119,7 +2120,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         nativeLoadOwner: UUID?, preparedAsset: PCMAsset? = nil, opening: NativePlaybackOpening? = nil,
         cloneSource: PCMAsset? = nil, sourceFrame: Double = 0,
         libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false,
-        onFailure: (@MainActor (Error) -> Void)? = nil
+        revealImmediately: Bool = false, onFailure: (@MainActor (Error) -> Void)? = nil
     ) -> Task<Void, Never>? {
         if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadPreflightStarted") }
         cancelCloudSyncForPlayback()
@@ -2130,7 +2131,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             return nil
         }
         if sourceURL == nil, nativeLoadOwner == nil, cloneSource == nil, needsNativePlaybackSource(track) {
-            return loadNativeTrack(track, deck: deck, libraryPresentation: libraryPresentation, recalling: recalling)
+            return loadNativeTrack(track, deck: deck, libraryPresentation: libraryPresentation, recalling: recalling,
+                                   revealImmediately: revealImmediately)
         }
         if let nativeMetadata {
             if !nativeMetadata.title.isEmpty { track.title = nativeMetadata.title }
@@ -2233,7 +2235,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let event = PerformanceEvent(
             sessionID: sessionID, kind: .load, timestamp: Date(), fromTrackID: loaded[deck.opposite],
             toTrackID: trackID)
-        if nativeLoadOwner == nil { publishLoadPresentation() }
+        if nativeLoadOwner == nil {
+            publishLoadPresentation()
+            if revealImmediately && !recalling { revealDeck(for: libraryPresentation) }
+        }
         if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadIntentInstalled") }
         let previous = playbackLoads
         let loadTask = Task(priority: recalling ? .utility : nil) {

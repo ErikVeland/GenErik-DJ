@@ -1723,8 +1723,8 @@ func replacementDeckKeepsSectionsWithTheOriginalRecording(warm: Bool) async thro
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true]) @MainActor
-func expandedBrowserDismissesImmediatelyAndPendingViewSurvivesHeldTransport(reopen: Bool) async throws {
+@Test(arguments: [false, true], [false, true]) @MainActor
+func expandedBrowserDismissesImmediatelyAndPendingViewSurvivesHeldTransport(reopen: Bool, playlist: Bool) async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }
     let opening = AsyncStream<Void>.makeStream()
@@ -1738,7 +1738,7 @@ func expandedBrowserDismissesImmediatelyAndPendingViewSurvivesHeldTransport(reop
     let library = WorkspaceLibrary()
     model.activeLibraryWorkspace = library
     library.panel.updateViewport(width: 1112, height: 774, presented: false)
-    library.panel.present(fullyExpanded: true)
+    library.panel.present(fullyExpanded: !playlist)
     let dismissals = BrowserFreezeCounter()
     let subscription = model.browserLoadDismissals.sink {
         dismissals.increment()
@@ -1746,9 +1746,9 @@ func expandedBrowserDismissesImmediatelyAndPendingViewSurvivesHeldTransport(reop
     }
     defer { subscription.cancel() }
     let entry = LibraryBrowserEntry(nativeItem: provider.item, track: nil)
-    model.showLibrary(fullyExpanded: true)
+    model.showLibrary(fullyExpanded: !playlist)
     model.selectedTrackID = entry.id
-    model.loadLibraryEntry(entry, deck: .a)
+    model.loadLibraryEntry(entry, deck: .a, revealImmediately: playlist)
     #expect(!model.browserVisible && library.panel.isAtClosedStop && dismissals.value == 1)
     #expect(model.pendingNativeSelection[.a]?.id == provider.item.id)
     #expect(model.loaded[.a] == nil)

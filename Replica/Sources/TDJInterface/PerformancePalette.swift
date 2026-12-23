@@ -9,6 +9,7 @@ enum PerformancePalette {
     static let frame = Color(red: 0.19, green: 0.205, blue: 0.22)
     static let raised = Color(red: 0.235, green: 0.25, blue: 0.27)
     static let sunken = Color(red: 0.07, green: 0.075, blue: 0.08)
+    static let protectedOrange = Color(red: 1, green: 0.42, blue: 0)
     static let red = Color(red: 0.93, green: 0.27, blue: 0.22)
     static let syncGreen = Color(red: 0.25, green: 0.86, blue: 0.27)
     static let syncGreenBackground = Color(red: 0.07, green: 0.2, blue: 0.08)

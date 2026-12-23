@@ -2,6 +2,12 @@ import SwiftUI
 import TDJCore
 
 enum LibraryDeckBeat {
+    static func protectionOpacity(phase: PlaybackPhase, strength: Double, reduceMotion: Bool) -> Double {
+        guard phase.active else { return 0 }
+        guard phase == .playing, !reduceMotion else { return 1 }
+        return 0.48 + 0.52 * min(1, max(0, strength.isFinite ? strength : 1))
+    }
+
     static func pulse(phase: PlaybackPhase, sourceFrame: Double, timing: BeatTiming?) -> Double {
         guard phase == .playing, sourceFrame.isFinite, let timing else { return 0 }
         let beat = timing.beat(atFrame: sourceFrame)
@@ -38,5 +44,12 @@ enum LibraryDeckBeat {
             .accessibilityLabel(Text("Deck \(deck.rawValue.uppercased())"))
             .accessibilityValue(playing ? "Playing" : "Not playing")
             .accessibilityHidden(!showsPlayback)
+    }
+}
+
+extension ReplicaModel {
+    func libraryLoadBeatPulse(_ deck: DeckID) -> Double {
+        guard let state = playbackSnapshot?[deck], state.timing != nil else { return 1 }
+        return LibraryDeckBeat.pulse(phase: state.phase, sourceFrame: state.sourceFrame, timing: state.timing)
     }
 }

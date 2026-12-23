@@ -126,12 +126,12 @@ private enum LibraryMatchingSource: String {
 }
 
 extension ReplicaModel {
-    public func loadLibraryEntry(_ entry: LibraryBrowserEntry, deck: DeckID) {
+    public func loadLibraryEntry(_ entry: LibraryBrowserEntry, deck: DeckID, revealImmediately: Bool = false) {
         guard !browserVisible || allowsCoverSuggestionLoad(on: deck) else {
             status = "Choose the idle deck for these recommendations."
             return
         }
-        if BrowserSettings.onlyLoadToOffAirDecks, controlDisplay[deck].phase.active {
+        if controlDisplay[deck].phase.active {
             status = "Deck \(deck.rawValue.uppercased()) is playing. Loading is limited to off-air decks."
             return
         }
@@ -140,13 +140,13 @@ extension ReplicaModel {
             return
         }
         if let item = entry.nativeItem, item.isOnDevice {
-            loadNativeMusic(item, deck: deck)
+            loadNativeMusic(item, deck: deck, revealImmediately: revealImmediately)
         } else if let track = entry.track, track.nativeLibraryOnly != true {
-            load(trackID: track.id, deck: deck, nativeMetadata: entry.nativeItem.map { .init(item: $0) })
+            load(trackID: track.id, deck: deck, nativeMetadata: entry.nativeItem.map { .init(item: $0) }, revealImmediately: revealImmediately)
         } else if let item = entry.nativeItem {
-            loadNativeMusic(item, deck: deck)
+            loadNativeMusic(item, deck: deck, revealImmediately: revealImmediately)
         } else if let track = entry.track {
-            load(trackID: track.id, deck: deck)
+            load(trackID: track.id, deck: deck, revealImmediately: revealImmediately)
         }
     }
 
@@ -868,14 +868,14 @@ extension ReplicaModel {
         }
     }
 
-    public func loadNativeMusic(_ item: MusicLibraryItem, deck: DeckID) {
+    public func loadNativeMusic(_ item: MusicLibraryItem, deck: DeckID, revealImmediately: Bool = false) {
         cancelCloudSyncForPlayback()
-        beginNativeMusicLoad(deck: deck, selection: item, libraryPresentation: currentLibraryLoadPresentation())
+        beginNativeMusicLoad(deck: deck, selection: item, libraryPresentation: currentLibraryLoadPresentation(), revealImmediately: revealImmediately)
     }
 
     @discardableResult private func beginNativeMusicLoad(
         deck: DeckID, selection: MusicLibraryItem? = nil, libraryPresentation: LibraryLoadPresentation? = nil,
-        recalledTrackID: String? = nil, resolve: (@MainActor @Sendable () async -> MusicLibraryItem?)? = nil
+        recalledTrackID: String? = nil, revealImmediately: Bool = false, resolve: (@MainActor @Sendable () async -> MusicLibraryItem?)? = nil
     ) -> Task<Void, Never>? {
         let selectionStage = NativeLoadStage("selection")
         let selectedAt = deck == .b && selection?.isOnDevice == true ? PerformanceHealthRecorder.musicCueClock() : nil
@@ -905,7 +905,7 @@ extension ReplicaModel {
         performanceHealth.markLoad(token, "pendingPublished")
         let immediateExpandedHandoff = activeLibraryWorkspace?.panel.selectedShortcut == .expand
         if !recalling, let selection, selection.isOnDevice,
-            immediateExpandedHandoff || NativeAnalysisPlan.isMix(duration: selection.duration)
+            revealImmediately || immediateExpandedHandoff || NativeAnalysisPlan.isMix(duration: selection.duration)
         {
             // An explicit expanded-browser load shows the pending deck immediately.
             // The audio and verified waveform continue to prepare independently.
@@ -1148,14 +1148,16 @@ extension ReplicaModel {
     }
 
     @discardableResult func loadNativeTrack(
-        _ track: Track, deck: DeckID, libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false
+        _ track: Track, deck: DeckID, libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false,
+        revealImmediately: Bool = false
     ) -> Task<Void, Never>? {
         let sources = track.musicLibrarySources ?? []
         let recalledTrackID = recalling ? track.id : nil
         // Start a known download during the first layout, just like a selection from Music.
         if let item = musicLibraryCatalog?.firstDownload(matching: sources) {
             return beginNativeMusicLoad(
-                deck: deck, selection: item, libraryPresentation: libraryPresentation, recalledTrackID: recalledTrackID)
+                deck: deck, selection: item, libraryPresentation: libraryPresentation, recalledTrackID: recalledTrackID,
+                revealImmediately: revealImmediately)
         }
         let selection = sources.first.map {
             MusicLibraryItem(
@@ -1164,7 +1166,7 @@ extension ReplicaModel {
         }
         return beginNativeMusicLoad(
             deck: deck, selection: selection, libraryPresentation: libraryPresentation,
-            recalledTrackID: recalledTrackID
+            recalledTrackID: recalledTrackID, revealImmediately: revealImmediately
         ) {
             if let item = self.musicLibraryCatalog?.firstDownload(matching: sources) { return item }
             guard recalling, !Task.isCancelled, let refresh = self.musicLibraryRefreshTask else { return nil }

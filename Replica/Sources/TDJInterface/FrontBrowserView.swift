@@ -335,9 +335,7 @@ struct FrontBrowserView: View {
             if displayedSection == .playlists && entry.canLoad && !selecting {
                 Menu {
                     ForEach(fourDecks ? DeckID.allCases : DeckID.primary, id: \.self) { deck in
-                        Button("Load to deck \(deck.rawValue.uppercased())") {
-                            model.loadLibraryEntry(entry, deck: deck)
-                        }
+                        BrowserDeckLoadMenuItem(model: model, deck: deck, entry: entry, revealImmediately: true)
                     }
                 } label: {
                     Image(systemName: "arrow.down.to.line").frame(width: 44, height: 44)
@@ -794,8 +792,9 @@ extension FrontBrowserView {
                         }.disabled(entry == nil).accessibilityLabel("Add to prep list")
                     }
                     Spacer(minLength: 0)
-                    LoadSlider(tall: true, trackLoaderFeedback: true, phase: { model.controlDisplay[$0].phase }) { deck in
-                        if let entry, model.allowsCoverSuggestionLoad(on: deck) { model.loadLibraryEntry(entry, deck: deck) }
+                    LoadSlider(tall: true, trackLoaderFeedback: true, phase: { model.controlDisplay[$0].phase },
+                               pulse: { model.libraryLoadBeatPulse($0) }) { deck in
+                        if let entry, model.allowsCoverSuggestionLoad(on: deck) { model.loadLibraryEntry(entry, deck: deck, revealImmediately: displayedSection == .playlists) }
                     }.environment(\.loadDeckTargets, loadPair).id(
                         entry?.id
                     ).disabled(entry?.canLoad != true).padding(.leading, 14).protectsFrontDeckSwipe()
@@ -904,12 +903,12 @@ extension FrontBrowserView {
                     ForEach(coverLoadButtons, id: \.self) { deck in
                         Button {
                             guard model.allowsCoverSuggestionLoad(on: deck) else { return }
-                            model.loadLibraryEntry(entry, deck: deck)
+                            model.loadLibraryEntry(entry, deck: deck, revealImmediately: displayedSection == .playlists)
                         } label: {
                             Text("Load \(deck.rawValue.uppercased())").font(.caption.weight(.bold)).frame(
                                 minWidth: 60, minHeight: 44
                             ).bevelPanel(cornerRadius: 4)
-                        }.disabled(!entry.canLoad || !model.allowsCoverSuggestionLoad(on: deck)).protectsFrontDeckSwipe().accessibilityLabel(
+                        }.disabled(!entry.canLoad || model.controlDisplay[deck].phase.active || !model.allowsCoverSuggestionLoad(on: deck)).protectsFrontDeckSwipe().accessibilityLabel(
                             "Load \(entry.title) on deck \(deck.rawValue.uppercased())")
                     }
                     Menu {
