@@ -115,7 +115,7 @@ public struct WorkspaceStore: Sendable {
         return try commit(prepared, checkWorkAllowed: checkWorkAllowed)
     }
 
-    fileprivate struct PreparedSave: Sendable {
+    struct PreparedSave: Sendable {
         let originalSchema: Int
         let compact: LibrarySnapshot
         let data: Data
@@ -497,24 +497,55 @@ public actor LibraryService {
     }
 
     /// Publishes the completed waveform if its Music source and preview still match.
-    package func updateNativeWaveform(_ analysis: AudioAnalysis, matching selected: Track) throws -> LibrarySnapshot? {
-        guard let index = library.trackIndex(id: selected.id) else { return nil }
-        let current = library.tracks[index]
-        let preview = current.analysis
-        let binFrames = Int64(preview.waveformFramesPerBin)
-        guard current.hasSameNativePlayback(as: selected),
-            preview.configurationID == selected.analysis.configurationID, preview.waveformDecodedFrames != nil,
-            AnalysisAudioIdentity(preview) == AnalysisAudioIdentity(analysis),
-            analysis.waveformFramesPerBin == preview.waveformFramesPerBin,
-            analysis.configurationID == preview.configurationID + "-waveform", analysis.waveformDecodedFrames == nil,
-            preview.frameCount > 0, binFrames > 0, analysis.waveform.count == 1 + (preview.frameCount - 1) / binFrames
-        else { return nil }
-        var changed = library
-        changed.tracks[index].analysis = preview.replacingWaveform(
-            analysis.waveform, configurationID: analysis.configurationID, frameCount: preview.frameCount, decodedFrames: nil)
-        changed.revision += 1
-        library = try store.save(changed)
-        return library
+    package func updateNativeWaveform(_ analysis: AudioAnalysis, matching selected: Track) async throws -> LibrarySnapshot? {
+        try await updateNativeWaveform(analysis, matching: selected, prepare: { save in try await save() })
+    }
+
+    func updateNativeWaveform(
+        _ analysis: AudioAnalysis, matching selected: Track,
+        prepare: @Sendable (@escaping @Sendable () async throws -> WorkspaceStore.PreparedSave) async throws -> WorkspaceStore.PreparedSave
+    ) async throws -> LibrarySnapshot? {
+        func libraryFileNumber() throws -> UInt64? {
+            let path = store.libraryURL.path
+            guard FileManager.default.fileExists(atPath: path) else { return nil }
+            return try FileManager.default.attributesOfItem(atPath: path)[.systemFileNumber] as? UInt64
+        }
+
+        while true {
+            try Task.checkCancellation()
+            guard let index = library.trackIndex(id: selected.id) else { return nil }
+            let current = library.tracks[index]
+            let preview = current.analysis
+            let binFrames = Int64(preview.waveformFramesPerBin)
+            guard current.hasSameNativePlayback(as: selected),
+                preview.configurationID == selected.analysis.configurationID, preview.waveformDecodedFrames != nil,
+                AnalysisAudioIdentity(preview) == AnalysisAudioIdentity(analysis),
+                analysis.waveformFramesPerBin == preview.waveformFramesPerBin,
+                analysis.configurationID == preview.configurationID + "-waveform", analysis.waveformDecodedFrames == nil,
+                preview.frameCount > 0, binFrames > 0, analysis.waveform.count == 1 + (preview.frameCount - 1) / binFrames
+            else { return nil }
+            let revision = library.revision
+            var changed = library
+            changed.tracks[index].analysis = preview.replacingWaveform(
+                analysis.waveform, configurationID: analysis.configurationID, frameCount: preview.frameCount, decodedFrames: nil)
+            changed.revision += 1
+            let savedLibrary = try libraryFileNumber()
+            let history = try store.playbackHistoryData()
+            let span = AnalysisMeasurement.begin("persistence")
+            defer { span?.finish() }
+            let prepared = try await prepare { [store, changed] in
+                try await Self.sharedSaveWorker.run { check in
+                    try store.prepareSave(changed, sharedAnalysis: true, checkWorkAllowed: check)
+                }
+            }
+            try Task.checkCancellation()
+            guard library.revision == revision else { continue }
+            guard try libraryFileNumber() == savedLibrary, try store.playbackHistoryData() == history else {
+                throw CoreError.staleContext
+            }
+            library = try store.commit(prepared) { try Task.checkCancellation() }
+            return library
+        }
     }
 
     /// Commit a complete, source-verified waveform without replacing musical preparation.

@@ -219,6 +219,75 @@ func nativeWaveformPublicationKeepsTheCurrentRecording(replaceSource: Bool) asyn
     }
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func nativeWaveformSavePreservesConcurrentWrites(externalWriter: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let service = try LibraryService(store: store)
+    let url = openingFixture()
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "waveform-save"),
+        title: "Clock", artist: "Fixture", assetURL: url, availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
+    let initial = try await service.registerNativePlayback(
+        analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+    let track = try #require(initial.track(for: item.source))
+    let full = try await opening.waveform(cache: nil, matching: track.analysis) { _ in }
+    let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: track.id)
+    let attempts = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    let writer = Task {
+        defer { attempts.continuation.finish() }
+        return try await service.updateNativeWaveform(full, matching: track, prepare: { encode in
+            let data = try await encode()
+            attempts.continuation.yield(())
+            var gate = release.stream.makeAsyncIterator()
+            _ = await gate.next()
+            return data
+        })
+    }
+    defer { release.continuation.finish() }
+    var encoded = attempts.stream.makeAsyncIterator()
+    try #require(await encoded.next() != nil)
+
+    if externalWriter {
+        var replacement = initial
+        replacement.events.append(event)
+        replacement.revision += 1
+        let saved = try store.save(replacement)
+        release.continuation.finish()
+        await #expect(throws: CoreError.staleContext) { try await writer.value }
+        #expect(try store.load(includeWaveforms: false) == saved)
+        #expect(await service.snapshot() == initial)
+        return
+    }
+
+    var edited = track.preparation
+    edited.grid = try BeatGrid(bpm: 123, anchorFrame: 24_000, sampleRate: track.analysis.sampleRate)
+    edited.gridIsManual = true
+    _ = try await service.updatePreparation(trackID: track.id, preparation: edited)
+    let other = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "concurrent-registration"),
+        title: "Other clock", artist: "Fixture", assetURL: url, availability: .available)
+    let otherOpening = try await NativePlaybackOpening.open(url: url, sourceIdentity: other.id)
+    let registration = try await service.registerNativeSelection(
+        analysis: otherOpening.analysis, metadata: .init(item: other), audioFingerprint: otherOpening.audioFingerprint)
+    #expect(registration.snapshot.track(for: other.source) != nil)
+    let recorded = try await service.record(event)
+    release.continuation.finish()
+
+    let completed = try #require(try await writer.value)
+    try #require(await encoded.next() != nil)
+    #expect(await encoded.next() == nil)
+    #expect(completed.revision == recorded.revision + 1)
+    #expect(try store.load(includeWaveforms: false) == completed)
+    let reopened = try store.load()
+    #expect(reopened.events == [event])
+    #expect(reopened.track(for: other.source)?.analysis.waveform == otherOpening.analysis.waveform)
+    #expect(reopened.track(id: track.id)?.analysis.waveform == full.waveform)
+    #expect(reopened.track(id: track.id)?.analysis.waveformDecodedFrames == nil)
+    #expect(reopened.track(id: track.id)?.preparation == edited)
+}
+
 @Test func savedNativeWaveformsKeepBothRecordingsAtOneMusicRevision() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
