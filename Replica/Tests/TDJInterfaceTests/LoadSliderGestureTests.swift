@@ -221,3 +221,21 @@ func nativeLoaderKeepsTouchSpaceDuringKeyboardResize(height: Double, deck: DeckI
     _ = capture.handle(.init(phase: .began, points: [.init(id: 1, x: 0.5, y: 0.5)], ending: []), currentID: "same", currentRevision: 1)
     #expect(capture.handle(.init(phase: .ended, points: [.init(id: 1, x: 0.5, y: 0.1)], ending: [1]), currentID: "same", currentRevision: 3) == nil)
 }
+
+@Test(arguments: [56.0, 178.0], [-1.0, 1.0])
+func iPadLoaderUsesSwipeDirectionFromOffCentreHandleContact(height: Double, direction: Double) {
+    // Start on the opposite part of the visible handle; a 14-point swipe must not be lost.
+    var loader = LoadSliderGestureSession()
+    let origin = 0.5 - direction * 18 / height
+    let travel = height > 100 ? TallLoadSliderMetrics.maximumTravel : 18
+    func event(_ phase: SurfaceEvent.Phase, _ distance: Double) -> SurfaceEvent {
+        .init(phase: phase, points: [.init(id: 7, x: 0.5, y: origin + direction * distance / height)],
+              ending: phase == .ended ? [7] : [])
+    }
+    _ = loader.handle(event(.began, 0), height: height, maximumTravel: travel, requiresKnobContact: true)
+    #expect(loader.armedDeck == nil && loader.offset == 0)
+    _ = loader.handle(event(.moved, 14), height: height, maximumTravel: travel, requiresKnobContact: true)
+    #expect(loader.armedDeck == (direction < 0 ? .a : .b))
+    #expect(loader.handle(event(.ended, 14), height: height, maximumTravel: travel, requiresKnobContact: true)
+        == (direction < 0 ? .a : .b))
+}

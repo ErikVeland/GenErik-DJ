@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 153.64,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "reportedUTC": "2026-12-23T14:10:52Z",
+      "report": "Deck A remains unable to load any track despite being stopped; swipe ignored with no protected-deck indication. Device log contained valid B load but no A load request.",
+      "status": "open"
+    }
+  ],
   "log": "TestBuilds/ipad/build-428.log",
   "build": 428,
   "app": "TestBuilds/ipad/428/GenErikDJ.app",

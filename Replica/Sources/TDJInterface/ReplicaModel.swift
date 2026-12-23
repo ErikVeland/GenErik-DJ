@@ -2813,6 +2813,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
 
     private func suggestionDeckIsActive(_ deck: DeckID) -> Bool { !libraryDeckCanLoad(deck) }
 
+    /// The ordinary library is not limited to the destination of an earlier cover suggestion.
+    func clearCoverSuggestionLoadScope() {
+        guard coverSuggestionReference != nil else { return }
+        suggestionWork?.cancel()
+        suggestionRequest = UUID()
+        coverSuggestionReference = nil
+        suggestionDestination = nil
+        suggestions = []
+        suggestionMessage = nil
+    }
+
     func allowsCoverSuggestionLoad(on deck: DeckID) -> Bool {
         guard coverSuggestionReference != nil else { return true }
         return suggestionDestination == deck && !suggestionDeckIsActive(deck)

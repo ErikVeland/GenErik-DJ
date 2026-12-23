@@ -619,7 +619,8 @@ struct BrowserView: View {
             songRow(entry, options: $0)
         }.equatable()
     }
-    private func select(_ entry: LibraryBrowserEntry) {
+    private func select(_ entry: LibraryBrowserEntry, fromRecommendation: Bool = false) {
+        if !fromRecommendation { model.clearCoverSuggestionLoadScope() }
         // The result is selected. Release the keyboard before the next Load contact.
         if searchFocused {
             searchFocused = false
@@ -1111,9 +1112,10 @@ extension BrowserView {
                 currentSelectionRevision: { model.libraryTrackSelection.revision },
                 phase: { model.controlDisplay[$0].phase },
                 pulse: { model.libraryLoadBeatPulse($0) },
-                canLoadDeck: { model.libraryDeckCanLoad($0) }
+                canLoadDeck: { model.libraryDeckCanLoad($0) },
+                diagnostic: { model.logAnalysis($0) }
             ) { deck in
-                guard let entry, model.selectedTrackID == entry.id, model.allowsCoverSuggestionLoad(on: deck) else { return }
+                guard let entry, model.selectedTrackID == entry.id else { return }
                 model.loadLibraryEntry(entry, deck: deck, revealImmediately: true)
             }.disabled(entry?.canLoad != true).layoutPriority(1)
         }.padding(.leading, BrowserDetailHeaderLayout.leadingInset)
@@ -1207,7 +1209,7 @@ extension BrowserView {
     }
     private func recommendationRow(_ entry: LibraryBrowserEntry, keyOK: Bool, tempoOK: Bool) -> some View {
         Button {
-            select(entry)
+            select(entry, fromRecommendation: displayedDetailTab == .match)
         } label: {
             HStack(spacing: 10) {
                 DeckArtwork(
@@ -1379,7 +1381,8 @@ struct PlaylistBrowserColumns: Equatable {
 
     var body: some View {
         Button("Load to deck \(deck.rawValue.uppercased())") {
+            model.clearCoverSuggestionLoadScope()
             model.loadLibraryEntry(entry, deck: deck, revealImmediately: revealImmediately)
-        }.disabled(!model.libraryDeckCanLoad(deck) || !model.allowsCoverSuggestionLoad(on: deck))
+        }.disabled(!model.libraryDeckCanLoad(deck))
     }
 }

@@ -477,6 +477,10 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     #expect(model.allowsCoverSuggestionLoad(on: idle))
     #expect(!model.allowsCoverSuggestionLoad(on: playing))
     #expect(model.loaded[playing] == first.id && model.loaded[idle] == second.id)
+    model.clearCoverSuggestionLoadScope()
+    #expect(model.coverSuggestionReference == nil && model.suggestionDestination == nil)
+    #expect(model.allowsCoverSuggestionLoad(on: idle) && model.allowsCoverSuggestionLoad(on: playing))
+    #expect(model.libraryDeckCanLoad(idle) && !model.libraryDeckCanLoad(playing))
 
     model.showSuggestions(fromCover: playing)
     #expect(model.recommendationSeedDeck(destination: idle) == playing)

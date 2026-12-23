@@ -284,7 +284,7 @@ struct FrontBrowserView: View {
                 }.accessibilityLabel("Select \(entry.title)")
             }
             Button {
-                select(entry)
+                select(entry, fromRecommendation: keyOK != nil || tempoOK != nil)
             } label: {
                 HStack(spacing: 12) {
                     DeckArtwork(
@@ -345,7 +345,8 @@ struct FrontBrowserView: View {
             model.selectedTrackID == entry.id ? selectedTeal.opacity(0.45) : Color.white.opacity(0.02)
         ).overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.6)).frame(height: 1) }
     }
-    private func select(_ entry: LibraryBrowserEntry) {
+    private func select(_ entry: LibraryBrowserEntry, fromRecommendation: Bool = false) {
+        if !fromRecommendation { model.clearCoverSuggestionLoadScope() }
         if searchFocused {
             searchFocused = false
             model.dismissLibraryKeyboard()
@@ -808,8 +809,9 @@ extension FrontBrowserView {
                                currentSelectionRevision: { model.libraryTrackSelection.revision },
                                phase: { model.controlDisplay[$0].phase },
                                pulse: { model.libraryLoadBeatPulse($0) },
-                               canLoadDeck: { model.libraryDeckCanLoad($0) }) { deck in
-                        if let entry, model.selectedTrackID == entry.id, model.allowsCoverSuggestionLoad(on: deck) {
+                               canLoadDeck: { model.libraryDeckCanLoad($0) },
+                               diagnostic: { model.logAnalysis($0) }) { deck in
+                        if let entry, model.selectedTrackID == entry.id {
                             model.loadLibraryEntry(entry, deck: deck, revealImmediately: true)
                         }
                     }.environment(\.loadDeckTargets, loadPair).id(
@@ -925,7 +927,7 @@ extension FrontBrowserView {
                             Text("Load \(deck.rawValue.uppercased())").font(.caption.weight(.bold)).frame(
                                 minWidth: 60, minHeight: 44
                             ).bevelPanel(cornerRadius: 4)
-                        }.disabled(!entry.canLoad || model.controlDisplay[deck].phase.active || !model.allowsCoverSuggestionLoad(on: deck)).protectsFrontDeckSwipe().accessibilityLabel(
+                        }.disabled(!entry.canLoad || !model.libraryDeckCanLoad(deck) || !model.allowsCoverSuggestionLoad(on: deck)).protectsFrontDeckSwipe().accessibilityLabel(
                             "Load \(entry.title) on deck \(deck.rawValue.uppercased())")
                     }
                     Menu {

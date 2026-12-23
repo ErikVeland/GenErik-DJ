@@ -1448,6 +1448,7 @@ extension EnvironmentValues {
     var phase: (DeckID) -> PlaybackPhase = { _ in .empty }
     var pulse: (DeckID) -> Double = { _ in 0 }
     var canLoadDeck: ((DeckID) -> Bool)? = nil
+    var diagnostic: ((String) -> Void)? = nil
     let load: (DeckID) -> Void
 
     private func canLoad(_ deck: DeckID) -> Bool { canLoadDeck?(deck) ?? !phase(deck).active }
@@ -1578,10 +1579,12 @@ extension EnvironmentValues {
     #if os(iOS)
         private func handleNative(_ event: SurfaceEvent, height: Double) {
             if event.phase == .cancelled {
+                if nativeContact != nil { diagnostic?("Load slider: system cancelled a held contact.") }
                 cancelContact(untilRelease: false)
                 return
             }
             guard isEnabled && panelPresented else {
+                if nativeContact != nil { diagnostic?("Load slider: control hidden or disabled during contact.") }
                 cancelContact()
                 return
             }
@@ -1596,9 +1599,11 @@ extension EnvironmentValues {
             }
             guard var capture = nativeContact else { return }
             guard capture.selectionID == selectionID, capture.revision == currentSelectionRevision?() else {
+                diagnostic?("Load slider: selection changed during contact.")
                 cancelContact()
                 return
             }
+            let armedBeforeRelease = capture.gesture.armedDeck
             let deck = capture.handle(event, currentID: selectionID, currentRevision: currentSelectionRevision?())
             if trackLoaderFeedback && TactileFeedback.hasHardwareHaptics,
                detent.shouldClick(at: capture.gesture.armedDeck ?? deck.map {
@@ -1607,8 +1612,10 @@ extension EnvironmentValues {
                 TactileFeedback.playLoaderClick()
             }
             if event.phase == .ended && event.remaining.isEmpty {
+                let permitted = deck.map(canLoad) ?? false
+                diagnostic?("Load slider: release target \(deck?.rawValue ?? "none"), prior detent \(armedBeforeRelease?.rawValue ?? "none"), allowed \(permitted), A \(phase(.a)), B \(phase(.b)).")
                 cancelContact(untilRelease: false, animated: springLoaded && !reduceMotion && gesture.offset != 0)
-                if let deck, canLoad(deck) { load(deck) }
+                if let deck, permitted { load(deck) }
             } else {
                 nativeContact = capture
                 gesture = capture.gesture

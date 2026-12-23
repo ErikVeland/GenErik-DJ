@@ -65,16 +65,18 @@ struct LoadSliderGestureSession {
             owner = point.id
             originalSelectionID = selectionID
             originY = point.y
-            canDrag = !requiresKnobContact || abs((point.y - 0.5) * height) < 20
+            let knobHalfHeight = height >= TallLoadSliderMetrics.height ? TallLoadSliderMetrics.handleHeight / 2 : 20
+            canDrag = !requiresKnobContact || abs((point.y - 0.5) * height) < knobHalfHeight
         }
         guard let owner, let point = event.points.first(where: { $0.id == owner }) else { return nil }
         let distance = (point.y - originY) * height
         let travel = max(2, maximumTravel)
         if canDrag {
-            let position = requiresKnobContact ? (point.y - 0.5) * height : distance
+            // Relative motion preserves the direction from every point on the handle.
+            let position = distance
             offset = min(travel, max(-travel, position))
             if requiresKnobContact {
-                // The archived release uses the slider centre and half its free travel minus ten units.
+                // Keep the archived detent distance, but measure from the initial touch.
                 let threshold = max(0, travel - 10)
                 armedDeck = position < -threshold ? .a : position > threshold ? .b : nil
             } else {
