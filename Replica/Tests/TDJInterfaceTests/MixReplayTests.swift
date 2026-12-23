@@ -2862,7 +2862,8 @@ private enum ReplayBrowserStart: String {
                 try #require(ReplaySliderRoute(rawValue: value))
             }
             if sliderRoute != nil {
-                try #require(windowed && detailCommand && selection != false && browserStart == .partial)
+                try #require(windowed && detailCommand && selection != false)
+                try #require(browserStart == .partial || browserStart == .expanded)
                 NSApplication.shared.setActivationPolicy(.accessory)
                 NSApplication.shared.finishLaunching()
             }
