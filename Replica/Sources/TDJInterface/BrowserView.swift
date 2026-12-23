@@ -529,7 +529,7 @@ struct BrowserView: View {
     private func songRowOptions(_ entry: LibraryBrowserEntry) -> LibrarySongRowOptions {
         .init(selectionMark: selecting ? selection.contains(entry.membershipID) : nil,
               showsTempoAndKey: layout.listShowsTempoAndKey, keyNotation: keyNotation,
-              loadTargets: displayedSection == .playlists && entry.canLoad && !selecting ? rowLoadTargets : nil)
+              loadTargets: (displayedSection == .playlists || hasSearchQuery) && entry.canLoad && !selecting ? rowLoadTargets : nil)
     }
 
     private func songRow(_ entry: LibraryBrowserEntry, options: LibrarySongRowOptions) -> some View {
@@ -620,6 +620,11 @@ struct BrowserView: View {
         }.equatable()
     }
     private func select(_ entry: LibraryBrowserEntry) {
+        // The result is selected. Release the keyboard before the next Load contact.
+        if searchFocused {
+            searchFocused = false
+            model.dismissLibraryKeyboard()
+        }
         model.selectedTrackID = entry.id
         selectedEntry = entry
         if layout.detailHidden { withAnimation(.smooth(duration: 0.22)) { layout.showDetail() } }
@@ -1022,7 +1027,7 @@ extension BrowserView {
         #endif
         let options = NativeCataloguePresentation(
             selection: selecting ? selection : nil, showsTempoAndKey: layout.listShowsTempoAndKey,
-            notation: keyNotation, loadTargets: displayedSection == .playlists && !selecting ? rowLoadTargets : nil)
+            notation: keyNotation, loadTargets: (displayedSection == .playlists || hasSearchQuery) && !selecting ? rowLoadTargets : nil)
         return NativeCatalogueList(
             count: projection.entries.count, rowHeight: LibraryBrowserRowWindow.rowHeight,
             projection: projection.version, revision: options, reset: projectionToken, restoredRow: restore,
@@ -1105,7 +1110,8 @@ extension BrowserView {
                 tall: layout.tallLoader, trackLoaderFeedback: true, selectionID: entry?.id,
                 currentSelectionRevision: { model.libraryTrackSelection.revision },
                 phase: { model.controlDisplay[$0].phase },
-                pulse: { model.libraryLoadBeatPulse($0) }
+                pulse: { model.libraryLoadBeatPulse($0) },
+                canLoadDeck: { model.libraryDeckCanLoad($0) }
             ) { deck in
                 guard let entry, model.selectedTrackID == entry.id, model.allowsCoverSuggestionLoad(on: deck) else { return }
                 model.loadLibraryEntry(entry, deck: deck, revealImmediately: true)
@@ -1249,6 +1255,11 @@ extension BrowserView {
     }
     fileprivate func refreshRecommendations() async {
         if model.usesIPadRecommendationHistory, !model.browserVisible { return }
+        // Search selection must finish its keyboard and detail layout before ranking.
+        if hasSearchQuery {
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            guard !Task.isCancelled, model.browserVisible else { return }
+        }
         let seedDeck = model.recommendationSeedDeck(destination: model.suggestionDestination)
         let seed =
             seedDeck.flatMap { model.recommendationSeed(deck: $0) }
@@ -1369,6 +1380,6 @@ struct PlaylistBrowserColumns: Equatable {
     var body: some View {
         Button("Load to deck \(deck.rawValue.uppercased())") {
             model.loadLibraryEntry(entry, deck: deck, revealImmediately: revealImmediately)
-        }.disabled(model.controlDisplay[deck].phase.active || !model.allowsCoverSuggestionLoad(on: deck))
+        }.disabled(!model.libraryDeckCanLoad(deck) || !model.allowsCoverSuggestionLoad(on: deck))
     }
 }

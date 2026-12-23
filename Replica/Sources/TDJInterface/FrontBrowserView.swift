@@ -332,7 +332,7 @@ struct FrontBrowserView: View {
                     }
                 }.contentShape(Rectangle())
             }
-            if displayedSection == .playlists && entry.canLoad && !selecting {
+            if (displayedSection == .playlists || hasSearchQuery) && entry.canLoad && !selecting {
                 Menu {
                     ForEach(fourDecks ? DeckID.allCases : DeckID.primary, id: \.self) { deck in
                         BrowserDeckLoadMenuItem(model: model, deck: deck, entry: entry, revealImmediately: true)
@@ -346,6 +346,10 @@ struct FrontBrowserView: View {
         ).overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.6)).frame(height: 1) }
     }
     private func select(_ entry: LibraryBrowserEntry) {
+        if searchFocused {
+            searchFocused = false
+            model.dismissLibraryKeyboard()
+        }
         model.selectedTrackID = entry.id
         selectedEntry = entry
         layout.showDetail()
@@ -800,9 +804,14 @@ extension FrontBrowserView {
                         }.disabled(entry == nil).accessibilityLabel("Add to prep list")
                     }
                     Spacer(minLength: 0)
-                    LoadSlider(tall: true, trackLoaderFeedback: true, phase: { model.controlDisplay[$0].phase },
-                               pulse: { model.libraryLoadBeatPulse($0) }) { deck in
-                        if let entry, model.allowsCoverSuggestionLoad(on: deck) { model.loadLibraryEntry(entry, deck: deck, revealImmediately: true) }
+                    LoadSlider(tall: true, trackLoaderFeedback: true, selectionID: entry?.id,
+                               currentSelectionRevision: { model.libraryTrackSelection.revision },
+                               phase: { model.controlDisplay[$0].phase },
+                               pulse: { model.libraryLoadBeatPulse($0) },
+                               canLoadDeck: { model.libraryDeckCanLoad($0) }) { deck in
+                        if let entry, model.selectedTrackID == entry.id, model.allowsCoverSuggestionLoad(on: deck) {
+                            model.loadLibraryEntry(entry, deck: deck, revealImmediately: true)
+                        }
                     }.environment(\.loadDeckTargets, loadPair).id(
                         entry?.id
                     ).disabled(entry?.canLoad != true).padding(.leading, 14).protectsFrontDeckSwipe()

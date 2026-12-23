@@ -151,11 +151,13 @@ struct LibraryPanelState {
     mutating func updateViewport(width: Double, height: Double, presented: Bool, handleExtent: Double = 44) {
         self.handleExtent = handleExtent
         let dragging = isDragging
+        let expanded = !dragging && selectedShortcut == .expand
         panel.cancelDrag()
         let visible = dragging ? extent > 0 : presented
         orientation = width < height ? .portrait : .landscape
         maximumExtent = AdaptivePerformanceLayout.maximumLibraryExtent(available: height, handleExtent: handleExtent)
-        setPresented(visible)
+        // Keep the expanded stop when the keyboard takes space and returns it.
+        if visible && expanded { present(fullyExpanded: true) } else { setPresented(visible) }
     }
 
     mutating func setPresented(_ presented: Bool) {

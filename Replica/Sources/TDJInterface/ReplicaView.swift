@@ -1440,12 +1440,16 @@ extension EnvironmentValues {
     var currentSelectionRevision: (() -> UInt64)? = nil
     var phase: (DeckID) -> PlaybackPhase = { _ in .empty }
     var pulse: (DeckID) -> Double = { _ in 0 }
+    var canLoadDeck: ((DeckID) -> Bool)? = nil
     let load: (DeckID) -> Void
+
+    private func canLoad(_ deck: DeckID) -> Bool { canLoadDeck?(deck) ?? !phase(deck).active }
     @State private var gesture = LoadSliderGestureSession()
     @State private var detent = LoadSliderDetent()
     @State private var contact: (targets: LoadDeckTargets, selectionRevision: UInt64?)?
     @Environment(\.loadDeckTargets) private var targets
-    private var displayedTargets: LoadDeckTargets { contact?.targets ?? targets }
+    @State private var nativeContact: NativeLoadSliderContact?
+    private var displayedTargets: LoadDeckTargets { nativeContact?.targets ?? contact?.targets ?? targets }
     @State private var contactGeometry = LoadSliderContactGeometry()
     @State private var ignoreUntilRelease = false
     @GestureState private var dragging = false
@@ -1467,7 +1471,7 @@ extension EnvironmentValues {
         let usesSpringTravel = springLoaded && !reduceMotion
         let seated = springLoaded && gesture.armedDeck != nil
         let warning = displayedTargets.protectedLoadTarget(
-            armedDirection: dragging ? gesture.armedDeck : nil, phase: phase)
+            armedDirection: (dragging || nativeContact != nil) ? gesture.armedDeck : nil, phase: phase)
         VStack(spacing: 0) {
             targetLabel(displayedTargets.upper, direction: .a, warning: warning)
             ZStack {
@@ -1487,6 +1491,11 @@ extension EnvironmentValues {
             .background(RoundedRectangle(cornerRadius: 6).fill(PerformancePalette.sunken)).contentShape(Rectangle())
             .overlay {
                 GeometryReader { geometry in
+                    #if os(iOS)
+                        TouchSurface(capturesDrag: true, geometryPolicy: .retainContactSpace) { event in
+                            handleNative(event, height: Double(geometry.size.height))
+                        }
+                    #else
                     Color.clear.contentShape(Rectangle()).highPriorityGesture(
                         DragGesture(minimumDistance: 0, coordinateSpace: .global).updating($dragging) { _, active, _ in
                             active = true
@@ -1508,8 +1517,9 @@ extension EnvironmentValues {
                             let deck = isEnabled && !ignoreUntilRelease && panelPresented && ownsSelection
                                 ? handle(.ended, at: value.location) : nil
                             cancelContact(untilRelease: false, animated: usesSpringTravel && gesture.offset != 0)
-                            if let deck, !phase(deck).active { load(deck) }
+                            if let deck, canLoad(deck) { load(deck) }
                         })
+                    #endif
                 }
             }.onChange(of: dragging) { _, active in if !active { cancelContact(untilRelease: false) } }.onChange(
                 of: panelPresented
@@ -1525,9 +1535,9 @@ extension EnvironmentValues {
                     return phase(deck) == .queued ? "Deck \(name) is queued and protected" : "Deck \(name) is playing and protected"
                 }.joined(separator: ". "))
             ).accessibilityAction(named: "Load deck \(targets.upper.rawValue.uppercased())") {
-                if panelPresented && acceptsNewContacts && !phase(targets.upper).active { load(targets.upper) }
+                if panelPresented && acceptsNewContacts && canLoad(targets.upper) { load(targets.upper) }
             }.accessibilityAction(named: "Load deck \(targets.lower.rawValue.uppercased())") {
-                if panelPresented && acceptsNewContacts && !phase(targets.lower).active { load(targets.lower) }
+                if panelPresented && acceptsNewContacts && canLoad(targets.lower) { load(targets.lower) }
             }.onDisappear { cancelContact() }
     }
     private func targetLabel(_ deck: DeckID, direction: DeckID, warning: DeckID?) -> some View {
@@ -1549,14 +1559,56 @@ extension EnvironmentValues {
 
     private func cancelContact(untilRelease: Bool = true, animated: Bool = false) {
         ignoreUntilRelease = untilRelease && dragging
-        guard contact != nil else { return }
+        guard contact != nil || nativeContact != nil else { return }
         contact = nil
+        nativeContact = nil
         contactGeometry.cancel()
         detent = LoadSliderDetent()
         withAnimation(animated ? .spring(response: 0.20, dampingFraction: 0.86) : nil) {
             gesture = LoadSliderGestureSession()
         }
     }
+    #if os(iOS)
+        private func handleNative(_ event: SurfaceEvent, height: Double) {
+            if event.phase == .cancelled {
+                cancelContact(untilRelease: false)
+                return
+            }
+            guard isEnabled && panelPresented else {
+                cancelContact()
+                return
+            }
+            if nativeContact == nil {
+                guard event.phase == .began, acceptsNewContacts, event.remaining.count == 1,
+                      height.isFinite, height > 0 else { return }
+                nativeContact = .init(targets: targets, selectionID: selectionID,
+                                      revision: currentSelectionRevision?(), height: height,
+                                      maximumTravel: maximumTravel, edgeTapThreshold: tall ? 0.22 : 0.25,
+                                      requiresKnobContact: requiresKnobContact)
+                if trackLoaderFeedback && TactileFeedback.hasHardwareHaptics { TactileFeedback.prepareLoaderClick() }
+            }
+            guard var capture = nativeContact else { return }
+            guard capture.selectionID == selectionID, capture.revision == currentSelectionRevision?() else {
+                cancelContact()
+                return
+            }
+            let deck = capture.handle(event, currentID: selectionID, currentRevision: currentSelectionRevision?())
+            if trackLoaderFeedback && TactileFeedback.hasHardwareHaptics,
+               detent.shouldClick(at: capture.gesture.armedDeck ?? deck.map {
+                   $0 == capture.targets.upper ? .a : .b
+               }, offset: capture.gesture.offset, maximumTravel: capture.maximumTravel) {
+                TactileFeedback.playLoaderClick()
+            }
+            if event.phase == .ended && event.remaining.isEmpty {
+                cancelContact(untilRelease: false, animated: springLoaded && !reduceMotion && gesture.offset != 0)
+                if let deck, canLoad(deck) { load(deck) }
+            } else {
+                nativeContact = capture
+                gesture = capture.gesture
+            }
+        }
+    #endif
+
     @discardableResult
     private func handle(_ phase: SurfaceEvent.Phase, at point: CGPoint) -> DeckID? {
         guard let contact, let mapped = contactGeometry.point(at: point) else { return nil }

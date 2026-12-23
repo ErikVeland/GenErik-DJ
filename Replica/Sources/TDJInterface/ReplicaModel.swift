@@ -369,16 +369,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let presentationID: UUID
         let selectionRevision: UInt64
         let layoutRevision: UUID?
+        let explicit: Bool
     }
-    func currentLibraryLoadPresentation() -> LibraryLoadPresentation? {
+    func currentLibraryLoadPresentation(explicit: Bool = false) -> LibraryLoadPresentation? {
         let workspace = activeLibraryWorkspace
-        guard browserVisible, workspace?.panel.isDragging != true else { return nil }
+        guard browserVisible, explicit || workspace?.panel.isDragging != true else { return nil }
         return .init(visibilityID: browserVisibilityID, presentationID: browserPresentationID,
                      selectionRevision: libraryTrackSelection.revision,
-                     layoutRevision: workspace?.layoutRevision)
+                     layoutRevision: workspace?.layoutRevision, explicit: explicit)
     }
     func revealDeck(for presentation: LibraryLoadPresentation?, deck: DeckID) {
-        guard let presentation, presentation == currentLibraryLoadPresentation() else { return }
+        guard let presentation, presentation == currentLibraryLoadPresentation(explicit: presentation.explicit) else { return }
         let workspace = activeLibraryWorkspace
         let keepsDrawnSelection = workspace?.retainsClippedSelection == true
             && workspace?.panel.selectedShortcut == .expand && controlDisplay.hasActiveDeck
@@ -396,6 +397,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             selectedTrackID = nil
         }
         browserLoadDismissals.send()
+        dismissLibraryKeyboard()
+    }
+
+    func dismissLibraryKeyboard() {
+        #if os(iOS)
+            // FocusState belongs to the browser view. End editing in its active
+            // key window as well, so a retained view cannot keep the UIKit keyboard.
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let keyWindow = scenes.first { $0.activationState == .foregroundActive }?.windows.first(where: \.isKeyWindow)
+            keyWindow?.endEditing(true)
+        #endif
     }
     @ObservationIgnored let browserLoadDismissals = PassthroughSubject<Void, Never>()
     @ObservationIgnored private(set) var browserLoadDestination: DeckID?
@@ -2100,7 +2112,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         _ = loadPreparedTrack(
             trackID: trackID, deck: deck, sourceURL: sourceURL, nativeMetadata: nativeMetadata, nativeLoadOwner: nil,
-            libraryPresentation: currentLibraryLoadPresentation(), revealImmediately: revealImmediately)
+            libraryPresentation: currentLibraryLoadPresentation(explicit: revealImmediately), revealImmediately: revealImmediately)
     }
 
     func cloneTrackDeck(to deck: DeckID) {
@@ -2790,9 +2802,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         showSuggestions(destination: destination, fromCover: deck)
     }
 
-    private func suggestionDeckIsActive(_ deck: DeckID) -> Bool {
-        (playback.core.snapshot()?[deck].phase ?? controlDisplay[deck].phase).active
+    func libraryDeckCanLoad(_ deck: DeckID) -> Bool {
+        // Read the transport at release, rather than the previous display frame.
+        // An ended track is no longer protected; playing and queued remain protected.
+        let displayed = controlDisplay[deck].phase
+        return !(playback.core.snapshot()?[deck].phase ?? displayed).active
     }
+
+    private func suggestionDeckIsActive(_ deck: DeckID) -> Bool { !libraryDeckCanLoad(deck) }
 
     func allowsCoverSuggestionLoad(on deck: DeckID) -> Bool {
         guard coverSuggestionReference != nil else { return true }

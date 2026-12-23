@@ -1,3 +1,5 @@
+import CoreGraphics
+import Foundation
 import TDJCore
 import Testing
 
@@ -187,4 +189,35 @@ func springLoaderResistsThenSeatsAndCanBackOut(travel: Double, direction: Double
     #expect(touch(.ended, "first", 0.9) == nil)
     #expect(touch(.began, "other", 0.5) == nil)
     #expect(touch(.ended, "other", 0.9) == .b)
+}
+
+
+@Test(arguments: [56.0, 178.0], [DeckID.a, .b])
+func nativeLoaderKeepsTouchSpaceDuringKeyboardResize(height: Double, deck: DeckID) throws {
+    let viewport = TouchSurfaceViewport(size: .init(width: 1112, height: 834), orientation: 2, interruption: UUID())
+    let start = CGRect(x: 950, y: 180, width: 96, height: height)
+    let resized = CGRect(x: 950, y: 450, width: 64, height: 56)
+    var geometry = TouchContactGeometry(policy: .retainContactSpace)
+    let began = geometry.begin(id: 5, frame: start, viewport: viewport)
+    try #require(began)
+    let travel = height > 100 ? TallLoadSliderMetrics.maximumTravel : 18
+    var capture = NativeLoadSliderContact(targets: .init(), selectionID: "selected", revision: 4,
+                                          height: height, maximumTravel: travel, edgeTapThreshold: 0.25,
+                                          requiresKnobContact: true)
+    let center = CGPoint(x: start.midX, y: start.midY)
+    let begin = try #require(geometry.point(id: 5, location: center, frame: start))
+    #expect(capture.handle(.init(phase: .began, points: [begin], ending: []), currentID: "selected", currentRevision: 4) == nil)
+    #expect(!geometry.requiresCancellation(frame: resized, viewport: viewport))
+    let end = try #require(geometry.point(id: 5, location: .init(x: center.x, y: center.y + (deck == .a ? -travel : travel)), frame: resized))
+    _ = capture.handle(.init(phase: .moved, points: [end], ending: []), currentID: "selected", currentRevision: 4)
+    #expect(capture.gesture.armedDeck == deck)
+    #expect(capture.handle(.init(phase: .ended, points: [end], ending: [5]), currentID: "selected", currentRevision: 4) == deck)
+}
+
+@Test func nativeLoaderRejectsAReopenedSelectionEvenWithSameTrackID() {
+    var capture = NativeLoadSliderContact(targets: .init(), selectionID: "same", revision: 1,
+                                          height: 56, maximumTravel: 18, edgeTapThreshold: 0.25,
+                                          requiresKnobContact: true)
+    _ = capture.handle(.init(phase: .began, points: [.init(id: 1, x: 0.5, y: 0.5)], ending: []), currentID: "same", currentRevision: 1)
+    #expect(capture.handle(.init(phase: .ended, points: [.init(id: 1, x: 0.5, y: 0.1)], ending: [1]), currentID: "same", currentRevision: 3) == nil)
 }

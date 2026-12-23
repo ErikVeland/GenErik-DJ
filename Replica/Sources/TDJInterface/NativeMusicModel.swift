@@ -128,11 +128,16 @@ private enum LibraryMatchingSource: String {
 
 extension ReplicaModel {
     public func loadLibraryEntry(_ entry: LibraryBrowserEntry, deck: DeckID, revealImmediately: Bool = false) {
+        #if os(iOS)
+            if revealImmediately {
+                logAnalysis("Browser load input: deck \(deck.rawValue.uppercased()), \(entry.title), available \(entry.canLoad), display \(controlDisplay[deck].phase), transport \(String(describing: playback.core.snapshot()?[deck].phase)).")
+            }
+        #endif
         guard !browserVisible || allowsCoverSuggestionLoad(on: deck) else {
             status = "Choose the idle deck for these recommendations."
             return
         }
-        if controlDisplay[deck].phase.active {
+        if !libraryDeckCanLoad(deck) {
             status = "Deck \(deck.rawValue.uppercased()) is playing. Loading is limited to off-air decks."
             return
         }
@@ -891,7 +896,7 @@ extension ReplicaModel {
 
     public func loadNativeMusic(_ item: MusicLibraryItem, deck: DeckID, revealImmediately: Bool = false) {
         cancelCloudSyncForPlayback()
-        beginNativeMusicLoad(deck: deck, selection: item, libraryPresentation: currentLibraryLoadPresentation(), revealImmediately: revealImmediately)
+        beginNativeMusicLoad(deck: deck, selection: item, libraryPresentation: currentLibraryLoadPresentation(explicit: revealImmediately), revealImmediately: revealImmediately)
     }
 
     @discardableResult private func beginNativeMusicLoad(
@@ -945,7 +950,7 @@ extension ReplicaModel {
             let needsRead = cached == nil && known.analysis.waveform.isEmpty && known.analysis.waveformReference != nil
             let canReveal = cached == nil && selection.isOnDevice && known.hasRegisteredNativePlayback
                 && known.analysis.waveformDecodedFrames == nil
-                && libraryPresentation != nil && libraryPresentation == currentLibraryLoadPresentation()
+                && libraryPresentation != nil && libraryPresentation == currentLibraryLoadPresentation(explicit: libraryPresentation?.explicit == true)
             if needsRead || needsIndex || (canReveal && !known.analysis.waveform.isEmpty) {
                 nativePreviewTasks[deck] = Task { [weak self] in
                     guard let self else { return nil }

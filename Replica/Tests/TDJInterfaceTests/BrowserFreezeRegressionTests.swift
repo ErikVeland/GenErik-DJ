@@ -608,3 +608,31 @@ func browserClearsTheLoadTargetWhileItClipsThePlayingLayout(playing: Bool, expan
     #expect(selection[track.id] && selection.revision != revision)
     await model.finishForShutdown()
 }
+
+@Test @MainActor func libraryLoadUsesEndedTransportRatherThanStalePlayingDisplay() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    let replacement = try #require(model.library.tracks.last)
+    // A short resident source ends naturally. Do not rely on a streaming seek
+    // whose asynchronous source preparation may leave transport playing.
+    let frames = 4096
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: frames * 2), sampleRate: 44_100)
+    let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    try #require(model.controlDisplay[.a].phase == .playing)
+    #expect(!model.libraryDeckCanLoad(.a))
+    _ = core.renderOffline(frames: frames * 2)
+    try #require(core.snapshot()?.a.phase == .ended)
+    #expect(model.controlDisplay[.a].phase == .playing)
+    #expect(model.libraryDeckCanLoad(.a))
+    model.showLibrary()
+    model.selectedTrackID = replacement.id
+    model.loadLibraryEntry(.init(track: replacement), deck: .a, revealImmediately: true)
+    #expect(!model.browserVisible)
+    await model.flushWrites()
+    #expect(model.loaded[.a] == replacement.id)
+    await model.finishForShutdown()
+}

@@ -6,7 +6,14 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 132.29,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "reportedUTC": "2026-12-23T12:22:02+00:00",
+      "request": "R1478-search (local)",
+      "report": "Search load never registers, even after manual keyboard dismissal in the lower-third browser. Faded Silence. Sweet Home Country Grammar froze on selection; B accepted load, A with ended ...In The End did not.",
+      "status": "open"
+    }
+  ],
   "log": "TestBuilds/ipad/build-426.log",
   "build": 426,
   "app": "TestBuilds/ipad/426/GenErikDJ.app",

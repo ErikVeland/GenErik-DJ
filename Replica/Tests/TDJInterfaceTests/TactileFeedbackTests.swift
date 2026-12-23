@@ -105,3 +105,18 @@ import Testing
     panel.updateViewport(width: 760, height: 1112, presented: false)
     #expect(panel.tabletContentHeight == 0)
 }
+
+@Test func expandedBrowserPreservesItsStopAcrossKeyboardResize() {
+    var panel = LibraryPanelState()
+    panel.updateViewport(width: 1112, height: 774, presented: false)
+    panel.present(fullyExpanded: true)
+    let full = panel.extent
+    panel.updateViewport(width: 1112, height: 430, presented: true)
+    #expect(panel.extent == panel.maximumExtent && panel.extent < full)
+    panel.updateViewport(width: 1112, height: 774, presented: true)
+    #expect(panel.extent == full)
+    panel.updateViewport(width: 1112, height: 430, presented: true)
+    panel.setPresented(false)
+    panel.updateViewport(width: 1112, height: 774, presented: false)
+    #expect(panel.extent == 0)
+}

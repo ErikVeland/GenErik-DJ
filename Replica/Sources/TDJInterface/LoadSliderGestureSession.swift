@@ -95,3 +95,27 @@ struct LoadSliderGestureSession {
         return destination
     }
 }
+
+
+/// A native loader retains the geometry and logical selection from touch down.
+struct NativeLoadSliderContact {
+    let targets: LoadDeckTargets
+    let selectionID: String?
+    let revision: UInt64?
+    let height: Double
+    let maximumTravel: Double
+    let edgeTapThreshold: Double
+    let requiresKnobContact: Bool
+    private(set) var gesture = LoadSliderGestureSession()
+
+    mutating func handle(_ event: SurfaceEvent, currentID: String?, currentRevision: UInt64?) -> DeckID? {
+        guard selectionID == currentID, revision == currentRevision else {
+            gesture = .init()
+            return nil
+        }
+        let destination = gesture.handle(event, height: height, maximumTravel: maximumTravel,
+                                         edgeTapThreshold: edgeTapThreshold,
+                                         requiresKnobContact: requiresKnobContact, selectionID: selectionID)
+        return destination.map { targets.deck(for: $0) }
+    }
+}
