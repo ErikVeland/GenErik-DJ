@@ -2978,6 +2978,11 @@ private enum ReplayBrowserStart: String {
             }
             let loadsFromPlaylist = environment["TDJ_MIX_REPLAY_PLAYLIST"] == "1"
             try #require(!loadsFromPlaylist || (sliderRoute == .gesture && registered != nil))
+            let expectsClippedSelection = try environment["TDJ_MIX_REPLAY_CLIPPED_SELECTION"].map { mode in
+                try #require(mode == "retain" || mode == "clear")
+                return mode == "retain"
+            }
+            try #require(expectsClippedSelection == nil || (loadsFromPlaylist && browserStart == .expanded))
             var playlistRow: String?
             let highlightLeadMS = try environment["TDJ_MIX_REPLAY_HIGHLIGHT_TO_LOAD_MS"].map { value in
                 let milliseconds = try #require(Int(value))
@@ -3180,6 +3185,10 @@ private enum ReplayBrowserStart: String {
                     try await settleWindow(milliseconds: 40)
                     try #require(model.pendingNativeSelection[.a] == nil && model.browserVisible)
                 }
+                if let expectsClippedSelection {
+                    try #require(model.activeLibraryWorkspace === library && library.retainsClippedSelection)
+                    library.retainsClippedSelection = expectsClippedSelection
+                }
                 let monitor = windowed ? ReplayMainQueue(measureRefreshes: refreshDuringLoad) : nil
                 // Follow the playback monitor cadence while the other deck advances offline.
                 var refreshes: [ReplayRefresh] = []
@@ -3353,6 +3362,12 @@ private enum ReplayBrowserStart: String {
                 try cue?.check(
                     load: ordinal, start: start, commit: finish, end: writesFinished,
                     refreshes: refreshes, actual: state.b.mixer.cue, stages: report.stages, queue: monitor)
+                if let expectsClippedSelection {
+                    let displayed = model.libraryTrackSelection.displayedID
+                    try #require(displayed == (expectsClippedSelection ? highlightID : nil))
+                    print("Replay clipped selection load=\(ordinal) retained=\(displayed != nil)")
+                    library.retainsClippedSelection = true
+                }
                 if withHints { #expect(model.library.track(for: item.source)?.grid?.bpm == 124) }
             #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
