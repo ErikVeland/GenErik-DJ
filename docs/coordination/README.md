@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, pending hotcue labels.** Skipping hidden labels removed 16 drawing-layer marks from first layout on repeats. The same number of layers appeared after the full waveform mounted. The slowest repeat waveform took longer in all four held-reply pairs. We archived the trial. All 64 private loads kept the playing deck sample-exact. [R1523](r1523-pending-hotcue-drawing.md)
+
 **24 December, scrolling beat grid.** A one-pixel beat row removed the separate Canvas from the prepared waveform. The first layout and full waveform took longer in all four ordinary immediate-reply pairs. We archived the trial. All 56 private loads kept the playing deck sample-exact. [R1522](r1522-waveform-beat-row.md)
 
 **24 December, native opening handoff.** The load report now records worker resume and main-thread receipt separately. Immediate Music replies waited 27–43 ms between those stages in the Mac replay. In a separate trace of the archived R1520 trial, render-surface waits accounted for 6.75 ms of a 7.93 ms post-preview interval. [R1521](r1521-native-opening-handoff.md)
