@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, pending waveform timing.** The complete saved waveform reached the pending view before Music returned. The loaded deck drawing mounted later. The trial removed one deck-state update. The slowest repeat cue took longer in every held pair. Keep the current handoff and the opt-in Mac replay measurement. The reported freeze and A10X response remain open. [R1478](r1478-waveform-handoff-state.md)
+
 **23 December, expanded browser dismissal.** During playback, the fully expanded tablet browser clears the load target and keeps the clipped selection until reopen. The private playlist's first and slowest repeat headphone cues arrived sooner in both orders with immediate and held Music replies. The early cue deadline, reported freeze and A10X response remain open. [R1477](r1477-clipped-browser-selection.md)
 
 **23 December, waveform resize index trial.** The forced-eviction probe restored exact detail strips without rebuilding the index. All 32 paired loads kept peer audio exact. The slowest repeat headphone cue took longer in every pair, so keep the current renderer. The reported freeze and A10X response remain open. [R1476](r1476-waveform-resize-index.md)

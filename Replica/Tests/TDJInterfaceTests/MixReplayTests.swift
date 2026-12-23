@@ -2664,6 +2664,7 @@ private enum ReplayBrowserStart: String {
         let windowed = false
         let rendersOnMainActor = true
     #endif
+    let samplesSavedPreview = windowed && ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_SAMPLE_SAVED_PREVIEW"] == "1"
     let browserStart = try ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_BROWSER"].map { value in
         try #require(ReplayBrowserStart(rawValue: value))
     }
@@ -3242,6 +3243,7 @@ private enum ReplayBrowserStart: String {
             #endif
             #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
             if useDetail || useSavedIDs || highlight { #expect(model.selectedTrackID == nil) }
+            var pendingSavedPreview: (time: Double, bins: Int)?
             for block in 0..<36 {
                 #if os(macOS)
                     if block == 0 { monitor?.renderStart = ReplayLayoutSample() }
@@ -3251,6 +3253,12 @@ private enum ReplayBrowserStart: String {
                     if block == 0 { monitor?.renderEnd = ReplayLayoutSample() }
                 #endif
                 try await Task.sleep(for: .milliseconds(3))
+                if samplesSavedPreview, pendingSavedPreview == nil, model.pendingNativeSelection[.a]?.id == item.id,
+                    let preview = model.pendingNativeWaveforms[.a], preview.analysis.waveformDecodedFrames == nil,
+                    !preview.analysis.waveform.isEmpty
+                {
+                    pendingSavedPreview = (ProcessInfo.processInfo.systemUptime, preview.analysis.waveform.count)
+                }
             }
             #if os(macOS)
                 try await cue?.waitForClockedCue()
@@ -3297,6 +3305,17 @@ private enum ReplayBrowserStart: String {
             let start = try #require(report.stages.first?.uptimeSeconds)
             if windowed {
                 #expect(report.audioFingerprint == source.fingerprint)
+                if samplesSavedPreview {
+                    if let pendingSavedPreview {
+                        let opening = report.stages.first { $0.name == "openingReturned" }
+                        let openingMS = opening.map { String(($0.uptimeSeconds - start) * 1000) } ?? "unreported"
+                        let sampledMS = (pendingSavedPreview.time - start) * 1000
+                        print("Mac saved waveform sample load=\(ordinal) bins=\(pendingSavedPreview.bins) "
+                            + "observedMS=\(sampledMS) openingReturnedMS=\(openingMS)")
+                    } else {
+                        print("Mac saved waveform sample load=\(ordinal) observed=false")
+                    }
+                }
                 if ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WAVEFORM_HANDOFF"] == "1" {
                     let pending = try #require(report.stages.first { $0.name == "pendingMounted" })
                     let waveform = try #require(report.stages.first { $0.name == "waveformMounted" })
