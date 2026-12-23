@@ -397,7 +397,8 @@ func nativeAnalysedSongLoadsFromTheMusicFileWithoutAnImportedCopy(savedID: Bool)
     await model.finishForShutdown()
 }
 
-@Test @MainActor func nativeDeckRecallLoadsFromCachedCatalogueWhileRefreshWaits() async throws {
+@Test(arguments: [false, true]) @MainActor
+func nativeDeckRecallLoadsFromCachedCatalogueWhileRefreshWaits(hasCachedEvents: Bool) async throws {
     let (first, provider, root) = try musicWorkflow()
     defer { try? FileManager.default.removeItem(at: root) }
     await first.refreshMusicLibrary()
@@ -406,6 +407,14 @@ func nativeAnalysedSongLoadsFromTheMusicFileWithoutAnImportedCopy(savedID: Bool)
     await first.flushWrites()
     let track = try #require(first.track(.a))
     await first.finishForShutdown()
+
+    let directory = root.appendingPathComponent("MagneticGridEvents", isDirectory: true)
+    let cache = directory.appendingPathComponent(track.analysis.contentSHA256 + "-v1.json")
+    if FileManager.default.fileExists(atPath: cache.path) { try FileManager.default.removeItem(at: cache) }
+    if hasCachedEvents {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(["events": [["seconds": 0.35, "weight": 1.0]]]).write(to: cache)
+    }
 
     let held = FixtureMusicLibrary(provider.snapshot.items)
     held.holdCatalog = true
@@ -417,10 +426,21 @@ func nativeAnalysedSongLoadsFromTheMusicFileWithoutAnImportedCopy(savedID: Bool)
     #expect(await reopened.prepareWorkspaceForUse())
     reopened.startDeckRecall(visibleDecks: DeckID.primary)
     await reopened.flushWrites()
+    await reopened.magneticGridPreparation[.a]?.task.value
     #expect(reopened.musicLibraryRefreshing)
     #expect(held.preparations == [item.id])
     #expect(reopened.track(.a)?.id == track.id)
-    #expect(reopened.playback.core.snapshot()?.a.phase == .ready)
+    let recalled = try #require(reopened.playback.core.snapshot()?.a)
+    #expect(recalled.phase == .ready)
+    #expect((reopened.preparedMagneticGridEvents[.a] != nil) == hasCachedEvents)
+    #expect(FileManager.default.fileExists(atPath: cache.path) == hasCachedEvents)
+
+    reopened.toggleGridEditing(deck: .a)
+    await reopened.magneticGridPreparation[.a]?.task.value
+    #expect(held.preparations == Array(repeating: item.id, count: hasCachedEvents ? 1 : 2))
+    #expect(reopened.preparedMagneticGridEvents[.a]?.load == reopened.loadIdentity(.a))
+    #expect(reopened.playback.core.snapshot()?.a.generation == recalled.generation)
+
     held.catalogGate?.resume()
     await refresh.value
     await reopened.finishForShutdown()

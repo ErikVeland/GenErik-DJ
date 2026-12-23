@@ -2349,7 +2349,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
             if loadTokens[deck] == token, preparingPlayback.contains(deck) { preparingPlayback.remove(deck) }
             refreshPlayback()
-            if !waveformShutdown { scheduleMagneticGridPreparation(deck: deck) }
+            if !waveformShutdown { scheduleMagneticGridPreparation(deck: deck, waitForNativeGridEditing: recalling) }
             if nativeMusic.loadOwners.isEmpty { startNativeMusicAnalysis() }
             scheduleDeckRecall()
         }
