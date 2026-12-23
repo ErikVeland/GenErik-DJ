@@ -845,10 +845,15 @@ private final class ReplayRead: @unchecked Sendable {
             }
         }
 
-        func takeCue() throws -> [Block] {
-            let (blocks, dropped) = state.withLock {
-                $0.capture = false
-                return ($0.blocks, $0.dropped)
+        func finishCue(expected: Bool, after accepted: UInt64) throws -> [Block]? {
+            let (blocks, dropped) = state.withLock { state -> ([Block]?, Int) in
+                let settled = state.blocks.contains {
+                    guard $0.startTicks >= accepted, $0.cueTarget == expected else { return false }
+                    return expected ? $0.matchedCue && $0.firstAudible != nil : $0.silentCue && $0.firstQuiet != nil
+                }
+                guard settled else { return (nil, state.dropped) }
+                state.capture = false
+                return (state.blocks, state.dropped)
             }
             try #require(dropped == 0)
             return blocks
@@ -994,6 +999,7 @@ private final class ReplayRead: @unchecked Sendable {
         private var armedAt: Double?
         private var wake: OSAllocatedUnfairLock<NativeLoadStage?>?
         private var submission: Submission?
+        private var cueBlocks: [ClockedPeerReplay.Block]?
 
         init(
             timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int?, fixedSelectionMS: Int,
@@ -1047,6 +1053,7 @@ private final class ReplayRead: @unchecked Sendable {
             armedAt = nil
             wake = nil
             submission = nil
+            cueBlocks = nil
         }
 
         private func enqueue(model: ReplicaModel, delay: DispatchTimeInterval) {
@@ -1128,7 +1135,7 @@ private final class ReplayRead: @unchecked Sendable {
                 + "observerAfterNativeMS=\((observed - accepted) * 1000) "
                 + "workerThread=\(worker.thread) handlerThread=\(submission.handler.thread) commandID=\(native.commandID)")
             if let audio {
-                let blocks = try audio.takeCue()
+                let blocks = try #require(cueBlocks)
                 try #require(blocks.contains {
                     $0.start >= due - 0.08 && $0.endTicks < native.acceptedMachTicks && $0.cueTarget != expected
                         && (expected ? $0.silentCue : $0.matchedCue)
@@ -1186,13 +1193,20 @@ private final class ReplayRead: @unchecked Sendable {
         }
 
         func waitForClockedCue() async throws {
-            guard audio != nil else { return }
+            guard let audio else { return }
             let deadline = ContinuousClock.now + .seconds(2)
             while observed == nil && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(5))
             }
             try #require(observed != nil)
             try await Task.sleep(for: .milliseconds(90))
+            let accepted = try #require(submission?.native.acceptedMachTicks)
+            cueBlocks = try audio.finishCue(expected: expected, after: accepted)
+            while cueBlocks == nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+                cueBlocks = try audio.finishCue(expected: expected, after: accepted)
+            }
+            try #require(cueBlocks != nil, "The headphone signal did not settle during the cue capture.")
         }
 
         func check(
@@ -1354,11 +1368,14 @@ private final class ReplayRead: @unchecked Sendable {
             #expect(!requested.mainThread && !resolved.mainThread)
             #expect(resolution - requested.uptimeSeconds >= Double(delayMS) / 1000)
             let times = [start] + ticks.filter { $0 > start && $0 <= resolution }
-            let gap = zip(times, times.dropFirst()).map { $1 - $0 }.max() ?? 0
+            let intervals = zip(times, times.dropFirst())
+            let gap = intervals.map { $1 - $0 }.max() ?? 0
+            let afterMount = intervals.filter { $0.0 >= mounted.uptimeSeconds }.map { $1 - $0 }.max()
             let tail = resolution - (times.last ?? start)
             print("Mac source wait load=\(load) requestMS=\((requested.uptimeSeconds - start) * 1000) "
                 + "resolvedMS=\((resolution - start) * 1000) mountMS=\((mounted.uptimeSeconds - start) * 1000) "
-                + "callbacks=\(times.count - 1) gapMS=\(gap * 1000) tailMS=\(tail * 1000)")
+                + "callbacks=\(times.count - 1) gapMS=\(gap * 1000) tailMS=\(tail * 1000) "
+                + "gapAfterMountMS=\((afterMount ?? 0) * 1000)")
             if replayProfileLog.signpostsEnabled, let callback = times.dropFirst().first, let renderEnd {
                 let observed = ProcessInfo.processInfo.systemUptime
                 os_signpost(.event, log: replayProfileLog, name: "Mix replay held source",
