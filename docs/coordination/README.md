@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, clipped browser controls.** The mounted cue trace puts most of the wait before layout. The trial delayed the first headphone buffer in three of four pairs. Keep the current controls. All 32 paired loads kept the peer audio exact. [R1462](r1462-retained-detail-controls.md)
+
 **23 December, mounted headphone cue.** The Mac replay now clicks the actual headphone button while the mix loads. All 24 mounted cues missed the deadline, including eight checks on build 422 source. Most of the delay came before the main-thread handler. All 40 loads kept the peer audio exact. [R1461](r1461-mounted-peer-cue.md)
 
 **23 December, playing waveform after browser dismissal.** The mounted slider restored four original closed-height strips. The worst repeat display gap fell in three of four pairs. All 32 timed loads kept the peer audio exact. The early cue deadline and physical A10X response remain open. [R1460](r1460-exact-height-waveform-reuse.md)
