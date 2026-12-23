@@ -2278,7 +2278,7 @@ enum RecordingOutputIndicator {
             if let failure = model.trackLoadFailures[deck], !model.isPreparingTrack(deck) {
                 Text(failure).lineLimit(nil).font(.callout).foregroundStyle(.orange).padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
-            } else if model.pendingNativeWaveforms[deck] != nil || model.pendingNativeSelection[deck] != nil {
+            } else if model.pendingNativeSelection[deck] != nil || model.pendingNativeWaveforms[deck] != nil {
                 Group {
                     if let preview = model.pendingNativeDetailWaveform(deck), !preview.analysis.waveform.isEmpty {
                         let timing = preview.timing

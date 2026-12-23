@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, cold waveform opening.** The private mix showed the exact opening while the Music reply and overview index waited. All 32 paired loads kept peer audio exact. The reported freeze and A10X response remain open. [R1474](r1474-cold-saved-waveform-opening.md)
+
 **23 December, artwork on dismissal.** Closing the browser stops queued reads for retained rows. The held queue kept the shared deck cover, and reopening restored the browser row. All 32 real mix loads kept peer audio exact. [R1473](r1473-browser-artwork-read-lifetime.md)
 
 **23 December, artwork prefetch.** Active playback now skips new speculative cover requests. All 32 paired loads kept peer audio exact. First Songs cues arrived sooner, and repeat cues still need work. [R1472](r1472-browser-artwork-idle.md)

@@ -72,6 +72,18 @@ actor WaveformIndexes {
         return right <= Double(openingBins - 1) * Double(analysis.waveformFramesPerBin)
     }
 
+    /// Copies only the saved bins that the pending detail can draw without a full index.
+    nonisolated static func savedOpening(for track: Track) -> Track? {
+        let analysis = track.analysis
+        guard analysis.waveformDecodedFrames == nil,
+            coversOpening(analysis, visibleSeconds: WaveformLayers.defaultSeconds(bpm: nil))
+        else { return nil }
+        let bins = Array(analysis.waveform.prefix(openingBins))
+        let frames = Int64(bins.count) * Int64(analysis.waveformFramesPerBin)
+        return OpeningWaveformPreview(bins: bins, frames: frames, configuration: analysis.configurationID)
+            .displayTrack(from: track)
+    }
+
     nonisolated static func visible(
         _ analysis: AudioAnalysis, nativeFingerprint: String? = nil, prepared: (WaveformIndexKey, WaveformRangeIndex)?,
         snapshots: [WaveformIndexKey: WaveformRangeIndex] = [:], readyIndexes: WaveformIndexes? = nil,
@@ -176,14 +188,6 @@ actor WaveformIndexes {
             WaveformRangeIndex.storageBytes(forBinCount: count) <= budget
         else { return false }
         return readyIndex(for: WaveformIndexKey(track)) == nil
-    }
-
-    /**
-     * Prepares a full overview before the app publishes a saved Music waveform.
-     */
-    nonisolated func prepareSavedOverview(for track: Track) async {
-        guard !Task.isCancelled, savedOverviewNeedsPreparation(for: track) else { return }
-        _ = await load(track.analysis, nativeFingerprint: track.nativeAudioFingerprint)
     }
 
     func load(_ analysis: AudioAnalysis, nativeFingerprint: String? = nil) async -> WaveformRangeIndex {

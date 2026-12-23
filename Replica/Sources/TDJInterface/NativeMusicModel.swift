@@ -43,6 +43,7 @@ import TDJCore
 
     let projection = BackgroundFileWork(label: "org.generikdj.native-music-index")
     let files = BackgroundFileWork(label: "org.generikdj.native-music-files")
+    var waveformIndexes = WaveformIndexes.shared
     // Keep saved sections in write order. A deck can read them while other library files are busy.
     let arrangementFiles = BackgroundFileWork(label: "org.generikdj.saved-arrangements")
 }
@@ -933,7 +934,7 @@ extension ReplicaModel {
             revealDeck(for: libraryPresentation, deck: deck)
         }
         if let selection, let known = preparedTrack(for: selection) {
-            let indexes = WaveformIndexes.shared
+            let indexes = state.waveformIndexes
             let cached = cachedNativePreview(for: known) ?? indexes.savedPreview(for: known)
             let needsIndex = cached.map { indexes.savedOverviewNeedsPreparation(for: $0) } ?? false
             var preview = cached ?? known
@@ -951,7 +952,15 @@ extension ReplicaModel {
                     defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
                     let hydrated: Track? = if needsRead { try? await store.hydrateAsync(known) } else { cached ?? known }
                     guard let hydrated, !Task.isCancelled else { return nil }
-                    if needsRead || needsIndex { await indexes.prepareSavedOverview(for: hydrated) }
+                    if (needsRead || needsIndex), indexes.savedOverviewNeedsPreparation(for: hydrated) {
+                        if needsRead, state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil,
+                            let opening = WaveformIndexes.savedOpening(for: hydrated)
+                        {
+                            pendingNativeSavedOpening[deck] = opening
+                            performanceHealth.markLoad(token, "savedOpeningPublished")
+                        }
+                        _ = await indexes.load(hydrated.analysis, nativeFingerprint: hydrated.nativeAudioFingerprint)
+                    }
                     guard !Task.isCancelled else { return nil }
                     guard state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil else { return hydrated }
                     if needsRead || needsIndex { pendingNativeWaveforms[deck] = hydrated }
@@ -974,6 +983,7 @@ extension ReplicaModel {
                     state.loadOwners[deck] = nil
                     pendingNativeSelection[deck] = nil
                     pendingNativeWaveforms[deck] = nil
+                    pendingNativeSavedOpening[deck] = nil
                     nativePreviewTasks.removeValue(forKey: deck)?.cancel()
                     preparingNativeMusic.remove(deck)
                     if Task.isCancelled { cancelDeckLoadIntent(deck: deck) }
@@ -1124,13 +1134,15 @@ extension ReplicaModel {
             opening.matchesRegisteredSource(of: saved)
                 || opening.matchesLinkedMusic(of: saved, item: item, catalog: musicLibraryCatalog)
         {
-            if !saved.analysis.waveform.isEmpty || cachedNativePreview(for: saved) != nil { return }
+            if !saved.analysis.waveform.isEmpty || pendingNativeSavedOpening[deck] != nil
+                || cachedNativePreview(for: saved) != nil { return }
             if let waveform = opening.waveformOnSameClock(as: saved.analysis) {
                 pendingNativeWaveforms[deck] = waveform.displayTrack(from: saved)
                 return
             }
         } else {
             nativePreviewTasks.removeValue(forKey: deck)?.cancel()
+            pendingNativeSavedOpening[deck] = nil
         }
         var preview = try Track(
             title: item.title, artist: item.artist,
@@ -1204,6 +1216,7 @@ extension ReplicaModel {
         guard let old = nativeMusic.loadOwners.removeValue(forKey: deck) else { return }
         pendingNativeSelection[deck] = nil
         pendingNativeWaveforms[deck] = nil
+        pendingNativeSavedOpening[deck] = nil
         nativePreviewTasks.removeValue(forKey: deck)?.cancel()
         preparingNativeMusic.remove(deck)
         nativeMusic.loads[old]?.cancel()
@@ -1216,6 +1229,7 @@ extension ReplicaModel {
         nativeMusic.loadOwners.removeAll()
         pendingNativeSelection.removeAll()
         pendingNativeWaveforms.removeAll()
+        pendingNativeSavedOpening.removeAll()
         for task in nativePreviewTasks.values { task.cancel() }
         nativePreviewTasks.removeAll()
         preparingNativeMusic.removeAll()

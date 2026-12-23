@@ -190,6 +190,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
      * Keeps the saved opening visible while the complete overview index prepares.
      */
     func pendingNativeDetailWaveform(_ deck: DeckID) -> Track? {
+        if let opening = pendingNativeSavedOpening[deck] { return opening }
         guard let preview = pendingNativeWaveforms[deck] else { return nil }
         if preview.analysis.waveform.isEmpty {
             return cachedNativePreview(for: preview) ?? preview
@@ -644,6 +645,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         didSet { updatePreparingDecks(preparingPlayback.symmetricDifference(oldValue)) }
     }
     public let pendingNativeWaveforms = DeckLoadValues<Track>()
+    let pendingNativeSavedOpening = DeckLoadValues<Track>()
     @ObservationIgnored var nativePreviewTasks: [DeckID: Task<Track?, Never>] = [:]
     public let pendingNativeSelection = DeckLoadValues<MusicLibraryItem>(same: ==)
     public let trackLoadFailures = DeckLoadValues<String>(same: ==)
@@ -2276,6 +2278,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     publishLoadPresentation()
                     pendingNativeSelection[deck] = nil
                     pendingNativeWaveforms[deck] = nil
+                    pendingNativeSavedOpening[deck] = nil
                     nativePreviewTasks.removeValue(forKey: deck)?.cancel()
                     preparingNativeMusic.remove(deck)
                     performanceHealth.markLoad(nativeLoadOwner, "deckPresentationPublished")

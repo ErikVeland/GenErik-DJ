@@ -694,14 +694,13 @@ func secondDeckSelectionKeepsPlayingDeckAudioUnchanged(prepared: Bool) async thr
     await control.finishForShutdown()
 }
 
-@Test(arguments: [true, false]) @MainActor
-func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) async throws {
+@MainActor private func savedNativeWaveformModel(root: URL) async throws
+    -> (ReplicaModel, DirectNativeLibrary, NativePlaybackOpening, AudioAnalysis)
+{
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
     let provider = DirectNativeLibrary(url: source)
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
     let decoded = try await AnalysisWorker.shared.waveformOnly(url: source)
     let analysis = decoded.replacingWaveform(
@@ -717,6 +716,15 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     try store.save(library)
     let model = try ReplicaModel(
         root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    return (model, provider, opening, analysis)
+}
+
+@Test(arguments: [true, false]) @MainActor
+func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, provider, opening, analysis) = try await savedNativeWaveformModel(root: root)
+    let store = model.store
     let gate = AsyncStream<Void>.makeStream()
     provider.openingGate = gate.stream
     defer { gate.continuation.finish() }
@@ -793,6 +801,83 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
         rebuiltGate.continuation.finish()
         await model.flushWrites()
     }
+    await model.finishForShutdown()
+}
+
+private enum ColdSavedWaveformHandoff: CaseIterable {
+    case accept, cancel, replace
+}
+
+@Test(arguments: ColdSavedWaveformHandoff.allCases) @MainActor
+private func coldSavedDetailAppearsBeforeTheOverviewIndex(handoff: ColdSavedWaveformHandoff) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, provider, audio, analysis) = try await savedNativeWaveformModel(root: root)
+    let sourceGate = AsyncStream<Void>.makeStream()
+    provider.openingGate = sourceGate.stream
+    defer { sourceGate.continuation.finish() }
+    let queue = DispatchQueue(label: "test.native-waveform-index")
+    let indexes = WaveformIndexes(worker: queue)
+    model.nativeMusic.waveformIndexes = indexes
+
+    do {
+        queue.suspend()
+        defer { queue.resume() }
+        model.showLibrary(fullyExpanded: true)
+        model.loadNativeMusic(provider.item, deck: .a)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        while await indexes.pendingCount == 0, clock.now < deadline {
+            try await clock.sleep(for: .milliseconds(1))
+        }
+        try #require(await indexes.pendingCount == 1)
+        let detail = try #require(model.pendingNativeDetailWaveform(.a))
+        try #require(!detail.analysis.waveform.isEmpty)
+        #expect(detail.analysis.waveform.count < analysis.waveform.count)
+        #expect(detail.analysis.waveform.elementsEqual(analysis.waveform.prefix(detail.analysis.waveform.count)))
+        #expect(detail.timing == model.preparedTrack(for: provider.item)?.timing)
+        #expect(model.pendingNativeWaveforms[.a]?.analysis.waveform.isEmpty == true)
+        #expect(model.waveformInputAwaitsLoad(.a))
+        #expect(model.loaded[.a] == nil)
+
+        let span = WaveformLayers.defaultSeconds(bpm: nil) * analysis.sampleRate
+        let partial = WaveformRangeIndex(detail.analysis.waveform)
+        let full = WaveformRangeIndex(analysis.waveform)
+        for width in [73, 996] {
+            let shown = WaveformLayers(index: partial, framesPerBin: analysis.waveformFramesPerBin,
+                                       left: -span / 2, span: span, width: width, height: 96)
+            let expected = WaveformLayers(index: full, framesPerBin: analysis.waveformFramesPerBin,
+                                           left: -span / 2, span: span, width: width, height: 96)
+            #expect(shown == expected)
+        }
+
+        if handoff == .replace {
+            let other = try #require(provider.item.assetURL).deletingLastPathComponent()
+                .appendingPathComponent("clock-b-120.wav")
+            let replacement = try await NativePlaybackOpening.open(url: other, sourceIdentity: provider.item.id)
+            try model.updatePendingNativeWaveform(after: replacement, item: provider.item, deck: .a)
+            #expect(model.pendingNativeSavedOpening[.a] == nil)
+            #expect(model.pendingNativeDetailWaveform(.a)?.analysis.waveform == replacement.analysis.waveform)
+        } else if handoff == .accept {
+            try model.updatePendingNativeWaveform(after: audio, item: provider.item, deck: .a)
+            #expect(model.pendingNativeDetailWaveform(.a) == detail)
+            #expect(model.pendingNativeWaveforms[.a]?.analysis.waveform.isEmpty == true)
+        }
+        if handoff != .accept {
+            model.cancelNativeMusicLoad(deck: .a)
+            #expect(model.pendingNativeDetailWaveform(.a) == nil)
+        }
+    }
+
+    if handoff == .accept {
+        await model.flushNativeWaveformPreviews()
+        let overview = try #require(model.pendingNativeWaveforms[.a])
+        #expect(overview.analysis.waveform == analysis.waveform)
+        #expect(indexes.readyIndex(for: WaveformIndexKey(overview))?.count == analysis.waveform.count)
+    }
+    sourceGate.continuation.finish()
+    await model.flushWrites()
+    #expect(model.pendingNativeSavedOpening.isEmpty)
     await model.finishForShutdown()
 }
 
