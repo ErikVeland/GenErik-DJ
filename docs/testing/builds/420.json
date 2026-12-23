@@ -1,0 +1,26 @@
+{
+  "notes": "Physical iPad native catalogue trial: native fixed-height recycled song cells, existing row visuals and controls, playlist position and controller reveal. Consolidated verified R1455 code; fallback build 419. Opt-in experimental renderer enabled in this test candidate only.",
+  "sourceCommit": "5ae417ba2ad3d47263e5ae50bd5f75a20fd79527",
+  "sourceSHA256": "42709176d30c98987933ae2ffd91ac712ff5f75a58ae743c89d7b45f8fb67c23",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 94.53,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-420.log",
+  "build": 420,
+  "app": "TestBuilds/ipad/420/GenErikDJ.app",
+  "appSHA256": "043c4e044bfbaa31451425c86a08e6c1859716454051f20f4d48b599701c9341",
+  "state": "testing",
+  "createdUTC": "2026-12-23T06:18:35.732007+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/420/GenErikDJ.app.dSYM",
+    "sha256": "a6fa4c35069d70b3d4c696a82337639f76db9ce73030ec222e5704f257281701",
+    "uuids": {
+      "arm64": "A74CBD25-0971-3C9F-B9A5-4725CDEC6417"
+    }
+  },
+  "installedUTC": "2026-12-23T06:19:07.665363+00:00",
+  "launchedUTC": "2026-12-23T06:19:08.120601+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
