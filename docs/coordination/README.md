@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, per-deck layout timing.** The playing deck evaluates before first layout during a partly open resize. Its measured functions use at most 1.38 ms of CPU. The later deck-to-transport wait still reaches 28.84 ms with the browser closed. [R1435](r1435-deck-layout-profile.md)
+
 **23 December, deck handle track reads.** The trial shortened the slowest partly open repeats. The first headphone buffer finished later in three of five pairs. Keep the current track reads. [R1434](r1434-deck-handle-track-read.md)
 
 **23 December, first callback profile.** The partly open dock mask shortens the interval after layout by 1.95 ms in the first capture. The SwiftUI graph still runs for about 23 ms before layout. Finer sampling finds repeated deck content and track reads in that interval. [R1433](r1433-selection-phase-profile.md)
