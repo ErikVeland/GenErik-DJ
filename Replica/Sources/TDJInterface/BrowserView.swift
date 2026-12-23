@@ -1018,7 +1018,7 @@ extension BrowserView {
                 model.playlistScrollHistory.remember(projection.entries[index].id, in: playlist)
             }, row: { index in
                 let entry = projection.entries[index]
-                songRow(entry, options: .init(
+                return songRow(entry, options: .init(
                     selectionMark: options.selection.map { $0.contains(entry.membershipID) },
                     showsTempoAndKey: options.showsTempoAndKey, keyNotation: options.notation,
                     loadTargets: entry.canLoad ? options.loadTargets : nil
