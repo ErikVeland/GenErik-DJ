@@ -2,6 +2,10 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, deck resize during dismissal.** Resizing at selection delayed the slowest repeat cue by 5.98 to 19.42 ms compared with deferring the whole close. The separate browser-state update after resize took 3.48 to 9.36 ms. All 48 timed loads kept peer audio exact. [R1487](r1487-isolate-deck-resize.md)
+
+**24 December, isolated browser dismissal.** Keeping the partly open browser through track preparation shortened the slowest repeat cue by 13.30 to 28.40 ms in all four Mac pairs. The separate close took 14.83 to 28.24 ms. All 32 timed loads kept peer audio exact. The cue deadline remains open. [R1486](r1486-isolate-browser-dismissal.md)
+
 **24 December, deck geometry grouping.** All eight playing workspace captures matched. Removing the group delayed the first cue in three of four pairs and the first full waveform in all four. Keep the current group. All 32 loads kept peer audio exact. [R1485](r1485-deck-geometry-group.md)
 
 **23 December, utility strip layout.** The peer deck uses a direct row when its utility controls fit. The worst resize before selection fell by 4.52 to 14.59 ms in four matched Mac pairs. Cue and waveform timings varied after selection. All 32 timed loads kept peer audio exact. [R1484](r1484-utility-strip-fit.md)
