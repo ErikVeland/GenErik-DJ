@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, waveform resize index trial.** The forced-eviction probe restored exact detail strips without rebuilding the index. All 32 paired loads kept peer audio exact. The slowest repeat headphone cue took longer in every pair, so keep the current renderer. The reported freeze and A10X response remain open. [R1476](r1476-waveform-resize-index.md)
+
 **23 December, waveform transport handoff.** The private mix kept 128 saved detail bins through transport acceptance while the overview index waited. All 32 paired loads kept peer audio exact. All cues missed the deadline. The reported freeze and A10X response remain open. [R1475](r1475-saved-opening-transport-handoff.md)
 
 **23 December, cold waveform opening.** The private mix showed the exact opening while the Music reply and overview index waited. All 32 paired loads kept peer audio exact. The reported freeze and A10X response remain open. [R1474](r1474-cold-saved-waveform-opening.md)
