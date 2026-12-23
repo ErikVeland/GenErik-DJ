@@ -881,6 +881,60 @@ private func coldSavedDetailAppearsBeforeTheOverviewIndex(handoff: ColdSavedWave
     await model.finishForShutdown()
 }
 
+@Test @MainActor
+func coldSavedOpeningSurvivesTheTransportHandoff() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, provider, audio, analysis) = try await savedNativeWaveformModel(root: root)
+    let source = AsyncStream<Void>.makeStream()
+    defer { source.continuation.finish() }
+    provider.openingGate = source.stream
+    let queue = DispatchQueue(label: "test.native-waveform-handoff-index")
+    let indexes = WaveformIndexes(worker: queue)
+    model.nativeMusic.waveformIndexes = indexes
+
+    do {
+        queue.suspend()
+        defer { queue.resume() }
+        model.loadNativeMusic(provider.item, deck: .a)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        while await indexes.pendingCount == 0, clock.now < deadline {
+            try await clock.sleep(for: .milliseconds(1))
+        }
+        try #require(await indexes.pendingCount == 1)
+        let saved = try #require(model.pendingNativeDetailWaveform(.a))
+        try #require(saved.analysis.waveform.count > audio.analysis.waveform.count)
+
+        var reachedTransport = false
+        model.playback.loadCheckpoint = { [weak model] checkpoint in
+            guard let model, case .decoded = checkpoint else { return }
+            reachedTransport = true
+            #expect(model.pendingNativeDetailWaveform(.a) == nil)
+            let detail = try #require(model.waveformTrack(.a, forDetail: true))
+            #expect(detail.analysis.waveform == saved.analysis.waveform)
+            #expect(detail.analysis.waveformDecodedFrames == saved.analysis.waveformDecodedFrames)
+            #expect(detail.timing == saved.timing)
+            #expect(model.waveformTrack(.a)?.analysis.waveform == audio.analysis.waveform)
+            #expect(model.unacceptedLoadFrame(.a) == 0)
+            #expect(model.waveformInputAwaitsLoad(.a))
+        }
+        source.continuation.finish()
+        await model.flushWrites()
+        model.playback.loadCheckpoint = nil
+        #expect(reachedTransport)
+        #expect(await indexes.pendingCount == 1)
+        #expect(model.waveformTrack(.a, forDetail: true)?.analysis.waveform == saved.analysis.waveform)
+        #expect(model.playback.core.snapshot()?.a.phase == .ready)
+        #expect(!model.waveformInputAwaitsLoad(.a))
+    }
+
+    await model.flushWaveforms()
+    #expect(model.waveformTrack(.a, forDetail: true)?.analysis.waveform == analysis.waveform)
+    #expect(model.waveformTrack(.a)?.analysis.waveform == analysis.waveform)
+    await model.finishForShutdown()
+}
+
 private enum InlineNativePreviewCase: CaseIterable {
     case openPartial, openShort, closedShort, openMix
 }

@@ -73,15 +73,14 @@ actor WaveformIndexes {
     }
 
     /// Copies only the saved bins that the pending detail can draw without a full index.
-    nonisolated static func savedOpening(for track: Track) -> Track? {
+    nonisolated static func savedOpening(for track: Track) -> OpeningWaveformPreview? {
         let analysis = track.analysis
         guard analysis.waveformDecodedFrames == nil,
             coversOpening(analysis, visibleSeconds: WaveformLayers.defaultSeconds(bpm: nil))
         else { return nil }
         let bins = Array(analysis.waveform.prefix(openingBins))
         let frames = Int64(bins.count) * Int64(analysis.waveformFramesPerBin)
-        return OpeningWaveformPreview(bins: bins, frames: frames, configuration: analysis.configurationID)
-            .displayTrack(from: track)
+        return .init(bins: bins, frames: frames, configuration: analysis.configurationID)
     }
 
     nonisolated static func visible(

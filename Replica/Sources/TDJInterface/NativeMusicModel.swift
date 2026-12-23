@@ -956,7 +956,7 @@ extension ReplicaModel {
                         if needsRead, state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil,
                             let opening = WaveformIndexes.savedOpening(for: hydrated)
                         {
-                            pendingNativeSavedOpening[deck] = opening
+                            pendingNativeSavedOpening[deck] = .init(track: hydrated, preview: opening)
                             performanceHealth.markLoad(token, "savedOpeningPublished")
                         }
                         _ = await indexes.load(hydrated.analysis, nativeFingerprint: hydrated.nativeAudioFingerprint)

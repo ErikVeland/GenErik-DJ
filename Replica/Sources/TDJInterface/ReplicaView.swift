@@ -2340,7 +2340,7 @@ enum RecordingOutputIndicator {
         }
 
     }
-    private var track: Track? { model.waveformTrack(deck) }
+    private var track: Track? { model.waveformTrack(deck, forDetail: true) }
     private var editing: Bool { model.editing.contains(deck) }
 
 }
