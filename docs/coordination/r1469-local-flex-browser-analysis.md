@@ -1,0 +1,16 @@
+# Local browser, Flex Grid and analysis candidate — 23 December
+
+## Scope
+
+- Explicit playlist, song, suggestion, preparation and controller loads share the immediate deck reveal; protected active/queued targets reject both menu and slider loads. Orange deck letters follow the actual beat when known and remain steady for queued, unresolved or reduced-motion states.
+- Nearby artwork warming is bounded and cancellable; real stopped-deck and presentation checks gate optional reads. Existing artwork and visible on-demand loading remain available.
+- Q is an explicit per-deck control. First use requires review of the candidate. Fixed and adaptive grids remain distinct; the original grid is preserved. The live command uses a bounded correction against the actual peer bar while retaining source cursor and initial rate. Returning to fixed uses a smooth-step rate blend. Ordinary editor changes retain protection.
+- The iPad summary includes downloaded sources not registered in GenErik DJ, excludes cloud-only entries, and distinguishes current deep analysis from a first pass. The live pass bar and checked count are visible alongside saved totals. Resume uses a confirmation before ending an active performance and cannot stop playing decks, pads or recording implicitly.
+
+## Evidence and limitations
+
+- 13 browser/artwork tests passed on dc5e94aab. A combined run on 3b62aaf17 passed all 78 interface tests, including waveform continuity, pending native source, coverage and explicit Resume confirmation. The initial live Q test incorrectly submitted to a queued deck; native protection rejected that command. Corrected the fixture to use an actual playing peer and verify acceptance. All 13 GrooveSyncTests and AdaptiveTransportTests passed on 7b5f48116, including playback cursor continuity, bounded rate changes, next-bar alignment and return to fixed. The 20 core rhythm and refinement tests passed before the live Q change.
+- Existing exact local audio and digest-validated neural inference checkpoints were used for two real recordings. Faded Silence now produces a review-only candidate of 744 observed/recovered beats and 173 anchors; 90.8602% bar support and 7.8721 ms maximum detector-map compression error. The checkpoint reuse result matched exactly. These values measure detector consistency, not human-annotated musical truth. Pinball Number Count (DJ Food Re-edit) still produces no defensible adaptive candidate; mixed-meter or beat-only timing requires a separate verified model.
+- iPad and local Mac decoded recording identities differ for both examples, so no map is copied across them. Exact iPad source transfer and musical listening validation remain open.
+- On 23 December at 19:38 Brisbane the connected iPad reported 3,900 of 6,891 checked in its current first-pass batch, with two new failures and CloudKit timeout retries. This is progress, not complete preparation. The live app was not restarted or changed.
+- Other Mac R1467/R1468 merged at bea7193a8. R1468's saved waveform reattachment needs a final focused integration run. Existing early headphone cue deadline and physical A10X acceptance remain open. No App Store submission, production pool change, or physical installation is implied.
