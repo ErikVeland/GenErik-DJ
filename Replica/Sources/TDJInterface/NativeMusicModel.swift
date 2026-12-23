@@ -989,29 +989,7 @@ extension ReplicaModel {
                     try Task.checkCancellation()
                     guard state.loadOwners[deck] == token else { throw CancellationError() }
                     performanceHealth.opened(opening, owner: token)
-                    let savedPreview = pendingNativeWaveforms[deck]
-                    let previewMatchesOpening = savedPreview.map {
-                        opening.matchesRegisteredSource(of: $0)
-                            || opening.matchesLinkedMusic(of: $0, item: item, catalog: musicLibraryCatalog)
-                    } ?? false
-                    if !previewMatchesOpening {
-                        nativePreviewTasks.removeValue(forKey: deck)?.cancel()
-                    }
-                    if !previewMatchesOpening || savedPreview?.analysis.waveform.isEmpty != false {
-                        if previewMatchesOpening, let savedPreview,
-                            let waveform = opening.waveformOnSameClock(as: savedPreview.analysis)
-                        {
-                            pendingNativeWaveforms[deck] = waveform.displayTrack(from: savedPreview)
-                        } else {
-                            var preview = try Track(
-                                title: item.title, artist: item.artist,
-                                mediaFilename: opening.analysis.contentSHA256 + ".native", analysis: opening.analysis)
-                            preview.nativeLibraryOnly = true
-                            preview.musicLibrarySources = [item.source]
-                            preview.nativeAudioFingerprint = opening.audioFingerprint
-                            pendingNativeWaveforms[deck] = preview
-                        }
-                    }
+                    try updatePendingNativeWaveform(after: opening, item: item, deck: deck)
                     revealDeck(for: libraryPresentation)
                 }
                 if !workspaceReady {
@@ -1115,6 +1093,31 @@ extension ReplicaModel {
         }
         state.loads[token] = work
         return work
+    }
+
+    /**
+     * Uses the decoder preview when the opened source has no matching saved waveform to show.
+     */
+    func updatePendingNativeWaveform(after opening: NativePlaybackOpening, item: MusicLibraryItem, deck: DeckID) throws {
+        if let saved = pendingNativeWaveforms[deck],
+            opening.matchesRegisteredSource(of: saved)
+                || opening.matchesLinkedMusic(of: saved, item: item, catalog: musicLibraryCatalog)
+        {
+            if !saved.analysis.waveform.isEmpty || cachedNativePreview(for: saved) != nil { return }
+            if let waveform = opening.waveformOnSameClock(as: saved.analysis) {
+                pendingNativeWaveforms[deck] = waveform.displayTrack(from: saved)
+                return
+            }
+        } else {
+            nativePreviewTasks.removeValue(forKey: deck)?.cancel()
+        }
+        var preview = try Track(
+            title: item.title, artist: item.artist,
+            mediaFilename: opening.analysis.contentSHA256 + ".native", analysis: opening.analysis)
+        preview.nativeLibraryOnly = true
+        preview.musicLibrarySources = [item.source]
+        preview.nativeAudioFingerprint = opening.audioFingerprint
+        pendingNativeWaveforms[deck] = preview
     }
 
     private func loadOwnedNativeTrack(
