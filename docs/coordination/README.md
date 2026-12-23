@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, matched deck resize profile.** Both browser heights retain the same playlist selection. In held-Music runs, the partly open browser took 19 to 22 ms longer to reach the first host layout. Resizing before any load also took 22 to 51 ms. The trace includes SwiftUI scroll sizing during that resize. All 40 loads kept peer audio exact. [R1482](r1482-deck-resize-phases.md)
+
 **23 December, partly open playlist dismissal.** The retained tablet browser keeps the drawn playlist selection when a live load closes it. On the combined build 427 source, the first cue signal changed 11 to 18 ms sooner in both immediate pairs. All 80 replay loads kept peer audio exact. The cue deadline, reported freeze and A10X response remain open. [R1481](r1481-partly-open-playlist-dismissal.md)
 
 **23 December, matched playlist dismissal.** The partly open browser served the first cue 23 to 33 ms later from the same playlist. Clearing the clipped selection at the expanded height added 14 to 18 ms. All 48 offline loads kept peer audio exact. The reported freeze and physical A10X response remain open. [R1480](r1480-matched-browser-dismissal.md)
