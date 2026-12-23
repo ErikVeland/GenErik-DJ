@@ -530,6 +530,53 @@ private final class ReplayRead: @unchecked Sendable {
         NSApplication.shared.sendEvent(event)
     }
 
+    @MainActor private func openReplayPlaylist(
+        window: NSWindow, browserHeight: Double, model: ReplicaModel, item: MusicLibraryItem
+    ) async throws -> String {
+        let catalogue = try #require(model.musicLibraryCatalog)
+        let playlist = try #require(catalogue.playlists.first { $0.itemIDs.contains(item.id) })
+        let projection = try await LibraryBrowserProjection.build(
+            tracks: model.library.tracks, suggestionIDs: nil, search: "", sort: nil, category: .playlists,
+            group: "music:" + playlist.id, playlists: model.collectionPlaylists.value, catalog: catalogue)
+        let groups = try await LibraryGroupProjection.build(source: projection.groupSource, search: "").groups
+        let index = try #require(groups.firstIndex { $0.id == "music:" + playlist.id })
+        let row = try #require(projection.entries.first { $0.nativeItem?.id == item.id })
+        let host = try #require(window.contentView)
+
+        func click(_ point: CGPoint) throws {
+            try sendReplayMouseEvent(.leftMouseDown, window: window, point: point)
+            try sendReplayMouseEvent(.leftMouseUp, window: window, point: point)
+        }
+
+        // The second rail button sits below the search bar and Songs button.
+        try click(CGPoint(x: 32, y: browserHeight - 56 - 14 - 60 - 23))
+        let rowHeight = 58.0
+        func playlistScroll(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, let height = scroll.documentView?.bounds.height,
+                abs(height - Double(groups.count) * rowHeight) < 1, scroll.contentView.bounds.height > 0
+            {
+                return scroll
+            }
+            return view.subviews.lazy.compactMap(playlistScroll).first
+        }
+        for _ in 0..<40 {
+            host.layoutSubtreeIfNeeded()
+            if playlistScroll(in: host) != nil { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let scroll = try #require(playlistScroll(in: host), "The playlist list must be mounted before selection.")
+        let document = try #require(scroll.documentView)
+        let clip = scroll.contentView
+        let rowCentre = (Double(index) + 0.5) * rowHeight
+        let offset = min(max(0, rowCentre - clip.bounds.height / 2), document.bounds.height - clip.bounds.height)
+        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: offset))
+        scroll.reflectScrolledClipView(clip)
+        host.layoutSubtreeIfNeeded()
+        try click(document.convert(CGPoint(x: clip.bounds.midX, y: rowCentre), to: nil))
+        print("Replay playlist selected groups=\(groups.count) entries=\(projection.entries.count) index=\(index)")
+        return row.id
+    }
+
     @MainActor private struct ReplayLoadSlider {
         let window: NSWindow
         let centre: CGPoint
@@ -2928,6 +2975,9 @@ private enum ReplayBrowserStart: String {
                 NSApplication.shared.setActivationPolicy(.accessory)
                 NSApplication.shared.finishLaunching()
             }
+            let loadsFromPlaylist = environment["TDJ_MIX_REPLAY_PLAYLIST"] == "1"
+            try #require(!loadsFromPlaylist || (sliderRoute == .gesture && registered != nil))
+            var playlistRow: String?
             let highlightLeadMS = try environment["TDJ_MIX_REPLAY_HIGHLIGHT_TO_LOAD_MS"].map { value in
                 let milliseconds = try #require(Int(value))
                 try #require((1...350).contains(milliseconds) && browserStart == .expanded && windowed)
@@ -3037,14 +3087,24 @@ private enum ReplayBrowserStart: String {
                 else { model.loadNativeMusic(item, deck: .a) }
             }
             #if os(macOS)
+                var highlightID = row?.id
                 if ordinal == 0, let catalogueBrowse, let window {
                     try await catalogueBrowse.run(
                         window: window, playback: playback, rendersOnMainActor: rendersOnMainActor,
                         audio: clockedAudio, waveform: waveformFrames)
                 }
-            #endif
-            #if os(macOS)
-                if highlight && highlightLeadMS == nil { model.selectedTrackID = try #require(row?.id) }
+                if loadsFromPlaylist, let window {
+                    if ordinal == 0 {
+                        playlistRow = try await openReplayPlaylist(
+                            window: window, browserHeight: library.panel.extent, model: model, item: item)
+                    }
+                    let id: String = try #require(playlistRow)
+                    highlightID = id
+                }
+                if highlight && highlightLeadMS == nil {
+                    let id: String = try #require(highlightID)
+                    model.selectedTrackID = id
+                }
             #else
                 if highlight { model.selectedTrackID = try #require(row?.id) }
             #endif
@@ -3065,7 +3125,8 @@ private enum ReplayBrowserStart: String {
                     if let highlightLeadMS {
                         try #require(highlight && model.selectedTrackID == nil)
                         try await settleWindow(milliseconds: 350 - highlightLeadMS)
-                        model.selectedTrackID = try #require(row?.id)
+                        let id: String = try #require(highlightID)
+                        model.selectedTrackID = id
                         window.contentView?.layoutSubtreeIfNeeded()
                         try await settleWindow(milliseconds: highlightLeadMS)
                     } else {
@@ -3074,7 +3135,7 @@ private enum ReplayBrowserStart: String {
                     window.contentView?.layoutSubtreeIfNeeded()
                     try browserStart?.checkPosition(model: model, library: library, load: ordinal)
                     if useDetail || useSavedIDs || highlight {
-                        try #require(model.selectedTrackID == (highlight ? row?.id : nil))
+                        try #require(model.selectedTrackID == (highlight ? highlightID : nil))
                     }
                 }
                 #if DEBUG

@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, playlist dismissal.** The real mix replay now loads from its saved Music playlist. All 32 paired loads kept peer audio exact. The layout trial shortened repeat display gaps and gave mixed cue results. Keep the current layout. [R1471](r1471-playlist-dismissal.md)
+
 **23 December, held Music reply.** The private mix replay kept the playing deck sample-exact during a 13.25-second source wait. The early headphone cue still missed its deadline. The reported freeze and physical acceptance remain open. [R1470](r1470-long-music-source-wait.md)
 
 **23 December, local Flex and browser candidate.** The reviewed Q transition now retains the source cursor and eases to the next bar. Saved analysis coverage and live progress remain separate; Resume asks before ending a performance. 78 interface tests and 13 focused native transport tests passed before merging the other Mac's saved-waveform reload work. [R1469 local](r1469-local-flex-browser-analysis.md).
