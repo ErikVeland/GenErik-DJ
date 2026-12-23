@@ -564,15 +564,20 @@ func browserDragPublishesOnlyHeightChanges(towardClosed: Bool) throws {
     await model.finishForShutdown()
 }
 
-@Test(arguments: [true, false], [true, false]) @MainActor
-func browserClearsTheLoadTargetWhileItClipsThePlayingLayout(playing: Bool, expanded: Bool) async throws {
+@Test(arguments: [true, false], [
+    (expanded: true, playlist: false), (expanded: true, playlist: true),
+    (expanded: false, playlist: false), (expanded: false, playlist: true),
+]) @MainActor
+func browserClearsTheLoadTargetWhileItClipsThePlayingLayout(
+    playing: Bool, browser: (expanded: Bool, playlist: Bool)
+) async throws {
     let (model, root) = try await browserFreezeFixture()
     defer { try? FileManager.default.removeItem(at: root) }
     let workspace = WorkspaceLibrary()
     workspace.retainsClippedSelection = true
     workspace.panel.updateViewport(width: 1112, height: 774, presented: false)
     workspace.panel.present(fullyExpanded: true)
-    if !expanded { workspace.panel.adjust(by: -workspace.panel.extent / 2) }
+    if !browser.expanded { workspace.panel.adjust(by: -workspace.panel.extent / 2) }
     model.activeLibraryWorkspace = workspace
     if playing {
         model.pressPlay(deck: .a)
@@ -582,7 +587,10 @@ func browserClearsTheLoadTargetWhileItClipsThePlayingLayout(playing: Bool, expan
     }
     model.showLibrary()
     let track = try #require(model.library.tracks.last)
-    model.selectedTrackID = track.id
+    let rowID = if browser.playlist {
+        try #require(try LibraryPlaylistOccurrences.build(playlistID: "test", itemIDs: [track.id, track.id]).last?.id)
+    } else { track.id }
+    model.selectedTrackID = rowID
     let selection = model.libraryTrackSelection
     let revision = selection.revision
     let logicalChanges = BrowserFreezeCounter()
@@ -590,22 +598,22 @@ func browserClearsTheLoadTargetWhileItClipsThePlayingLayout(playing: Bool, expan
     let rowChanges = BrowserFreezeCounter()
     withObservationTracking { _ = selection.id } onChange: { logicalChanges.increment() }
     withObservationTracking { _ = selection.displayedID } onChange: { drawnChanges.increment() }
-    withObservationTracking { _ = selection[track.id] } onChange: { rowChanges.increment() }
+    withObservationTracking { _ = selection[rowID] } onChange: { rowChanges.increment() }
 
     model.revealDeck(for: model.currentLibraryLoadPresentation(), deck: .b)
     #expect(!model.browserVisible && model.selectedTrackID == nil && selection.revision != revision)
     #expect(logicalChanges.value == 1)
-    let keepsDrawnSelection = playing && expanded
-    #expect(selection.displayedID == (keepsDrawnSelection ? track.id : nil))
-    #expect(selection[track.id] == keepsDrawnSelection)
+    let keepsDrawnSelection = playing && (browser.expanded || browser.playlist)
+    #expect(selection.displayedID == (keepsDrawnSelection ? rowID : nil))
+    #expect(selection[rowID] == keepsDrawnSelection)
     #expect(drawnChanges.value == (keepsDrawnSelection ? 0 : 1))
     #expect(rowChanges.value == (keepsDrawnSelection ? 0 : 1))
 
     model.showLibrary()
     #expect(model.browserVisible && model.selectedTrackID == nil && selection.displayedID == nil)
-    #expect(!selection[track.id] && rowChanges.value == 1 && drawnChanges.value == 1)
-    model.selectedTrackID = track.id
-    #expect(selection[track.id] && selection.revision != revision)
+    #expect(!selection[rowID] && rowChanges.value == 1 && drawnChanges.value == 1)
+    model.selectedTrackID = rowID
+    #expect(selection[rowID] && selection.revision != revision)
     await model.finishForShutdown()
 }
 

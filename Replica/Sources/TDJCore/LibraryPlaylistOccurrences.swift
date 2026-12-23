@@ -5,6 +5,12 @@ public struct LibraryPlaylistOccurrence: Sendable, Identifiable {
     public let membershipID: String
 }
 public enum LibraryPlaylistOccurrences {
+    private static let rowIDPrefix = "playlist:"
+
+    public static func isRowID(_ id: String) -> Bool {
+        id.hasPrefix(rowIDPrefix)
+    }
+
     public static func build(
         playlistID: String, itemIDs: [String],
         checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
@@ -24,6 +30,6 @@ public enum LibraryPlaylistOccurrences {
     }
 
     static func rowID(playlistID: String, itemID: String, ordinal: Int) -> String {
-        "playlist:\(playlistID.utf8.count):\(playlistID):\(itemID.utf8.count):\(itemID):\(ordinal)"
+        "\(rowIDPrefix)\(playlistID.utf8.count):\(playlistID):\(itemID.utf8.count):\(itemID):\(ordinal)"
     }
 }

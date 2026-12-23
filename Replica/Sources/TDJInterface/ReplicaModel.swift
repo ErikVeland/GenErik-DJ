@@ -381,9 +381,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     func revealDeck(for presentation: LibraryLoadPresentation?, deck: DeckID) {
         guard let presentation, presentation == currentLibraryLoadPresentation(explicit: presentation.explicit) else { return }
         let workspace = activeLibraryWorkspace
+        let selection = selectedTrackID
         let keepsDrawnSelection = workspace?.retainsClippedSelection == true
-            && workspace?.panel.selectedShortcut == .expand && controlDisplay.hasActiveDeck
-        dismissedLibrarySelectionID = selectedTrackID
+            && controlDisplay.hasActiveDeck
+            && (workspace?.panel.selectedShortcut == .expand || selection.map(LibraryPlaylistOccurrences.isRowID) == true)
+        dismissedLibrarySelectionID = selection
         browserLoadDestination = deck
         browserVisible = false
         // Close the retained tablet panel before releasing the search focus.

@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, partly open playlist dismissal.** The retained tablet browser keeps the drawn playlist selection when a live load closes it. The slowest repeat cue signal arrived sooner in all six pairs. Both immediate rechecks shortened the first cue and waveform handoff. All 52 replay loads kept peer audio exact. The cue deadline, reported freeze and A10X response remain open. [R1481](r1481-partly-open-playlist-dismissal.md)
+
 **23 December, matched playlist dismissal.** The partly open browser served the first cue 23 to 33 ms later from the same playlist. Clearing the clipped selection at the expanded height added 14 to 18 ms. All 48 offline loads kept peer audio exact. The reported freeze and physical A10X response remain open. [R1480](r1480-matched-browser-dismissal.md)
 
 **23 December, dismissal and handoff profile.** The partly open Songs replay took longer to service the early cue than the expanded playlist. Time Profiler reproduced the result without the SwiftUI template. All 20 profiled loads kept peer audio exact. The cue deadline and physical A10X response remain open. [R1479](r1479-swiftui-handoff-profile.md)

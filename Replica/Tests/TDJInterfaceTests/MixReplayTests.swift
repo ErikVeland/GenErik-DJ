@@ -2982,7 +2982,7 @@ private enum ReplayBrowserStart: String {
                 try #require(mode == "retain" || mode == "clear")
                 return mode == "retain"
             }
-            try #require(expectsClippedSelection == nil || (loadsFromPlaylist && browserStart == .expanded))
+            try #require(expectsClippedSelection == nil || loadsFromPlaylist)
             var playlistRow: String?
             let highlightLeadMS = try environment["TDJ_MIX_REPLAY_HIGHLIGHT_TO_LOAD_MS"].map { value in
                 let milliseconds = try #require(Int(value))
@@ -3365,8 +3365,10 @@ private enum ReplayBrowserStart: String {
                 if let expectsClippedSelection {
                     let displayed = model.libraryTrackSelection.displayedID
                     try #require(displayed == (expectsClippedSelection ? highlightID : nil))
-                    print("Replay clipped selection load=\(ordinal) retained=\(displayed != nil)")
                     library.retainsClippedSelection = true
+                }
+                if loadsFromPlaylist {
+                    print("Replay clipped selection load=\(ordinal) retained=\(model.libraryTrackSelection.displayedID != nil)")
                 }
                 if withHints { #expect(model.library.track(for: item.source)?.grid?.bpm == 124) }
             #endif
