@@ -475,6 +475,19 @@ private final class ReplayRead: @unchecked Sendable {
         let end: Double
         var seconds: Double { end - start }
 
+        func overlap(with window: Range<Double>) -> Double {
+            max(0, min(end, window.upperBound) - max(start, window.lowerBound))
+        }
+
+        static func longestWithin(
+            _ window: Range<Double>, in ticks: ArraySlice<Double>
+        ) -> Self? {
+            zip(ticks, ticks.dropFirst()).lazy
+                .map { start, end in Self(start: start, end: end) }
+                .filter { $0.overlap(with: window) > 0 }
+                .max { $0.overlap(with: window) < $1.overlap(with: window) }
+        }
+
         static func longest(in ticks: [Double], overlapping window: Range<Double>) -> Self? {
             zip(ticks, ticks.dropFirst()).lazy
                 .filter { start, end in start < window.upperBound && window.lowerBound < end }
@@ -488,6 +501,18 @@ private final class ReplayRead: @unchecked Sendable {
         #expect(ReplayCadenceGap.longest(in: ticks, overlapping: 4.5..<10) == .init(start: 5, end: 11))
         #expect(ReplayCadenceGap.longest(in: ticks, overlapping: 4..<5) == .init(start: 4, end: 5))
         #expect(ReplayCadenceGap.longest(in: ticks, overlapping: 20..<21) == nil)
+    }
+
+    @Test func loadCadenceRanksIntervalsByTheTimeInsideThePhase() {
+        let ticks = [0.0, 30, 45, 58, 61, 99]
+        let phase = 29.0..<59
+        let longest = ReplayCadenceGap.longestWithin(phase, in: ticks[...])
+        #expect(longest == .init(start: 30, end: 45))
+        #expect(longest?.overlap(with: phase) == 15)
+        let boundary = ReplayCadenceGap.longestWithin(57..<60, in: ticks[...])
+        #expect(boundary == .init(start: 58, end: 61))
+        #expect(boundary?.overlap(with: 57..<60) == 2)
+        #expect(ReplayCadenceGap.longestWithin(100..<102, in: ticks[...]) == nil)
     }
 
     private enum ReplaySelectionLayout: String {
@@ -1449,10 +1474,42 @@ private final class ReplayRead: @unchecked Sendable {
             phases.append((name, load, stamp ?? ProcessInfo.processInfo.systemUptime))
         }
 
-        func reportTimeline() {
+        func reportTimeline(displayTicks: [Double]) {
             for phase in phases {
                 let load = phase.load.map(String.init) ?? "none"
                 print("Mac replay timeline phase=\(phase.name) load=\(load) at=\(phase.stamp)")
+            }
+            guard let firstTick = displayTicks.first, let lastTick = displayTicks.last else { return }
+            let byLoad = Dictionary(grouping: phases.compactMap { phase in
+                phase.load.map { ($0, phase.name, phase.stamp) }
+            }, by: { $0.0 })
+            var tickIndex = 0
+            for load in byLoad.keys.sorted() {
+                let stamps = Dictionary(uniqueKeysWithValues: (byLoad[load] ?? []).map { ($0.1, $0.2) })
+                for (name, start, end) in [
+                    ("browserPosition", "browserPositionStarted", "browserPositionLaidOut"),
+                    ("selectionToCommit", "selection", "transportCommitted"),
+                    ("commitToWrites", "transportCommitted", "writesFinished"),
+                ] {
+                    guard let from = stamps[start], let to = stamps[end], from < to else { continue }
+                    while tickIndex + 1 < displayTicks.count && displayTicks[tickIndex + 1] <= from {
+                        tickIndex += 1
+                    }
+                    let first = tickIndex
+                    while tickIndex + 1 < displayTicks.count && displayTicks[tickIndex + 1] < to {
+                        tickIndex += 1
+                    }
+                    let last = min(tickIndex + 1, displayTicks.count - 1)
+                    let window = from..<to
+                    let covered = firstTick <= from && to <= lastTick
+                    guard let gap = ReplayCadenceGap.longestWithin(window, in: displayTicks[first...last]) else {
+                        print("Mac display phase load=\(load) phase=\(name) covered=\(covered) intervals=0")
+                        continue
+                    }
+                    print("Mac display phase load=\(load) phase=\(name) covered=\(covered) "
+                        + "windowStart=\(from) windowEnd=\(to) start=\(gap.start) end=\(gap.end) "
+                        + "gapMS=\(gap.seconds * 1000) overlapMS=\(gap.overlap(with: window) * 1000)")
+                }
             }
         }
 
@@ -1665,7 +1722,8 @@ private final class ReplayRead: @unchecked Sendable {
         let frames = PerformanceDisplayFrames()
         private let tracesCadence: Bool
         private var timer: Timer?
-        private var catalogueTicks: [Double]?
+        private var catalogueFirstTick: Int?
+        private(set) var cadenceTicks: [Double] = []
         private var previousTick: Double?
         private var longestGap: ReplayCadenceGap?
 
@@ -1689,7 +1747,7 @@ private final class ReplayRead: @unchecked Sendable {
                             self.longestGap = .init(start: previous, end: stamp)
                         }
                         self.previousTick = stamp
-                        self.catalogueTicks?.append(stamp)
+                        self.cadenceTicks.append(stamp)
                     }
                     self.frames.deliverFrame(at: now + interval, deliveredAt: now)
                 }
@@ -1708,11 +1766,12 @@ private final class ReplayRead: @unchecked Sendable {
             }
         }
 
-        func beginCatalogue() { catalogueTicks = previousTick.map { [$0] } ?? [] }
+        func beginCatalogue() { catalogueFirstTick = max(0, cadenceTicks.count - 1) }
 
         func finishCatalogue() -> [Double] {
-            defer { catalogueTicks = nil }
-            return catalogueTicks ?? []
+            guard let first = catalogueFirstTick else { return [] }
+            catalogueFirstTick = nil
+            return Array(cadenceTicks[first...])
         }
 
         func preparedRasterCount(in view: NSView) -> Int {
@@ -2701,7 +2760,6 @@ private enum ReplayBrowserStart: String {
                 defer { closedCatalogue?.end() }
             #endif
             let catalogueBrowse = try ReplayCatalogueBrowse(environment: ProcessInfo.processInfo.environment)
-            defer { catalogueBrowse?.reportTimeline() }
             if let catalogueBrowse {
                 // The replay opens the browser for the catalogue walk before it sets the selection state.
                 try #require(windowed && registered != nil && browserStart != nil)
@@ -2775,6 +2833,7 @@ private enum ReplayBrowserStart: String {
             }
             let library = WorkspaceLibrary()
             let waveformFrames = try ReplayWaveformFrames(environment: environment)
+            defer { catalogueBrowse?.reportTimeline(displayTicks: waveformFrames?.cadenceTicks ?? []) }
             let checkWaveformContacts = environment["TDJ_MIX_REPLAY_HANDOFF_CONTACTS"] == "1"
             try #require(!checkWaveformContacts || (windowed && registered != nil && repetitions >= 2))
             defer { waveformFrames?.stop() }
