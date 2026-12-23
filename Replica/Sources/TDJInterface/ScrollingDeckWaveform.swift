@@ -1,4 +1,10 @@
+import SwiftUI
 import TDJCore
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 struct ScrollingWaveformTile {
     static let widthMultiplier = 1.5
@@ -96,9 +102,18 @@ struct ScrollingOverlayState: Equatable {
     }
 }
 
-#if os(iOS)
-import SwiftUI
-import UIKit
+#if os(macOS)
+private struct ReplayScrollingWaveformsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var replayScrollingWaveforms: Bool {
+        get { self[ReplayScrollingWaveformsKey.self] }
+        set { self[ReplayScrollingWaveformsKey.self] = newValue }
+    }
+}
+#endif
 
 private struct WaveformCenterKey: EnvironmentKey {
     static let defaultValue = 0.0
@@ -274,9 +289,35 @@ private struct WaveformTileOffset: ViewModifier {
     }
 }
 
-@MainActor private struct WaveformRasterSurface: UIViewRepresentable {
+@MainActor struct WaveformRasterSurface {
     let presentation: WaveformRasterPresentation
     @Environment(\.waveformCenter) private var center
+}
+
+#if os(macOS)
+extension WaveformRasterSurface: NSViewRepresentable {
+    func makeNSView(context: Context) -> Surface { Surface(frame: .zero) }
+
+    func updateNSView(_ view: Surface, context: Context) {
+        view.raster.update(presentation, center: center)
+    }
+
+    final class Surface: NSView {
+        let raster = WaveformRasterLayers()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layer?.addSublayer(raster.root)
+        }
+
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        required init?(coder: NSCoder) { nil }
+    }
+}
+#else
+extension WaveformRasterSurface: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Surface { Surface(frame: .zero) }
 

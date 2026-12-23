@@ -273,7 +273,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         @ObservationIgnored let performanceDisplayFrames =
             UIDevice.current.userInterfaceIdiom == .pad ? PerformanceDisplayFrames(isActive: false) : nil
     #else
-        @ObservationIgnored let performanceDisplayFrames: PerformanceDisplayFrames? = nil
+        @ObservationIgnored var performanceDisplayFrames: PerformanceDisplayFrames?
     #endif
     @ObservationIgnored var gridInspectionSettlements: [DeckID: GridInspectionSettlement] = [:]
     var gridInspectionZoom: [DeckID: Double] = [:]

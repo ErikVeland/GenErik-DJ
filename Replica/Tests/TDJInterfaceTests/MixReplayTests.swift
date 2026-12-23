@@ -2,6 +2,7 @@
     import AppKit
     import CoreFoundation
     import Darwin
+    import QuartzCore
     import os
     import SwiftUI
 #endif
@@ -1515,8 +1516,49 @@ private final class ReplayRead: @unchecked Sendable {
         #expect(ReplayMainQueue.interval(containing: 32, ticks: ticks, start: 4, end: 32) == nil)
     }
 
+    @MainActor private final class ReplayWaveformFrames {
+        enum Mode: String { case stationary, scrolling }
+
+        let mode: Mode
+        let frames = PerformanceDisplayFrames()
+        private var timer: Timer?
+
+        init?(environment: [String: String]) throws {
+            guard let value = environment["TDJ_MIX_REPLAY_WAVEFORM_RENDERER"] else { return nil }
+            mode = try #require(Mode(rawValue: value))
+        }
+
+        func start(model: ReplicaModel, playback: PlaybackSnapshot) {
+            model.performanceDisplayFrames = frames
+            frames.observePlayback(playback)
+            let interval = 1.0 / 120
+            let timer = Timer(timeInterval: interval, repeats: true) { [weak frames] _ in
+                MainActor.assumeIsolated {
+                    let now = CACurrentMediaTime()
+                    frames?.deliverFrame(at: now + interval, deliveredAt: now)
+                }
+            }
+            self.timer = timer
+            RunLoop.main.add(timer, forMode: .common)
+            print("Mac replay waveform renderer=\(mode.rawValue) frameTargetHz=120")
+        }
+
+        func stop() {
+            timer?.invalidate()
+            timer = nil
+        }
+
+        func preparedRasterCount(in view: NSView) -> Int {
+            if let surface = view as? WaveformRasterSurface.Surface {
+                return surface.raster.root.sublayers?.contains { $0.contents != nil } == true ? 1 : 0
+            }
+            return view.subviews.reduce(0) { $0 + preparedRasterCount(in: $1) }
+        }
+    }
+
     @MainActor private func makeReplayWindow(
-        model: ReplicaModel, library: WorkspaceLibrary, cue: ReplayCueProbe?, layoutProbe: ReplayHostLayoutProbe?
+        model: ReplicaModel, library: WorkspaceLibrary, cue: ReplayCueProbe?, layoutProbe: ReplayHostLayoutProbe?,
+        waveform: ReplayWaveformFrames.Mode? = nil
     ) throws -> NSWindow {
         let size = CGSize(width: 1112, height: 774)
         let window = NSWindow(
@@ -1526,6 +1568,13 @@ private final class ReplayRead: @unchecked Sendable {
         try #require(model.controlDisplay[.b].phase.active)
         print("Replay tablet panel policy=\(view.usesTabletPanelPolicy)")
         let root = view.frame(width: size.width, height: size.height)
+        @ViewBuilder func content<Content: View>(_ view: Content) -> some View {
+            if let waveform {
+                view.environment(\.replayScrollingWaveforms, waveform == .scrolling)
+            } else {
+                view
+            }
+        }
         func makeHost<Content: View>(_ content: Content) -> NSView {
             guard let layoutProbe else { return NSHostingView(rootView: content) }
             let host = ReplayLayoutHost(rootView: content)
@@ -1534,11 +1583,11 @@ private final class ReplayRead: @unchecked Sendable {
         }
         let host: NSView
         if let cue {
-            host = makeHost(root.overlay {
+            host = makeHost(content(root.overlay {
                 ReplayCueReadback(mixer: model.controlDisplay[.b].mixer, probe: cue)
-            })
+            }))
         } else {
-            host = makeHost(root)
+            host = makeHost(content(root))
         }
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: size)
@@ -2496,8 +2545,15 @@ private enum ReplayBrowserStart: String {
                 return milliseconds
             }
             let library = WorkspaceLibrary()
+            let waveformFrames = try ReplayWaveformFrames(environment: environment)
+            defer { waveformFrames?.stop() }
+            if let waveformFrames {
+                try #require(windowed && clockedAudio != nil && environment["TDJ_MIX_REPLAY_TABLET"] == "1")
+                waveformFrames.start(model: model, playback: try #require(playback.core.snapshot()))
+            }
             let window = windowed
-                ? try makeReplayWindow(model: model, library: library, cue: cue, layoutProbe: layoutProbe) : nil
+                ? try makeReplayWindow(model: model, library: library, cue: cue, layoutProbe: layoutProbe,
+                                       waveform: waveformFrames?.mode) : nil
             if let selectionLayout { print("Mac replay selection layout=\(selectionLayout.rawValue)") }
             // Advance the offline loop during the existing wait for the window to settle.
             func settleWindow(milliseconds: Int) async throws {
@@ -2527,6 +2583,13 @@ private enum ReplayBrowserStart: String {
             if let window {
                 try await settleWindow(milliseconds: 700)
                 window.contentView?.layoutSubtreeIfNeeded()
+                if let waveformFrames, let host = window.contentView {
+                    let prepared = waveformFrames.preparedRasterCount(in: host)
+                    let delivered = waveformFrames.frames.waveformTiming.single.intervals
+                    try #require(prepared == (waveformFrames.mode == .scrolling ? 1 : 0))
+                    try #require(waveformFrames.mode != .scrolling || delivered > 0)
+                    print("Mac waveform before selection rasterSurfaces=\(prepared) peerFrameIntervals=\(delivered)")
+                }
             }
         #endif
         var peakBytes: UInt64 = 0
@@ -2835,6 +2898,17 @@ private enum ReplayBrowserStart: String {
             print("Parked waveform initial=\(preview ?? 0) full=\(display.waveform.count) changed=\(parked.invalidated)")
         }
         #if os(macOS)
+            if let waveformFrames, let host = window?.contentView {
+                try await settleWindow(milliseconds: 700)
+                host.layoutSubtreeIfNeeded()
+                let prepared = waveformFrames.preparedRasterCount(in: host)
+                let delivered = waveformFrames.frames.waveformTiming.single
+                try #require(prepared == (waveformFrames.mode == .scrolling ? 2 : 0))
+                try #require(waveformFrames.mode != .scrolling || delivered.intervals > 0)
+                print("Mac waveform after handoff rasterSurfaces=\(prepared) peerFrameIntervals=\(delivered.intervals) "
+                    + "peerFrameGapMS=\(delivered.maximumIntervalSeconds * 1000)")
+                waveformFrames.stop()
+            }
             if let audio = clockedAudio, let reference = clockedReference {
                 audio.stop()
                 playback.setClockedReplayOutput(false)

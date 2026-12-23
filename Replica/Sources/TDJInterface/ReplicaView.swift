@@ -2331,6 +2331,9 @@ enum RecordingOutputIndicator {
     @State private var band: (PCMCache.Identity, BandWaveform)?
     @Environment(\.snapshotBandWaveforms) private var snapshotBands
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+        @Environment(\.replayScrollingWaveforms) private var replayScrollingWaveforms
+    #endif
 
     private struct BandRequest: Equatable {
         let source: PCMCache.Identity
@@ -2355,6 +2358,14 @@ enum RecordingOutputIndicator {
         if model.pendingNativeSelection[deck] == nil { drawing }
     }
 
+    private var usesScrollingWaveform: Bool {
+        #if os(iOS)
+            UIDevice.current.userInterfaceIdiom == .pad
+        #else
+            replayScrollingWaveforms
+        #endif
+    }
+
     @ViewBuilder private var drawing: some View {
         let transport = model.waveformTransport(deck)
         let loop = transport?.loop.map { WaveformLoopBounds(start: $0.lowerBound, end: $0.upperBound) }
@@ -2364,32 +2375,38 @@ enum RecordingOutputIndicator {
         let sections = model.sectionColourRanges(deck: deck, track: track)
         let span = visibleSeconds * track.analysis.sampleRate
         Group {
-            #if os(iOS)
-            if UIDevice.current.userInterfaceIdiom == .pad {
+            if usesScrollingWaveform {
                 let position = waveformPosition(transport)
                 let overlays = ScrollingOverlayState(model: model, deck: deck, trackID: track.id, mixingHints: mixingHints)
                 GeometryReader { geometry in
                     if geometry.size.height > 0, geometry.size.width > 0 {
-                        ScrollingDeckWaveform(
+                        let waveform = ScrollingDeckWaveform(
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
                             grid: timing?.fixed, map: timing?.adaptive, band: bands, sections: sections,
                             showsSectionColours: sectionColours, loop: loop, position: position, size: geometry.size, overlays: overlays
-                        ).id(model.loadIdentity(deck)).onAppear { [load = model.loadIdentity(deck)] in
-                            model.performanceHealth.waveformMounted(load, deck: deck)
-                        }
+                        ).id(model.loadIdentity(deck))
+                        #if os(macOS)
+                            waveform.onChange(of: waveformMount, initial: true) { _, mount in
+                                model.performanceHealth.waveformMounted(mount.load, deck: deck, coverage: mount.coverage)
+                            }
+                        #else
+                            waveform.onAppear { [load = model.loadIdentity(deck)] in
+                                model.performanceHealth.waveformMounted(load, deck: deck)
+                            }
+                        #endif
                     }
                 }
             } else {
-                stationary(model.waveformPlayback(deck), timing, bands, sectionColours ? sections : [], loop,
-                           model.viewport[deck] ?? 0, span)
+                let waveform = stationary(model.waveformPlayback(deck), timing, bands, sectionColours ? sections : [],
+                                          loop, model.viewport[deck] ?? 0, span)
+                #if os(macOS)
+                    waveform.onChange(of: waveformMount, initial: true) { _, mount in
+                        model.performanceHealth.waveformMounted(mount.load, deck: deck, coverage: mount.coverage)
+                    }
+                #else
+                    waveform
+                #endif
             }
-            #else
-            stationary(model.waveformPlayback(deck), timing, bands, sectionColours ? sections : [], loop,
-                       model.viewport[deck] ?? 0, span)
-                .onChange(of: waveformMount, initial: true) { _, mount in
-                    model.performanceHealth.waveformMounted(mount.load, deck: deck, coverage: mount.coverage)
-                }
-            #endif
         }.task(id: BandRequest(source: source, ready: model.nativeWaveformCacheReady[deck])) {
             guard
                 let loaded = await BandWaveforms.shared.load(
@@ -2400,7 +2417,12 @@ enum RecordingOutputIndicator {
     }
 
     private func waveformPosition(_ transport: WaveformTransportDisplay?) -> DeckWaveformPosition {
-        let canFollow = scenePhase == .active
+        #if os(macOS)
+            let displayIsActive = replayScrollingWaveforms
+        #else
+            let displayIsActive = scenePhase == .active
+        #endif
+        let canFollow = displayIsActive
             && !model.previewing.contains(deck) && !model.editing.contains(deck) && !model.frozen.contains(deck)
         if canFollow, let transport, transport.followsPlayback {
             return .following(generation: transport.generation, initialFrame: model.controlDisplay[deck].waveformStartFrame)
