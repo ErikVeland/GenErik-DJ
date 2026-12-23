@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, scrolling loop overlay.** A filled shape changed six loop renders and increased the first selection-to-commit display gap in three of four pairs. All 32 mix loads kept peer audio exact. Keep the Canvas. [R1450](r1450-scrolling-loop-overlay.md)
+
 **23 December, display timing during Music loads.** The Mac replay measures display gaps during browser positioning, selection to transport commit, and commit to writes. Four scheduler traces found a synchronous RenderBox wait before the first source result reached the main thread. [R1449](r1449-display-phase-cadence.md)
 
 **23 December, catalogue row layout.** During the longest display gap in the profile, 100 of 122 running main-thread samples included host layout. Giving each entry one row ID increased the largest scroll display gap from 48.05 to 59.15 ms. All 32 comparison loads kept peer audio exact. Keep the current row layout. [R1448](r1448-catalogue-row-layout.md)
