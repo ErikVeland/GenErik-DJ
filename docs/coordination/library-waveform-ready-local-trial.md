@@ -1,0 +1,7 @@
+# Complete waveform preparation during idle library analysis
+
+Erik reports that an already analysed track in build 421 still reads its waveform. Beat/key/structure data and the local waveform cache are separate. The library matching pass reused the saved musical result and skipped partial native waveforms; the previous recovery only checked missing complete-reference files or a damaged cache with a pending shared arrangement. The old first-minute documentation is not the definition of a complete waveform.
+
+The candidate finishes native partial waveforms on the idle matching pass after verifying the source revision, opening fingerprint, exact length, rate and channel count. A complete healthy cache does not open Music audio. A short opening that already covers the entire file is promoted from the cache. Missing or damaged full caches recover against the exact registered native source or raw audio identity. Persist recovered bins separately without replacing grid, key, cues, arrangement or record identity. Loaded incomplete recordings are deferred and remain visibly not ready until they can be safely completed.
+
+The automatic shared analysis pool still excludes waveform bins. No production data or iPad access is needed for the regression. The disposable host case checks partial-to-full promotion, no source open on cache hit, damaged and missing file recovery, preserved preparation, and no loaded deck. Native compile and test results remain pending.

@@ -6,6 +6,7 @@ import TDJCore
     var checkedStartupCloud = false
     var wanted = false
     var deferredDeepTracks = Set<String>()
+    var deferredWaveformTracks = Set<String>()
     var activeTrackID: String?
     var closed = false
     var analysisCatalogVersion: UInt64?
@@ -167,7 +168,8 @@ extension ReplicaModel {
         let state = nativeMusic
         return !state.closed && state.wanted
             && (state.finishedAnalysis?.catalogVersion != musicLibraryCatalogVersion
-                || state.finishedAnalysis?.libraryRevision != library.revision)
+                || state.finishedAnalysis?.libraryRevision != library.revision
+                || !state.deferredWaveformTracks.subtracting(Set(loaded.values)).isEmpty)
     }
 
     func setLibraryAnalysisBackgrounded(_ backgrounded: Bool) {
@@ -293,7 +295,8 @@ extension ReplicaModel {
         let version = musicLibraryCatalogVersion
         if let finished = state.finishedAnalysis, finished.catalogVersion == version,
             finished.libraryRevision == library.revision,
-            state.deferredDeepTracks.subtracting(Set(loaded.values)).isEmpty
+            state.deferredDeepTracks.subtracting(Set(loaded.values)).isEmpty,
+            state.deferredWaveformTracks.subtracting(Set(loaded.values)).isEmpty
         {
             if analysisProgress?.total == 0, musicLibraryError == nil { analysisProgress = nil }
             return
@@ -554,8 +557,15 @@ extension ReplicaModel {
             guard !Task.isCancelled, libraryAnalysisOwner == token, !stoppedEarly else { return }
             state.waitingForStructure = nil
             state.finishedAnalysis = (version, library.revision)
-            state.deferredDeepTracks.formIntersection(Set(library.tracks.map(\.id)))
-            if !state.deferredDeepTracks.isEmpty {
+            let currentTracks = Set(library.tracks.map(\.id))
+            state.deferredDeepTracks.formIntersection(currentTracks)
+            state.deferredWaveformTracks.formIntersection(currentTracks)
+            if !state.deferredWaveformTracks.isEmpty {
+                let deferred = state.deferredWaveformTracks.union(state.deferredDeepTracks)
+                analysisProgress = .init(done: max(0, count - deferred.count), total: count,
+                    message: "Unload the prepared decks to finish their waveform and analysis.", title: "Library preparation",
+                    isLibraryAnalysis: true)
+            } else if !state.deferredDeepTracks.isEmpty {
                 analysisProgress = .init(
                     done: max(0, count - state.deferredDeepTracks.count), total: count,
                     message: "Deep analysis will continue when the remaining loaded tracks are unloaded.",
@@ -615,6 +625,11 @@ extension ReplicaModel {
     }
 
     private func libraryMatchingIssue(_ track: Track) -> String? {
+        if track.analysis.waveformDecodedFrames != nil
+            || (track.analysis.waveformReference == nil && track.analysis.waveform.isEmpty)
+        {
+            return "Full waveform is not cached yet."
+        }
         let usesAutomaticGrid = track.mayRefreshAutomaticGrid && track.traktorPreparation?.normalized.grid == nil
         if track.grid == nil || (usesAutomaticGrid && track.analysis.bpm == nil) {
             return "No reliable beat grid was found."
@@ -624,32 +639,111 @@ extension ReplicaModel {
         return nil
     }
 
-    private func restoreUnavailableWaveform(_ track: Track, item: MusicLibraryItem) async throws {
-        guard track.nativeLibraryOnly == true, track.analysis.waveform.isEmpty,
-            track.analysis.waveformDecodedFrames == nil, let reference = track.analysis.waveformReference,
-            !loaded.values.contains(track.id) else { return }
-        let file = store.waveformDirectory.appendingPathComponent(reference)
-        let pending = PendingSharedArrangement(root: store.root, track: track)
-        let (hasWaveform, hasPendingReply) = await nativeMusic.files.run {
-            let exists = FileManager.default.fileExists(atPath: file.path)
-            return (exists, exists && pending.hasSavedReply)
-        }
+    /// A matching rhythm/key result does not prove that its waveform exists on this device.
+    private func checkWaveformAnalysisIdle(_ track: Track) throws {
+        try Task.checkCancellation()
+        guard libraryAnalysisPlaybackIsIdle, !arrangementPlaybackActive, nativeMusic.loadOwners.isEmpty,
+            preparingPlayback.isEmpty, !loaded.values.contains(track.id) else { throw CancellationError() }
+    }
 
-        func checkIdle() throws {
-            try Task.checkCancellation()
-            guard libraryAnalysisPlaybackIsIdle, !arrangementPlaybackActive, nativeMusic.loadOwners.isEmpty,
-                preparingPlayback.isEmpty, !loaded.values.contains(track.id) else { throw CancellationError() }
+    private func verifiedNativeWaveform(
+        _ track: Track, item: MusicLibraryItem, source: PreparedMusicLibraryAudio
+    ) async throws -> Track {
+        try checkWaveformAnalysisIdle(track)
+        let (_, opening) = try await NativeSourceOpening.open(item, source: source)
+        guard opening.matchesRegisteredSource(of: track)
+                || opening.matchesLinkedMusic(of: track, item: item, catalog: musicLibraryCatalog),
+            opening.analysis.frameCount == track.analysis.frameCount,
+            opening.analysis.sampleRate == track.analysis.sampleRate,
+            opening.analysis.channelCount == track.analysis.channelCount
+        else { throw TransportError.nativeSourceChanged }
+        let core = playback.core
+        let full = try await opening.waveform(
+            cache: nil, matching: track.analysis,
+            waitUntilIdle: { try await WaveformWork.waitUntilIdle(core, scope: .stoppedDecks) }
+        ) { _ in }
+        try checkWaveformAnalysisIdle(track)
+        let snapshot: LibrarySnapshot?
+        if track.analysis.waveformDecodedFrames != nil {
+            snapshot = try await service.updateNativeWaveform(full, matching: track)
+        } else {
+            let recovered = track.analysis.replacingWaveform(full.waveform)
+            snapshot = try await service.persistRecoveredWaveform(recovered, matching: track)
         }
-        if hasWaveform {
-            guard hasPendingReply else { return }
-            try checkIdle()
-            guard try await store.waveformCacheIsDamaged(track) else { return }
+        guard let snapshot, let updated = snapshot.track(id: track.id) else { throw CoreError.staleContext }
+        adoptLibrary(snapshot)
+        return updated
+    }
+
+    /// Complete or repair a waveform during idle library analysis, before the matching pass finishes.
+    func prepareLibraryWaveform(_ track: Track, item: MusicLibraryItem? = nil) async throws -> Track {
+        let analysis = track.analysis
+        if loaded.values.contains(track.id) {
+            if analysis.waveformDecodedFrames != nil
+                || (analysis.waveformReference == nil && analysis.waveform.isEmpty)
+            {
+                nativeMusic.deferredWaveformTracks.insert(track.id)
+            }
+            return track
         }
-        try checkIdle()
-        try await withNativeAudio(item) { prepared in
-            try checkIdle()
-            try await self.store.restoreNativeWaveform(track, from: prepared.url)
+        nativeMusic.deferredWaveformTracks.remove(track.id)
+        if analysis.waveformDecodedFrames == nil, !analysis.waveform.isEmpty { return track }
+        try checkWaveformAnalysisIdle(track)
+        if analysis.waveformDecodedFrames == nil, let reference = analysis.waveformReference {
+            let file = store.waveformDirectory.appendingPathComponent(reference)
+            let exists = await nativeMusic.files.run { FileManager.default.fileExists(atPath: file.path) }
+            if exists, try await !store.waveformCacheIsDamaged(track) { return track }
         }
+        // Very short native files can already have every bin from the opening read.
+        // Promote a verified complete cache without ever opening the audio again.
+        if analysis.waveformDecodedFrames == analysis.frameCount, track.hasRegisteredNativePlayback {
+            let store = self.store
+            let hydrated = await nativeMusic.files.run { try? store.hydrate(track) }
+            if let hydrated, analysis.waveformFramesPerBin > 0, analysis.frameCount > 0,
+                hydrated.analysis.waveform.count == 1 + (analysis.frameCount - 1) / Int64(analysis.waveformFramesPerBin)
+            {
+                try checkWaveformAnalysisIdle(track)
+                let full = analysis.replacingWaveform(
+                    hydrated.analysis.waveform, configurationID: analysis.configurationID + "-waveform",
+                    frameCount: analysis.frameCount, decodedFrames: nil)
+                if let updated = try await service.updateNativeWaveform(full, matching: track),
+                    let ready = updated.track(id: track.id)
+                {
+                    adoptLibrary(updated)
+                    return ready
+                }
+                throw CoreError.staleContext
+            }
+        }
+        if let item, track.hasRegisteredNativePlayback,
+            analysis.waveformDecodedFrames != nil || analysis.configurationID.hasPrefix("native-")
+        {
+            // The registered playback fingerprint and revision must match. Do not assume a
+            // first-minute search hint belongs to the currently downloaded recording.
+            if let source = try await musicLibraryProvider.playbackSource(item) {
+                return try await verifiedNativeWaveform(track, item: item, source: source)
+            }
+            return try await withNativeAudio(item) { prepared in
+                try await self.verifiedNativeWaveform(track, item: item, source: prepared)
+            }
+        }
+        guard analysis.waveformDecodedFrames == nil else { throw TransportError.nativeSourceChanged }
+        func restore(from url: URL) async throws -> Track {
+            try checkWaveformAnalysisIdle(track)
+            let rebuilt = try await AnalysisWorker.shared.rebuildWaveform(url: url, matching: analysis)
+            try checkWaveformAnalysisIdle(track)
+            guard let snapshot = try await service.persistRecoveredWaveform(rebuilt, matching: track),
+                let updated = snapshot.track(id: track.id) else { throw CoreError.staleContext }
+            adoptLibrary(snapshot)
+            return updated
+        }
+        if let item {
+            return try await withNativeAudio(item) { prepared in
+                try await restore(from: prepared.url)
+            }
+        }
+        guard track.nativeLibraryOnly != true else { throw MusicLibraryError.missingAudio }
+        return try await restore(from: store.mediaDirectory.appendingPathComponent(track.mediaFilename))
     }
 
     private func prepareLibraryMatching(_ job: NativeMusicAnalysisQueue.Job) async throws
@@ -662,7 +756,8 @@ extension ReplicaModel {
             lookup?.finish()
             guard current.needsCurrentLibraryAnalysis else {
                 AnalysisMeasurement.current?.cacheHit("savedMatching")
-                return (current, .init(reusing: current))
+                let prepared = try await prepareLibraryWaveform(current)
+                return (prepared, .init(reusing: prepared))
             }
             let snapshot = try await service.reanalyze(trackID: track.id, configuration: analysisConfiguration)
             adoptLibrary(snapshot)
@@ -673,9 +768,9 @@ extension ReplicaModel {
             if track == nil { track = await preparedNativeTrack(item) }
             lookup?.finish()
             if let track, CloudPreparationArchive.hasAudioIdentity(track), !track.needsCurrentLibraryAnalysis {
-                try await restoreUnavailableWaveform(track, item: item)
+                let prepared = try await prepareLibraryWaveform(track, item: item)
                 AnalysisMeasurement.current?.cacheHit("savedMatching")
-                return (track, .init(reusing: track))
+                return (prepared, .init(reusing: prepared))
             }
             let needsFullSource = track.map { !CloudPreparationArchive.hasAudioIdentity($0) } ?? false
             return try await withNativeAudio(item) { prepared in
@@ -684,7 +779,8 @@ extension ReplicaModel {
                     configuration: self.analysisConfiguration)
                 self.adoptLibrary(snapshot)
                 guard let updated = await self.preparedNativeTrack(item) else { throw MusicLibraryError.missingAudio }
-                return (updated, reusedTraktor ? .init(reusing: updated) : .fresh)
+                let ready = try await self.prepareLibraryWaveform(updated, item: item)
+                return (ready, reusedTraktor ? .init(reusing: ready) : .fresh)
             }
         }
     }

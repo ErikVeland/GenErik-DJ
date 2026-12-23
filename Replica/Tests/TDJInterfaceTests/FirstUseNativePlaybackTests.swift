@@ -1663,3 +1663,55 @@ func replacementDeckKeepsSectionsWithTheOriginalRecording(warm: Bool) async thro
     model.stopAudio()
     await model.finishForShutdown()
 }
+
+/// A shared grid/key result can coexist with a partial local waveform. The idle
+/// catalogue pass must finish that waveform, not wait for a deck selection.
+@Test @MainActor func idleLibraryAnalysisCompletesAndReusesNativeWaveform() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let provider = DirectNativeLibrary(url: base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav"))
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let opening = try await NativePlaybackOpening.open(
+        url: try #require(provider.item.assetURL), sourceIdentity: provider.item.id)
+    let service = try await model.service
+    let registered = try await service.registerNativePlayback(
+        analysis: opening.analysis, metadata: .init(item: provider.item), audioFingerprint: opening.audioFingerprint)
+    let original = try #require(registered.track(for: provider.item.source))
+    var preparation = original.preparation
+    preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 441, sampleRate: original.analysis.sampleRate)
+    preparation.gridIsManual = true
+    preparation.correctedKey = .init(tonic: 1, mode: .minor)
+    let corrected = try await service.updatePreparation(trackID: original.id, preparation: preparation)
+    model.adoptLibrary(corrected)
+    let partial = try #require(corrected.track(id: original.id))
+    try #require(partial.analysis.waveformDecodedFrames != nil)
+    #expect(partial.grid != nil && partial.key != nil)
+
+    let full = try await model.prepareLibraryWaveform(partial, item: provider.item)
+    #expect(full.analysis.waveformDecodedFrames == nil)
+    #expect(full.preparation == preparation)
+    #expect(provider.directOpens == 1 && provider.exports == 0)
+    #expect(model.loaded.values.isEmpty)
+    let hydrated = try model.store.hydrate(full)
+    let bins = hydrated.analysis.waveform
+    #expect(bins.count == 1 + (full.analysis.frameCount - 1) / Int64(full.analysis.waveformFramesPerBin))
+
+    // A valid disk cache needs no Music source access at all.
+    let reused = try await model.prepareLibraryWaveform(full, item: provider.item)
+    #expect(reused.analysis.waveformReference == full.analysis.waveformReference)
+    #expect(provider.directOpens == 1)
+    let cache = model.store.waveformDirectory.appendingPathComponent(try #require(full.analysis.waveformReference))
+    try Data([0, 1, 2]).write(to: cache)
+    let fixed = try await model.prepareLibraryWaveform(reused, item: provider.item)
+    #expect(provider.directOpens == 2)
+    #expect(try model.store.hydrate(fixed).analysis.waveform == bins)
+    #expect(fixed.preparation == preparation)
+    try FileManager.default.removeItem(at: cache)
+    let restored = try await model.prepareLibraryWaveform(fixed, item: provider.item)
+    #expect(provider.directOpens == 3)
+    #expect(try model.store.hydrate(restored).analysis.waveform == bins)
+    #expect(restored.preparation == preparation)
+    await model.finishForShutdown()
+}

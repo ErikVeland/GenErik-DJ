@@ -507,6 +507,34 @@ public actor LibraryService {
         return library
     }
 
+    /// Commit a complete, source-verified waveform without replacing musical preparation.
+    package func persistRecoveredWaveform(_ rebuilt: AudioAnalysis, matching selected: Track) throws -> LibrarySnapshot? {
+        try Task.checkCancellation()
+        guard let index = library.trackIndex(id: selected.id) else { return nil }
+        let current = library.tracks[index]
+        let expected = current.analysis
+        let bin = Int64(expected.waveformFramesPerBin)
+        guard AnalysisAudioIdentity(expected) == AnalysisAudioIdentity(selected.analysis),
+            AnalysisAudioIdentity(expected) == AnalysisAudioIdentity(rebuilt),
+            current.nativePlaybackIdentity == selected.nativePlaybackIdentity,
+            current.nativeAudioFingerprint == selected.nativeAudioFingerprint,
+            expected.configurationID == selected.analysis.configurationID,
+            expected.configurationID == rebuilt.configurationID,
+            expected.implementation == rebuilt.implementation,
+            expected.waveformFramesPerBin == rebuilt.waveformFramesPerBin,
+            expected.waveformDecodedFrames == nil, rebuilt.waveformDecodedFrames == nil,
+            expected.frameCount > 0, bin > 0,
+            rebuilt.waveform.count == 1 + (expected.frameCount - 1) / bin
+        else { return nil }
+        var changed = library
+        changed.tracks[index].analysis = expected.replacingWaveform(rebuilt.waveform)
+        // Force an atomic overwrite when the old immutable cache is damaged.
+        changed.tracks[index].analysis.waveformReference = nil
+        changed.revision += 1
+        library = try store.save(changed)
+        return library
+    }
+
     public func analyzeNativeMusic(
         url: URL, musicLibrary: MusicLibraryImportMetadata, preservePreparationFor protectedTracks: Set<String> = [],
         quickLoad: Bool = false, configuration: AnalysisConfiguration = .init()

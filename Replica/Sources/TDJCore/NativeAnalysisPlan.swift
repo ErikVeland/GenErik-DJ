@@ -1,7 +1,7 @@
 import Foundation
 
 /// Audio longer than the mix threshold is treated as a DJ mix: only its opening minute is analysed
-/// for tempo, grid and key, and no full waveform pass runs until a deck loads it.
+/// for tempo, grid and key hints. Idle library preparation must still cache the full waveform.
 public enum NativeAnalysisPlan: Equatable, Sendable {
     case full, firstMinute
     public static func needsDeckAnalysis(deferred: Bool?, bpm: Double?, key: MusicalKey?) -> Bool {
