@@ -2110,8 +2110,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false,
         onFailure: (@MainActor (Error) -> Void)? = nil
     ) -> Task<Void, Never>? {
+        if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadPreflightStarted") }
         cancelCloudSyncForPlayback()
         refreshPlayback()
+        if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadPreflightSnapshot") }
         guard var track = storedLibrary.track(id: trackID) else {
             onFailure?(TransportError.stale)
             return nil
@@ -2153,6 +2155,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             onFailure?(error)
             return nil
         }
+        if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadPreflightCues") }
         if nativeLoadOwner == nil {
             if !recalling { interruptDeckRecall(replacing: deck) }
             pendingLoadPlay[deck] = nil
@@ -2190,33 +2193,42 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             token: token, track: track, sourceFrame: sourceFrame,
             openingPreview: openingPreview(for: track, opening: opening, source: nativeMetadata?.source),
             artworkFile: artworkFile)
-        if loaded[deck] != trackID { loaded[deck] = trackID }
-        if stoppedStripePlayheads[deck] != nil { stoppedStripePlayheads[deck] = nil }
-        if viewport[deck] != sourceFrame { viewport[deck] = sourceFrame }
-        let draft = pendingPreparations[trackID]?.value.grid
-        if gridDraft[deck] != draft { gridDraft[deck] = draft }
-        if gridGestureDraft[deck] != nil { gridGestureDraft[deck] = nil }
-        gridViewportBeforeInspection[deck] = nil
-        stopGridInspectionMotion(deck: deck)
-        if gridInspectionZoom[deck] != nil { gridInspectionZoom[deck] = nil }
-        if editing.contains(deck) { editing.remove(deck) }
-        if frozen.contains(deck) { frozen.remove(deck) }
-        if frozenOnLoad.contains(deck) { frozenOnLoad.remove(deck) }
-        if superSlicerRows[deck] != nil { superSlicerRows[deck] = nil }
-        if previewing.contains(deck) { previewing.remove(deck) }
+        // The pending native selection already owns the preview. Do not mount the
+        // incoming loaded deck (and invalidate the browser and waveform graph)
+        // before its transport task has had a chance to start.
+        func publishLoadPresentation() {
+            if loaded[deck] != trackID { loaded[deck] = trackID }
+            if stoppedStripePlayheads[deck] != nil { stoppedStripePlayheads[deck] = nil }
+            if viewport[deck] != sourceFrame { viewport[deck] = sourceFrame }
+            let draft = pendingPreparations[trackID]?.value.grid
+            if gridDraft[deck] != draft { gridDraft[deck] = draft }
+            if gridGestureDraft[deck] != nil { gridGestureDraft[deck] = nil }
+            gridViewportBeforeInspection[deck] = nil
+            stopGridInspectionMotion(deck: deck)
+            if gridInspectionZoom[deck] != nil { gridInspectionZoom[deck] = nil }
+            if editing.contains(deck) { editing.remove(deck) }
+            if frozen.contains(deck) { frozen.remove(deck) }
+            if frozenOnLoad.contains(deck) { frozenOnLoad.remove(deck) }
+            if superSlicerRows[deck] != nil { superSlicerRows[deck] = nil }
+            if previewing.contains(deck) { previewing.remove(deck) }
+            if nativeLoadOwner != nil, let preview = pendingNativeWaveforms[deck],
+                Self.matchesSavedWaveform(preview, track), cachedNativePreview(for: track) == nil
+            {
+                cacheWaveform(preview.analysis, for: WaveformLoadSource(track))
+            }
+            prepareWaveform(track, takingPreviewFrom: nativeLoadOwner == nil ? nil : deck)
+        }
         preparingPlayback.insert(deck)
         let event = PerformanceEvent(
             sessionID: sessionID, kind: .load, timestamp: Date(), fromTrackID: loaded[deck.opposite],
             toTrackID: trackID)
-        if nativeLoadOwner != nil, let preview = pendingNativeWaveforms[deck],
-            Self.matchesSavedWaveform(preview, track), cachedNativePreview(for: track) == nil
-        {
-            cacheWaveform(preview.analysis, for: WaveformLoadSource(track))
-        }
-        prepareWaveform(track, takingPreviewFrom: nativeLoadOwner == nil ? nil : deck)
+        if nativeLoadOwner == nil { publishLoadPresentation() }
+        if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadIntentInstalled") }
         let previous = playbackLoads
         let loadTask = Task(priority: recalling ? .utility : nil) {
+            if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadTaskEntered") }
             await previous?.value
+            if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "previousLoadSettled") }
             guard loadTokens[deck] == token else { return }
             do {
                 try Task.checkCancellation()
@@ -2227,7 +2239,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     { [performanceHealth] stages in performanceHealth.recordLoadStages(stages, owner: owner) }
                 }
                 if let nativeLoadOwner {
-                    if nativeMusic.loadOwners[deck] == nativeLoadOwner { pendingNativeWaveforms[deck] = nil }
+                    guard nativeMusic.loadOwners[deck] == nativeLoadOwner else { throw CancellationError() }
+                    publishLoadPresentation()
+                    pendingNativeSelection[deck] = nil
+                    pendingNativeWaveforms[deck] = nil
+                    nativePreviewTasks.removeValue(forKey: deck)?.cancel()
+                    preparingNativeMusic.remove(deck)
+                    performanceHealth.markLoad(nativeLoadOwner, "deckPresentationPublished")
                     performanceHealth.markLoad(nativeLoadOwner, "transportRequested")
                 }
                 try await playback.load(

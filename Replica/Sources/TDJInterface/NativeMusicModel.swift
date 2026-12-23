@@ -903,8 +903,12 @@ extension ReplicaModel {
         preparingNativeMusic.insert(deck)
         pendingNativeSelection[deck] = selection
         performanceHealth.markLoad(token, "pendingPublished")
-        if !recalling, let selection, selection.isOnDevice, NativeAnalysisPlan.isMix(duration: selection.duration) {
-            // Show the pending deck without waiting for Music to open a long mix.
+        let immediateExpandedHandoff = activeLibraryWorkspace?.panel.selectedShortcut == .expand
+        if !recalling, let selection, selection.isOnDevice,
+            immediateExpandedHandoff || NativeAnalysisPlan.isMix(duration: selection.duration)
+        {
+            // An explicit expanded-browser load shows the pending deck immediately.
+            // The audio and verified waveform continue to prepare independently.
             revealDeck(for: libraryPresentation)
         }
         if let selection, let known = preparedTrack(for: selection) {
@@ -1130,11 +1134,8 @@ extension ReplicaModel {
         if let failure = attempt.failure { throw failure }
         guard let root else { throw TransportError.stale }
         nativeMusic.rootLoads[token] = root
-        pendingNativeSelection[deck] = nil
-        // Update the header first. Keep the opening waveform until the playback task starts.
-        if opening == nil || recalling { pendingNativeWaveforms[deck] = nil }
-        nativePreviewTasks.removeValue(forKey: deck)?.cancel()
-        preparingNativeMusic.remove(deck)
+        // Keep the pending view mounted until the transport task starts. Replacing
+        // the header and drawing before then can delay the task behind layout work.
         await withTaskCancellationHandler {
             await root.value
         } onCancel: {

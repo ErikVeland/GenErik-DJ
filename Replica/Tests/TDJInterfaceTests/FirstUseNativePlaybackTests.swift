@@ -204,7 +204,7 @@ func delayedMusicLoadPreservesBrowserResize(resize: PendingMusicBrowserResize) a
     let library = WorkspaceLibrary()
     model.activeLibraryWorkspace = library
     library.panel.updateViewport(width: 1112, height: 774, presented: false)
-    library.panel.present(fullyExpanded: true)
+    library.panel.apply(.browse)
     let dismissals = BrowserFreezeCounter()
     let subscription = model.browserLoadDismissals.sink {
         dismissals.increment()
@@ -213,7 +213,7 @@ func delayedMusicLoadPreservesBrowserResize(resize: PendingMusicBrowserResize) a
     defer { subscription.cancel() }
 
     let entry = LibraryBrowserEntry(nativeItem: provider.item, track: nil)
-    model.showLibrary(fullyExpanded: true)
+    model.showLibrary()
     model.selectedTrackID = entry.id
     if resize == .alreadyDragging {
         library.panel.beginDrag()
@@ -1714,5 +1714,66 @@ func replacementDeckKeepsSectionsWithTheOriginalRecording(warm: Bool) async thro
     #expect(provider.directOpens == 3)
     #expect(try model.store.hydrate(restored).analysis.waveform == bins)
     #expect(restored.preparation == preparation)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true]) @MainActor
+func expandedBrowserDismissesImmediatelyAndPendingViewSurvivesHeldTransport(reopen: Bool) async throws {
+    let (model, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let opening = AsyncStream<Void>.makeStream()
+    provider.openingGate = opening.stream
+    let prior = AsyncStream<Void>.makeStream()
+    defer {
+        opening.continuation.finish()
+        prior.continuation.finish()
+    }
+    model.playbackLoads = Task { for await _ in prior.stream {} }
+    let library = WorkspaceLibrary()
+    model.activeLibraryWorkspace = library
+    library.panel.updateViewport(width: 1112, height: 774, presented: false)
+    library.panel.present(fullyExpanded: true)
+    let dismissals = BrowserFreezeCounter()
+    let subscription = model.browserLoadDismissals.sink {
+        dismissals.increment()
+        library.panel.setPresented(false)
+    }
+    defer { subscription.cancel() }
+    let entry = LibraryBrowserEntry(nativeItem: provider.item, track: nil)
+    model.showLibrary(fullyExpanded: true)
+    model.selectedTrackID = entry.id
+    model.loadLibraryEntry(entry, deck: .a)
+    #expect(!model.browserVisible && library.panel.isAtClosedStop && dismissals.value == 1)
+    #expect(model.pendingNativeSelection[.a]?.id == provider.item.id)
+    #expect(model.loaded[.a] == nil)
+    opening.continuation.finish()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while model.performanceHealth.report.nativeLoads.last?.stages.contains(where: { $0.name == "loadTaskEntered" }) != true,
+        ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(model.performanceHealth.report.nativeLoads.last?.stages.contains(where: { $0.name == "loadTaskEntered" }) == true)
+    #expect(model.pendingNativeSelection[.a]?.id == provider.item.id)
+    #expect(model.loaded[.a] == nil)
+    #expect(model.pendingNativeWaveforms[.a]?.analysis.waveform.isEmpty == false)
+    #expect(model.performanceHealth.report.nativeLoads.last?.stages.contains(where: { $0.name == "transportRequested" }) == false)
+    if reopen {
+        model.showLibrary(fullyExpanded: true)
+        library.panel.present(fullyExpanded: true)
+        model.selectedTrackID = "later-selection"
+    }
+    prior.continuation.finish()
+    await model.flushWrites()
+    #expect(model.track(.a)?.musicLibrarySources == [provider.item.source])
+    #expect(model.pendingNativeSelection[.a] == nil)
+    #expect(model.pendingNativeWaveforms[.a] == nil)
+    #expect(model.browserVisible == reopen)
+    #expect(dismissals.value == 1)
+    if reopen { #expect(model.selectedTrackID == "later-selection") }
+    let stages = try #require(model.performanceHealth.report.nativeLoads.last?.stages.map(\.name))
+    let task = try #require(stages.firstIndex(of: "loadTaskEntered"))
+    let published = try #require(stages.firstIndex(of: "deckPresentationPublished"))
+    let transport = try #require(stages.firstIndex(of: "transportRequested"))
+    #expect(task < published && published < transport)
     await model.finishForShutdown()
 }

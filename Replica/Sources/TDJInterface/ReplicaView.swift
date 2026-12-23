@@ -2216,8 +2216,13 @@ enum RecordingOutputIndicator {
                 if NativeAnalysisPlan.isMix(duration: duration) { MixBadge(size: 14) }
             }
             HStack(spacing: 10) {
-                if dense && (selection != nil || recall != nil) {
-                    Text("Preparing audio…").lineLimit(1)
+                if selection != nil || recall != nil {
+                    Image(systemName: "clock").accessibilityLabel("Opening audio")
+                    if !dense { Text(artist ?? "").lineLimit(1) }
+                    if let preview = model.pendingNativeWaveforms[deck], preview.grid != nil {
+                        if let key = preview.key { Text(keyNotation.format(key)) }
+                        if let bpm = preview.bpm { Text(String(format: "%.1f", bpm)).monospacedDigit() }
+                    }
                 } else if !dense || track == nil {
                     Text(artist ?? "Swipe up to browse your collection").lineLimit(1)
                 }
