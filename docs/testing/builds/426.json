@@ -1,0 +1,26 @@
+{
+  "notes": "Dismiss search keyboard and retained browser together when loading a track; consolidate the other Mac's latest artwork, waveform opening and clipped-selection work.",
+  "sourceCommit": "f6317877b26e1093a4fcf490e3e2e60cb2973571",
+  "sourceSHA256": "5b46e51aabf0f63e5079c7b4fd17bfee98775d2d455fcc18e4d84b0cd9b497be",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 132.29,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-426.log",
+  "build": 426,
+  "app": "TestBuilds/ipad/426/GenErikDJ.app",
+  "appSHA256": "8a036afc384492bcfdd309391388055388aa949e4496192118524f931cd6cf31",
+  "state": "testing",
+  "createdUTC": "2026-12-23T12:14:19.298469+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/426/GenErikDJ.app.dSYM",
+    "sha256": "23ed4b49e03a807240cc3a99772e992d50502af02232628b87d0f5dce286fc05",
+    "uuids": {
+      "arm64": "C136D7EE-EA3F-3BB1-8F9F-955E90CD3CA3"
+    }
+  },
+  "installedUTC": "2026-12-23T12:15:06.788873+00:00",
+  "launchedUTC": "2026-12-23T12:15:07.131151+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
