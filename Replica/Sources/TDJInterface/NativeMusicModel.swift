@@ -172,6 +172,26 @@ extension ReplicaModel {
                 || !state.deferredWaveformTracks.subtracting(Set(loaded.values)).isEmpty)
     }
 
+    var libraryAnalysisCanResume: Bool {
+        libraryAnalysisOwner == nil && libraryAnalysisNeedsWork
+    }
+
+    enum LibraryAnalysisResumeResult: Equatable {
+        case needsEndConfirmation, waitingForStoppedDecks, requested
+    }
+
+    func requestLibraryAnalysisResume(confirmEndPerformance: Bool = false) -> LibraryAnalysisResumeResult {
+        if storeAccess.hasActivePerformance {
+            guard confirmEndPerformance else { return .needsEndConfirmation }
+            guard canEndPerformance else { return .waitingForStoppedDecks }
+            endPerformance()
+            guard !storeAccess.hasActivePerformance else { return .waitingForStoppedDecks }
+        }
+        guard libraryAnalysisPlaybackIsIdle else { return .waitingForStoppedDecks }
+        startNativeMusicAnalysis()
+        return .requested
+    }
+
     func setLibraryAnalysisBackgrounded(_ backgrounded: Bool) {
         nativeMusic.backgrounded = backgrounded
         if !backgrounded && AnalysisExecution.supportsAcceleration { nativeMusic.finishedAnalysis = nil }

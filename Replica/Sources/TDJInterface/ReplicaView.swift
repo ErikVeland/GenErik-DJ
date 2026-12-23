@@ -1634,13 +1634,15 @@ extension ReplicaView {
             }.frame(height: 60)
             #if os(iOS)
             let showsSavedCounts = UIDevice.current.userInterfaceIdiom == .pad && !model.storeAccess.hasActivePerformance
+            let showsResume = UIDevice.current.userInterfaceIdiom == .pad && model.libraryAnalysisCanResume
             let showsAnalysisProgress = model.analysisProgress != nil &&
                 (UIDevice.current.userInterfaceIdiom != .pad || model.analysisProgress?.isLibraryAnalysis != true)
             #else
             let showsSavedCounts = false
+            let showsResume = model.libraryAnalysisCanResume
             let showsAnalysisProgress = model.analysisProgress != nil
             #endif
-            if model.preparationImport != nil || showsSavedCounts || showsAnalysisProgress {
+            if model.preparationImport != nil || showsSavedCounts || showsAnalysisProgress || showsResume {
                 HStack(spacing: 12) {
                     if let progress = model.preparationImport { PreparationImportPill(progress: progress) }
                     #if os(iOS)
@@ -1649,8 +1651,14 @@ extension ReplicaView {
                     if showsAnalysisProgress, let progress = model.analysisProgress {
                         PreparationImportPill(progress: progress)
                     }
+                    if showsResume {
+                        if model.storeAccess.hasActivePerformance {
+                            Text("Analysis paused").font(.caption).foregroundStyle(.secondary)
+                        }
+                        LibraryAnalysisResumeControl(model: model)
+                    }
                     Spacer(minLength: 0)
-                }.padding(.horizontal, horizontalInset).frame(height: 24).clipped()
+                }.padding(.horizontal, horizontalInset).frame(height: showsResume ? 36 : 24).clipped()
             }
         }.background(
             LinearGradient(
@@ -2736,6 +2744,8 @@ enum RecordingOutputIndicator {
         let active = model.gridPreparation(deck).map {
             $0.adaptiveMap != nil && $0.gridMode != .fixed
         } ?? false
+        let groove = model.playbackSnapshot?[deck].grooveSync
+        let acquiring = active && (groove == .acquiring || groove == .limited)
         Button {
             if state == .review {
                 reviewTrackID = model.track(deck)?.id
@@ -2745,12 +2755,12 @@ enum RecordingOutputIndicator {
             }
         } label: {
             Text("Q").font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(active ? PerformancePalette.syncGreen : state == .review ? Color.orange : PerformancePalette.text)
+                .foregroundStyle(acquiring || state == .review ? Color.orange : active ? PerformancePalette.syncGreen : PerformancePalette.text)
                 .frame(width: 44, height: 44).bevelPanel(cornerRadius: 3, sunken: active)
         }.disabled(state == .unavailable || state == .protected)
             .protectsFrontDeckSwipe()
             .accessibilityLabel("Flex Grid on deck \(deck.rawValue.uppercased())")
-            .accessibilityValue(active ? "Adaptive" : state == .review ? "Review candidate" : "Fixed")
+            .accessibilityValue(acquiring ? "Adaptive, aligning" : active ? "Adaptive" : state == .review ? "Review candidate" : "Fixed")
             .accessibilityAddTraits(active ? .isSelected : [])
             .help("Switch between the accepted Flex Grid and the fixed grid")
             .confirmationDialog("Use the detected Flex Grid?", isPresented: $reviewPresented, titleVisibility: .visible) {

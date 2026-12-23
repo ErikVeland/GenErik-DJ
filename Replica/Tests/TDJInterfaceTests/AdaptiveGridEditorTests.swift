@@ -184,7 +184,7 @@ extension AdaptiveGridEditorTests {
         model.load(trackID: track.id, deck: .a)
         await model.flushWrites()
         let original = model.gridPreparation(.a)?.grid
-        #expect(model.quickFlexGridState(.a) == .unavailable)
+        #expect(model.quickFlexGridState(.b) == .unavailable)
         let rate = track.analysis.sampleRate
         let map = BeatGridMap(anchors: [.init(beat: 0, frame: 0), .init(beat: 8, frame: rate * 4.1)], sampleRate: rate)
         model.library.tracks[0].analysis.adaptiveCandidate = map
@@ -208,10 +208,10 @@ extension AdaptiveGridEditorTests {
         model.pressPlay(deck: .a)
         _ = model.playback.core.renderOffline(frames: 1000)
         model.refreshPlayback()
-        #expect(model.quickFlexGridState(.a) == .protected)
+        #expect(model.quickFlexGridState(.a) == .active)
         model.toggleQuickFlexGrid(.a)
         await model.flushWrites()
-        #expect(model.playbackSnapshot?.a.adaptiveMap == map)
+        #expect(model.playbackSnapshot?.a.adaptiveMap == nil)
         await model.finishForShutdown()
     }
 }

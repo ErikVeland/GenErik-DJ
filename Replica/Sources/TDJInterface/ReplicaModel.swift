@@ -3672,7 +3672,7 @@ extension ReplicaModel {
         else { return .unavailable }
         guard !preparation.gridLocked, !gridLocked.contains(deck), !applyingGrids.contains(deck),
               !preparingPlayback.contains(deck), let state = playbackSnapshot?[deck],
-              !state.phase.active, !state.loopEnabled, !state.touchActive, !state.jumpPending
+              state.phase != .queued, !state.loopEnabled, !state.touchActive, !state.jumpPending
         else { return .protected }
         if preparation.adaptiveMap == nil { return .review }
         return preparation.gridMode == .fixed ? .fixedReady : .active
@@ -3680,16 +3680,16 @@ extension ReplicaModel {
 
     func toggleQuickFlexGrid(_ deck: DeckID, acceptReview: Bool = false) {
         switch quickFlexGridState(deck) {
-        case .fixedReady: selectGridMode(.adaptive, deck: deck)
-        case .active: selectGridMode(.fixed, deck: deck)
-        case .review where acceptReview: selectGridMode(.adaptive, deck: deck)
+        case .fixedReady: selectGridMode(.adaptive, deck: deck, liveBarTransition: true)
+        case .active: selectGridMode(.fixed, deck: deck, liveBarTransition: true)
+        case .review where acceptReview: selectGridMode(.adaptive, deck: deck, liveBarTransition: true)
         case .review: status = "Review this Flex Grid before using it."
-        case .protected: status = "Pause and unlock this deck before switching grids."
+        case .protected: status = "Finish the loop or gesture and unlock the grid before switching."
         case .unavailable: status = "No Flex Grid is available for this track."
         }
     }
 
-    public func selectGridMode(_ mode: GridMode, deck: DeckID) {
+    public func selectGridMode(_ mode: GridMode, deck: DeckID, liveBarTransition: Bool = false) {
         guard let track = track(deck), var preparation = gridPreparation(deck), !preparation.gridLocked else { return }
         if mode == .automatic || (mode == .adaptive && preparation.adaptiveMap == nil) {
             guard
@@ -3705,7 +3705,7 @@ extension ReplicaModel {
             }
         }
         preparation.gridMode = mode
-        saveAdaptivePreparation(preparation, deck: deck)
+        saveAdaptivePreparation(preparation, deck: deck, liveBarTransition: liveBarTransition)
     }
     public func correctLocalAnchor(deck: DeckID) {
         guard let track = track(deck), var preparation = gridPreparation(deck), let map = preparation.adaptiveMap else {
@@ -3748,13 +3748,14 @@ extension ReplicaModel {
         saveAdaptivePreparation(restored, deck: deck, remember: false)
     }
     private func saveAdaptivePreparation(
-        _ preparation: Preparation, deck: DeckID, publish: Bool = true, remember: Bool = true
+        _ preparation: Preparation, deck: DeckID, publish: Bool = true, remember: Bool = true, liveBarTransition: Bool = false
     ) {
         guard !applyingGrids.contains(deck), let track = track(deck), let previousPreparation = gridPreparation(deck),
             let generation = playbackSnapshot?[deck].generation
         else { return }
         if publish {
-            guard !preparingPlayback.contains(deck), let state = playbackSnapshot?[deck], !state.phase.active,
+            guard !preparingPlayback.contains(deck), let state = playbackSnapshot?[deck],
+                !state.phase.active || (liveBarTransition && state.phase == .playing),
                 !state.loopEnabled, !state.touchActive, !state.jumpPending
             else {
                 status = "Pause the deck and finish loops or gestures before applying a grid."
@@ -3775,7 +3776,7 @@ extension ReplicaModel {
                 }
                 if publish {
                     try await playback.updateAdaptiveMap(
-                        preparation.gridMode == .fixed ? nil : preparation.adaptiveMap, deck: deck)
+                        preparation.gridMode == .fixed ? nil : preparation.adaptiveMap, deck: deck, liveBarTransition: liveBarTransition)
                 }
                 guard loaded[deck] == track.id, playback.generations[deck] == generation else {
                     throw TransportError.stale

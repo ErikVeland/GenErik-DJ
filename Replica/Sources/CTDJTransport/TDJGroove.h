@@ -4,7 +4,7 @@
 typedef struct {
     int mode, reference_deck;
     uint64_t reference_generation;
-    bool target_valid, position_valid, aligned;
+    bool target_valid, position_valid, aligned, flex_release;
     double rate, master_bpm, solo_ratio, expected_position, last_beat;
     double target_beat, target_source_beat, target_frame;
 } groove_sync;

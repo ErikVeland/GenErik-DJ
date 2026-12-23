@@ -1724,6 +1724,24 @@ static double flex_target_beat(tdj_engine *e, int reference, double beat) {
  */
 static void groove_update(tdj_engine *e, deck *d, bool advance, bool auxiliary_clock) {
     groove_sync *g = &d->groove;
+    // Return to the fixed rate without changing the source cursor.
+    if (g->flex_release && !d->map.count && d->synced && d->bpm > 0 &&
+        d->state == TDJ_PLAYING && !d->touch_active && !d->braking &&
+        d->performance_rate == 1 && !d->loop_enabled && !d->jump_pending && !d->stream_starved) {
+        double nominal = e->bpm / d->bpm;
+        if (g->master_bpm > 0 && g->master_bpm != e->bpm)
+            g->rate *= e->bpm / g->master_bpm;
+        g->master_bpm = e->bpm;
+        double fraction = fmax(0, fmin(1, (beat_now(e) - g->last_beat) / (g->target_beat - g->last_beat)));
+        double eased = fraction * fraction * (3 - 2 * fraction);
+        double requested = (g->solo_ratio * e->bpm) * (1 - eased) + nominal * eased;
+        bool limited;
+        if (advance)
+            g->rate = groove_correct_rate(g->rate, requested, nominal, e->rate, d->keylock, &limited);
+        if (fraction >= 1 && fabs(g->rate - nominal) < 1e-9)
+            *g = (groove_sync){0};
+        return;
+    }
     if (!d->synced || d->bpm <= 0 || !d->map.count || d->state != TDJ_PLAYING ||
         d->touch_active || d->braking || d->performance_rate != 1 || d->loop_enabled || d->stream_starved) {
         if (g->mode || g->position_valid)
@@ -2061,6 +2079,8 @@ static double maximum_source_rate(deck *d, double master) {
         double envelope = master / d->bpm * (1 + TDJ_GROOVE_CORRECTION_PERCENT / 100.0);
         rate = fmax(rate, fmax(d->groove.rate, d->keylock ? fmin(8, envelope) : envelope));
     }
+    if (d->groove.flex_release)
+        rate = fmax(rate, d->groove.rate);
     if (d->braking)
         rate = fmax(rate, d->free_rate);
     return active_stutter_slice(d) || stutter_loop_exit_pending(d)
@@ -8483,7 +8503,12 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         return TDJ_OK;
     }
     if (c.kind == TDJ_ADAPTIVE_GRID) {
-        if (d->state == TDJ_PLAYING || d->state == TDJ_QUEUED || d->touch_active || d->loop_enabled || d->jump_pending)
+        bool live = c.flag == 1 && d->state == TDJ_PLAYING;
+        if ((!live && d->state == TDJ_PLAYING) || d->state == TDJ_QUEUED || d->touch_active ||
+            d->loop_enabled || d->jump_pending || d->braking || d->performance_rate != 1 ||
+            d->stream_starved || d->stream_failed || d->recovery_active || d->recovery_mixing)
+            return TDJ_PROTECTED;
+        if (live && (!(d->bpm > 0) || d->groove.flex_release || d->vocal_mode || d->stem_split))
             return TDJ_PROTECTED;
         if (c.beatgrid.count &&
             (!tdj_beatgrid_validate(c.beatgrid, d->asset->frames) || c.beatgrid.sample_rate != d->asset->rate))
@@ -8495,6 +8520,56 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                 if (!supported_keylock_rate(e->bpm / bpm))
                     return TDJ_KEYLOCK_RANGE;
             }
+        deck proposed = *d;
+        proposed.map = c.beatgrid;
+        if (live) {
+            double old_rate = source_rate(e, d);
+            proposed.groove = (groove_sync){0};
+            if (d->synced && c.beatgrid.count) {
+                bool paired = false;
+                int reference = flex_reference(e, d, &paired);
+                double beat = beat_now(e);
+                double target = (floor(beat / 4) + 1) * 4;
+                if (reference >= 0) {
+                    deck *peer = &e->decks[reference];
+                    double offset = active_grid_downbeat(peer);
+                    double next = (floor((deck_beat(peer, peer->position) - offset) / 4) + 1) * 4 + offset;
+                    double frame = deck_frame(peer, next);
+                    double delay = (frame - peer->position) * e->bpm / (60 * peer->asset->rate * source_rate(e, peer));
+                    if (delay < 0.25) {
+                        frame = deck_frame(peer, next + 4);
+                        delay = (frame - peer->position) * e->bpm / (60 * peer->asset->rate * source_rate(e, peer));
+                    }
+                    if (isfinite(delay) && delay > 0 && frame < peer->asset->frames)
+                        target = beat + delay;
+                }
+                double seconds = (target - beat) * 60 / e->bpm;
+                double offset = active_grid_downbeat(&proposed);
+                double prediction = d->position + old_rate * d->asset->rate * seconds;
+                double projected = deck_beat(&proposed, prediction) - offset;
+                double next = floor(projected / 4 + 0.5) * 4 + offset;
+                double frame = deck_frame(&proposed, next);
+                proposed.groove = (groove_sync){
+                    .mode = paired ? TDJ_GROOVE_ACQUIRING : TDJ_GROOVE_SOLO,
+                    .reference_deck = reference, .reference_generation = reference >= 0 ? e->decks[reference].generation : 0,
+                    .rate = old_rate, .master_bpm = e->bpm, .solo_ratio = old_rate / e->bpm,
+                    .target_valid = paired && frame > d->position && frame < d->asset->frames,
+                    .target_beat = target, .target_source_beat = next, .target_frame = frame
+                };
+            } else if (d->synced && d->map.count && !c.beatgrid.count) {
+                double beat = beat_now(e), target = (floor(beat / 4) + 1) * 4;
+                if (target - beat < 0.25) target += 4;
+                proposed.groove = (groove_sync){.mode = TDJ_GROOVE_ACQUIRING, .flex_release = true,
+                    .rate = old_rate, .master_bpm = e->bpm, .solo_ratio = old_rate / e->bpm,
+                    .last_beat = beat, .target_beat = target};
+            }
+            if (proposed.keylock && !supported_deck_keylock(&proposed, e->bpm))
+                return TDJ_KEYLOCK_RANGE;
+            int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
+            if (status != TDJ_OK)
+                return status;
+            d->groove = proposed.groove;
+        }
         d->grid_click_position_valid = false;
         d->map = c.beatgrid;
         d->map_dirty_banks = SNAPSHOT_ALL_BANKS;

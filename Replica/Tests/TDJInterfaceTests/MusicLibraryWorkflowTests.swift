@@ -445,3 +445,36 @@ func nativeDeckRecallLoadsFromCachedCatalogueWhileRefreshWaits(hasCachedEvents: 
     await refresh.value
     await reopened.finishForShutdown()
 }
+
+@Test @MainActor func libraryCoverageIncludesUnregisteredDownloadsAndExcludesCloudOnly() async throws {
+    let (model, provider, root) = try musicWorkflow()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let item = provider.snapshot.items[1]
+    let analysis = try AudioAnalyzer.analyze(url: try #require(item.assetURL))
+    var track = try Track(title: item.title, artist: item.artist, mediaFilename: "fixture.wav", analysis: analysis)
+    track.musicLibrarySources = [item.source]
+    let coverage = LibraryAnalysisCoverage([track], catalog: provider.snapshot)
+    #expect(coverage.catalogueKnown)
+    #expect(coverage.analysed == 1)
+    #expect(coverage.missing == 1)
+    #expect(coverage.deep == 0)
+    let onlyRegistered = LibraryAnalysisCoverage([track], catalog: nil)
+    #expect(!onlyRegistered.catalogueKnown && onlyRegistered.analysed == 1 && onlyRegistered.missing == 0)
+    track.analysis.musicalAnalysisDeferred = true
+    let deferred = LibraryAnalysisCoverage([track], catalog: provider.snapshot)
+    #expect(deferred.analysed == 0 && deferred.missing == 2)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func libraryResumeRequiresExplicitEndPerformanceConfirmation() async throws {
+    let (model, _, root) = try musicWorkflow()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.nativeMusic.wanted = true
+    model.storeAccess.beginPerformance()
+    #expect(model.storeAccess.hasActivePerformance)
+    #expect(model.requestLibraryAnalysisResume() == .needsEndConfirmation)
+    #expect(model.storeAccess.hasActivePerformance)
+    #expect(model.requestLibraryAnalysisResume(confirmEndPerformance: true) == .requested)
+    #expect(!model.storeAccess.hasActivePerformance)
+    await model.finishForShutdown()
+}

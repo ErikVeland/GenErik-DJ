@@ -20,6 +20,51 @@ import Testing
         return (core, a, b)
     }
 
+    @Test func quickFlexEasesToNextBarWithoutSeekingAndReturnsToFixed() throws {
+        let core = try SampleTransport(sampleRate: 8000)
+        let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 320_000), sampleRate: 8000)
+        let fixed = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+        let map = BeatGridMap(anchors: [.init(beat: 0, frame: 0), .init(beat: 8, frame: 32_320)],
+                              sampleRate: 8000)
+        try core.setMasterBPM(120)
+        let a = try core.load(asset, deck: .a, grid: fixed)
+        let b = try core.load(asset, deck: .b, grid: fixed)
+        try core.submit(.play(.a, a))
+        try core.submit(.play(.b, b))
+        _ = core.renderOffline(frames: 4000)
+        let before = try #require(core.snapshot())
+        try core.submit(.adaptiveMap(map, .b, b, liveBarTransition: true))
+        core.processControlsWhileIdle()
+        let activated = try #require(core.snapshot())
+        #expect(activated.b.adaptiveMap == map)
+        #expect(activated.b.sourceFrame == before.b.sourceFrame)
+        #expect(abs(activated.b.speed - before.b.speed) < 0.000001)
+        #expect(activated.b.grid == fixed)
+        var last = activated
+        for _ in 0..<120 {
+            _ = core.renderOffline(frames: 100)
+            let snapshot = try #require(core.snapshot())
+            #expect(snapshot.b.sourceFrame > last.b.sourceFrame)
+            #expect(abs(snapshot.b.speed - last.b.speed) <= 0.001)
+            last = snapshot
+        }
+        #expect(abs(last.a.sourceFrame - 16_000) <= 2)
+        #expect(abs(last.b.sourceFrame - 16_160) <= 165)
+        let prior = last.b
+        try core.submit(.adaptiveMap(nil, .b, b, liveBarTransition: true))
+        core.processControlsWhileIdle()
+        let released = try #require(core.snapshot())
+        #expect(released.b.adaptiveMap == nil)
+        #expect(released.b.sourceFrame == prior.sourceFrame)
+        #expect(abs(released.b.speed - prior.speed) < 0.000001)
+        for _ in 0..<200 {
+            _ = core.renderOffline(frames: 100)
+        }
+        let fixedAgain = try #require(core.snapshot())
+        #expect(abs(fixedAgain.b.speed - 1) < 0.000001)
+        #expect(fixedAgain.b.grid == fixed)
+    }
+
     @Test func displayDistinguishesSoloGrooveFromAcquisitionAndBarAlignment() throws {
         let (core, a, b) = try rig()
         try core.submit(.play(.a, a))

@@ -217,6 +217,9 @@ extension ReplicaModel {
 
     func deckTimeValues(_ deck: DeckID, usesStripe: Bool = true) -> DeckTimeValues {
         if usesStripe, let selection = pendingNativeSelection[deck] {
+            if let preview = pendingNativeWaveforms[deck], preview.analysis.duration > 0 {
+                return DeckTimeScale(analysis: preview.analysis).readout(frame: 0)
+            }
             var scale = DeckTimeScale()
             scale.duration = selection.duration
             return scale.readout(frame: 0)

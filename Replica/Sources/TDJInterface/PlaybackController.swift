@@ -1082,13 +1082,13 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             generation: generation, preparation: .init(asset: asset, deck: deck, generation: generation, ticket: ticket)
         )
     }
-    public func updateAdaptiveMap(_ map: BeatGridMap?, deck: DeckID) async throws {
+    public func updateAdaptiveMap(_ map: BeatGridMap?, deck: DeckID, liveBarTransition: Bool = false) async throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
         if let map, let asset = core.asset(generation: generation) {
             try map.validate(frameCount: Int64(asset.frames))
             guard map.sampleRate == asset.sampleRate else { throw TransportError.invalid }
         }
-        let identifier = try submitSource(.adaptiveMap(map, deck, generation), canPrepare: false)
+        let identifier = try submitSource(.adaptiveMap(map, deck, generation, liveBarTransition: liveBarTransition), canPrepare: false)
         adaptiveResults[identifier] = .waiting
         defer { adaptiveResults[identifier] = nil }
         for _ in 0..<200 {
@@ -1909,7 +1909,7 @@ extension PlaybackController {
             case .keylock(_, let deck, _): self = .keylock(deck)
             case .grid(_, let deck, _, _, let peers):
                 self = peers.isEmpty ? .grid(deck) : .gridGroup(Set(peers.keys).union([deck]))
-            case .adaptiveMap(_, let deck, _): self = .grid(deck)
+            case .adaptiveMap(_, let deck, _, _): self = .grid(deck)
             case .seek(_, let deck, _, _): self = .seek(deck)
             case .stripePreviewJump(_, let deck, _, _, _), .playingHotcue(_, let deck, _):
                 self = .performance(deck, PerformanceAction.jump.rawValue)

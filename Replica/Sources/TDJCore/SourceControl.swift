@@ -74,7 +74,7 @@ public enum SourceControl: Sendable {
     case restoreSync(DeckID, UInt64, bar: Bool = false)
     case keylock(Bool, DeckID, UInt64)
     case grid(BeatGrid, DeckID, UInt64, edit: BeatGridEdit? = nil, peers: [DeckID: UInt64] = [:])
-    case adaptiveMap(BeatGridMap?, DeckID, UInt64)
+    case adaptiveMap(BeatGridMap?, DeckID, UInt64, liveBarTransition: Bool = false)
     case seek(Double, DeckID, UInt64, stoppedPreview: Bool = false)
     case stripePreviewJump(Double, DeckID, UInt64, barQuantized: Bool, requestBeat: Double? = nil)
     case playingHotcue(Double, DeckID, UInt64)
@@ -283,8 +283,9 @@ public enum SourceControl: Sendable {
             case .reset: result.value3 = Double(TDJ_GRID_EDIT_RESET)
             case nil: break
             }
-        case .adaptiveMap(let map, let id, let generation):
+        case .adaptiveMap(let map, let id, let generation, let liveBarTransition):
             result.kind = TDJ_ADAPTIVE_GRID
+            result.flag = liveBarTransition ? 1 : 0
             deck(id, generation)
             if let map { result.beatgrid = map.native }
         case .seek(let frame, let id, let generation, let stoppedPreview):
