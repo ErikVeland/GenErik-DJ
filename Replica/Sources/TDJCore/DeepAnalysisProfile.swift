@@ -127,6 +127,8 @@ public struct DeepBeatAnalysis: Codable, Equatable, Sendable {
     public var adaptiveCandidate: DeepAdaptiveBeatCandidate? = nil
     public var learnedKey: LearnedKeyAnalysis? = nil
     public var rhythmEvidence: DeepRhythmEvidence? = nil
+    // Review-only recovery revision. Older complete deep results remain valid.
+    public var flexRecoveryVersion: Int? = nil
     public var completedAt: Date? = nil
 
     public var needsReview: Bool { adaptiveCandidate != nil || candidate == nil || !hasStrongEvidence }

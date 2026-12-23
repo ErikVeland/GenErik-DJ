@@ -21,7 +21,23 @@ import Testing
         #expect(result.adaptiveCandidate == nil)
     }
 
-    private func analyze(meter: Int, weakExtraBars: Bool, missingBeat: Bool) throws -> DeepBeatAnalysis {
+    @Test func sparseSubdivisionsRecoverWithoutChangingBarPhase() throws {
+        let result = try analyze(meter: 4, weakExtraBars: true, missingBeat: true, subdivision: true)
+        let candidate = try #require(result.adaptiveCandidate)
+        #expect(candidate.observedBeatCount == 60)
+        #expect(candidate.map.downbeatOffset == 2)
+        #expect(result.needsReview)
+        #expect(result.rhythmConfidence == nil)
+    }
+
+    @Test func strongSubdivisionIsNotSilentlyRemoved() throws {
+        let result = try analyze(meter: 4, weakExtraBars: true, missingBeat: false,
+                                 subdivision: true, subdivisionStrength: 10)
+        #expect(result.adaptiveCandidate == nil)
+    }
+
+    private func analyze(meter: Int, weakExtraBars: Bool, missingBeat: Bool,
+                         subdivision: Bool = false, subdivisionStrength: Float = 2) throws -> DeepBeatAnalysis {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let analysis = try syntheticTrack("recovery", bpm: 120).analysis.replacingWaveform(
@@ -32,6 +48,7 @@ import Testing
             var bars = beats
             for frame in 0..<1500 {
                 let global = start + frame
+                if subdivision && global == 10 + 25 * 22 + 12 { beats[frame] = subdivisionStrength }
                 guard global >= 10, (global - 10).isMultiple(of: 25) else { continue }
                 let beat = (global - 10) / 25
                 guard beat < 60 else { continue }

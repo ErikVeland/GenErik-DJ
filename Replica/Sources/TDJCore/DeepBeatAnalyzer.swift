@@ -140,7 +140,7 @@ enum DeepBeatAnalyzer {
         let fittedAdaptive = try originalAdaptive ?? DeepRhythmRecovery.fit(
             beats: refinedBeats, bars: refinedBars, barLogits: downbeats,
             sampleRate: checkpoints.analysis.sampleRate, frameCount: checkpoints.analysis.frameCount,
-            checkCancellation: checkCancellation)
+            beatLogits: beats, checkCancellation: checkCancellation)
         let adaptive = grid?.openingPhaseCorrected == true ? nil : fittedAdaptive
         if originalAdaptive == nil, adaptive != nil {
             AnalysisMeasurement.current?.count("deepRhythmRecoveredCandidates", 1)
@@ -159,6 +159,7 @@ enum DeepBeatAnalyzer {
                 adaptive: grid?.openingPhaseCorrected == true ? nil : originalAdaptive,
                 checkCancellation: checkCancellation))
         try checkCancellation()
+        result.flexRecoveryVersion = 1
         result.completedAt = Date()
         try checkpoints.finish(result)
         return result

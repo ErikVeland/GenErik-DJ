@@ -95,6 +95,7 @@ struct DeepAnalysisCheckpoints {
     func result() -> DeepBeatAnalysis? {
         guard let data = try? Data(contentsOf: resultFile), data.count < 65536,
             let saved = try? JSONDecoder().decode(DeepBeatAnalysis.self, from: data), saved.profile == profile,
+            (saved.flexRecoveryVersion == 1 || saved.adaptiveCandidate != nil),
             (try? saved.validate(matching: analysis)) != nil
         else { return nil }
         return saved

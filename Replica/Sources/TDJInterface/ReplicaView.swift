@@ -2182,6 +2182,7 @@ enum RecordingOutputIndicator {
                             ).overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.white.opacity(0.08)))
                         }.disabled(track == nil || preparing).protectsFrontDeckSwipe().accessibilityLabel(
                             "Sync deck \(deck.rawValue.uppercased())")
+                        QuickFlexGridButton(model: model, deck: deck)
                         Button {
                             model.toggleGridEditing(deck: deck)
                         } label: {
@@ -2717,5 +2718,46 @@ enum RecordingOutputIndicator {
             : (armed ? PerformancePalette.cyan : Color(white: tall ? 0.45 : 0.88))
         Text(deck.rawValue.uppercased()).font(.system(size: tall ? 28 : 9, weight: .heavy))
             .foregroundStyle(color)
+    }
+}
+
+/// A quick switch between an accepted adaptive map and the original fixed grid.
+@MainActor private struct QuickFlexGridButton: View {
+    let model: ReplicaModel
+    let deck: DeckID
+    @State private var reviewPresented = false
+    @State private var reviewTrackID: String?
+
+    var body: some View {
+        let state = model.quickFlexGridState(deck)
+        let active = model.gridPreparation(deck).map {
+            $0.adaptiveMap != nil && $0.gridMode != .fixed
+        } ?? false
+        Button {
+            if state == .review {
+                reviewTrackID = model.track(deck)?.id
+                reviewPresented = true
+            } else {
+                model.toggleQuickFlexGrid(deck)
+            }
+        } label: {
+            Text("Q").font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(active ? PerformancePalette.syncGreen : state == .review ? Color.orange : PerformancePalette.text)
+                .frame(width: 44, height: 44).bevelPanel(cornerRadius: 3, sunken: active)
+        }.disabled(state == .unavailable || state == .protected)
+            .protectsFrontDeckSwipe()
+            .accessibilityLabel("Flex Grid on deck \(deck.rawValue.uppercased())")
+            .accessibilityValue(active ? "Adaptive" : state == .review ? "Review candidate" : "Fixed")
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .help("Switch between the accepted Flex Grid and the fixed grid")
+            .confirmationDialog("Use the detected Flex Grid?", isPresented: $reviewPresented, titleVisibility: .visible) {
+                Button("Use Review Candidate") {
+                    guard reviewTrackID != nil, model.track(deck)?.id == reviewTrackID else { return }
+                    model.toggleQuickFlexGrid(deck, acceptReview: true)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Check the timing against the audio before relying on Sync. The original grid is retained.")
+            }
     }
 }

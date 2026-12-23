@@ -171,3 +171,47 @@ extension AdaptiveGridEditorTests {
         await model.finishForShutdown()
     }
 }
+
+extension AdaptiveGridEditorTests {
+    @Test @MainActor func quickFlexRetainsStraightGridAndRequiresReviewBeforeActivation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+        let fixture = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).deletingLastPathComponent()
+            .appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+        await model.importFiles([fixture])
+        let track = try #require(model.library.tracks.first)
+        model.load(trackID: track.id, deck: .a)
+        await model.flushWrites()
+        let original = model.gridPreparation(.a)?.grid
+        #expect(model.quickFlexGridState(.a) == .unavailable)
+        let rate = track.analysis.sampleRate
+        let map = BeatGridMap(anchors: [.init(beat: 0, frame: 0), .init(beat: 8, frame: rate * 4.1)], sampleRate: rate)
+        model.library.tracks[0].analysis.adaptiveCandidate = map
+        #expect(model.quickFlexGridState(.a) == .review)
+        model.toggleQuickFlexGrid(.a)
+        await model.flushWrites()
+        #expect(model.playbackSnapshot?.a.adaptiveMap == nil)
+        model.toggleQuickFlexGrid(.a, acceptReview: true)
+        await model.flushWrites()
+        #expect(model.quickFlexGridState(.a) == .active)
+        #expect(model.playbackSnapshot?.a.adaptiveMap == map)
+        model.toggleQuickFlexGrid(.a)
+        await model.flushWrites()
+        #expect(model.quickFlexGridState(.a) == .fixedReady)
+        #expect(model.playbackSnapshot?.a.adaptiveMap == nil)
+        #expect(model.gridPreparation(.a)?.grid == original)
+        #expect(model.gridPreparation(.a)?.adaptiveMap == map)
+        model.toggleQuickFlexGrid(.a)
+        await model.flushWrites()
+        #expect(model.playbackSnapshot?.a.adaptiveMap == map)
+        model.pressPlay(deck: .a)
+        _ = model.playback.core.renderOffline(frames: 1000)
+        model.refreshPlayback()
+        #expect(model.quickFlexGridState(.a) == .protected)
+        model.toggleQuickFlexGrid(.a)
+        await model.flushWrites()
+        #expect(model.playbackSnapshot?.a.adaptiveMap == map)
+        await model.finishForShutdown()
+    }
+}

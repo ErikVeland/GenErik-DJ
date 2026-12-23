@@ -803,6 +803,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         for writer in Array(arrangementWriters.values) { await writer.flush() }
     }
     public func finishForShutdown() async {
+        pauseBrowserArtwork()
         await liveStems.finish(playback: playback)
         waveformShutdown = true
         beginNativeMusicShutdown()
@@ -3660,6 +3661,34 @@ extension ReplicaModel {
         guard let track = track(deck) else { return nil }
         return pendingPreparations[track.id]?.value ?? track.preparation
     }
+    enum QuickFlexGridState: Equatable {
+        case unavailable, review, fixedReady, active, protected
+    }
+
+    func quickFlexGridState(_ deck: DeckID) -> QuickFlexGridState {
+        guard let track = track(deck), let preparation = gridPreparation(deck),
+              preparation.adaptiveMap != nil || track.analysis.adaptiveCandidate != nil
+                || storedLibrary.track(id: track.id)?.analysis.adaptiveCandidate != nil
+        else { return .unavailable }
+        guard !preparation.gridLocked, !gridLocked.contains(deck), !applyingGrids.contains(deck),
+              !preparingPlayback.contains(deck), let state = playbackSnapshot?[deck],
+              !state.phase.active, !state.loopEnabled, !state.touchActive, !state.jumpPending
+        else { return .protected }
+        if preparation.adaptiveMap == nil { return .review }
+        return preparation.gridMode == .fixed ? .fixedReady : .active
+    }
+
+    func toggleQuickFlexGrid(_ deck: DeckID, acceptReview: Bool = false) {
+        switch quickFlexGridState(deck) {
+        case .fixedReady: selectGridMode(.adaptive, deck: deck)
+        case .active: selectGridMode(.fixed, deck: deck)
+        case .review where acceptReview: selectGridMode(.adaptive, deck: deck)
+        case .review: status = "Review this Flex Grid before using it."
+        case .protected: status = "Pause and unlock this deck before switching grids."
+        case .unavailable: status = "No Flex Grid is available for this track."
+        }
+    }
+
     public func selectGridMode(_ mode: GridMode, deck: DeckID) {
         guard let track = track(deck), var preparation = gridPreparation(deck), !preparation.gridLocked else { return }
         if mode == .automatic || (mode == .adaptive && preparation.adaptiveMap == nil) {
