@@ -6,6 +6,12 @@ import Testing
 
 @Test(arguments: [false, true], [-1.0, 1.0]) @MainActor
 func fastWaveformThrowKeepsScratchAndPeerAudioContinuous(playing: Bool, direction: Double) async throws {
+    for systemRelease in [false, true] {
+        try await verifyFastWaveformThrow(playing: playing, direction: direction, systemRelease: systemRelease)
+    }
+}
+
+@MainActor private func verifyFastWaveformThrow(playing: Bool, direction: Double, systemRelease: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44_100)
     defer { try? FileManager.default.removeItem(at: root) }
     let playback = model.playback
@@ -37,13 +43,14 @@ func fastWaveformThrowKeepsScratchAndPeerAudioContinuous(playing: Bool, directio
     let start = ProcessInfo.processInfo.systemUptime
     func send(_ phase: SurfaceEvent.Phase, displacement: Double, at frame: Int) {
         gesture.handle(.init(phase: phase, points: [.init(id: 1, x: 0.5 + displacement * direction, y: 0.5)],
-                             ending: phase == .ended ? [1] : [], timestamp: start + Double(frame) / rate),
+                             ending: phase == .ended ? [1] : [], timestamp: start + Double(frame) / rate,
+                             systemRelease: phase == .ended && systemRelease),
                        model: model, deck: .b, span: span)
     }
     send(.began, displacement: 0, at: 0)
     _ = core.renderBusesOffline(frames: 512)
     let anchor = try #require(core.snapshot()?.b.sourceFrame)
-    for (index, displacement) in [0.03, 0.10, 0.25].enumerated() {
+    for (index, displacement) in [0.02, 0.045, 0.075].enumerated() {
         let before = try #require(core.snapshot()?.b.sourceFrame)
         send(.moved, displacement: displacement, at: 512 * (index + 1))
         let target = anchor - direction * displacement * span
@@ -54,10 +61,27 @@ func fastWaveformThrowKeepsScratchAndPeerAudioContinuous(playing: Bool, directio
         #expect((audio.cueLeft.map(abs).max() ?? 0) > 0.1)
         #expect((try #require(core.snapshot()?.b.sourceFrame) - before) * direction < 0)
     }
-    send(.ended, displacement: 0.32, at: 2048)
+    send(.ended, displacement: 0.10, at: 2048)
+    let tracked = anchor - direction * 0.075 * span
+    var target = tracked
+    if !systemRelease {
+        // A fast lift continues along the last tracked displacement, rather than
+        // treating the final untracked lift coordinate as a seek.
+        let release = ProcessInfo.processInfo.systemUptime
+        gesture.displayFrame(at: release + 0.020)
+        let moving = try #require(model.viewport[.b])
+        #expect((moving - tracked) * direction < 0)
+        #expect(try #require(core.snapshot()?.b.touchActive))
+        let sound = core.renderBusesOffline(frames: 512)
+        #expect(sound.left == peerOnly.left && sound.right == peerOnly.right)
+        #expect((sound.cueLeft.map(abs).max() ?? 0) > 0.1)
+        gesture.displayFrame(at: release + 10)
+        target = try #require(model.viewport[.b])
+        #expect((target - moving) * direction < 0)
+    }
     await playback.flushSourcePreparations()
     let landing = try #require(core.snapshot()?.b)
-    #expect(abs(landing.sourceFrame - (anchor - direction * 0.25 * span)) < 0.001)
+    #expect(abs(landing.sourceFrame - target) < 0.001)
     #expect(landing.phase == (playing ? .playing : .paused) && !landing.touchActive)
     #expect(core.renderBusesOffline(frames: 512).left == peerOnly.left)
     await model.finishForShutdown()

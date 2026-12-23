@@ -191,6 +191,30 @@ private func displayAnalysis(
     #expect(drag.frame == 89_000)
 }
 
+@Test(arguments: [-1.0, 1.0]) func fastWaveformReleaseDecaysInTheThrownDirection(direction: Double) throws {
+    var drag = WaveformDragMotion(frame: 100_000, x: 0.5, time: 1, span: 20_000, limit: 200_000)
+    drag.move(x: 0.5 + direction * 0.05, time: 1.025)
+    let coast = try #require(drag.throwCoast(releaseTime: 1.04, startTime: 5))
+    let first = coast.sample(at: 5.02)
+    let later = coast.sample(at: 5.25)
+    #expect((first.frame - drag.frame) * direction < 0)
+    #expect((later.frame - first.frame) * direction < 0)
+    #expect(abs(later.velocity) < abs(first.velocity))
+    #expect(coast.sample(at: 15).finished)
+    #expect(drag.throwCoast(releaseTime: 1.20, startTime: 5) == nil)
+    var slow = WaveformDragMotion(frame: 100_000, x: 0.5, time: 1, span: 20_000, limit: 200_000)
+    slow.move(x: 0.51, time: 1.1)
+    #expect(slow.throwCoast(releaseTime: 1.11, startTime: 5) == nil)
+}
+
+@Test func waveformThrowStopsAtFileBoundaries() throws {
+    var nearStart = WaveformDragMotion(frame: 2_000, x: 0.5, time: 1, span: 20_000, limit: 200_000)
+    nearStart.move(x: 0.55, time: 1.02)
+    let coast = try #require(nearStart.throwCoast(releaseTime: 1.03, startTime: 5))
+    let end = coast.sample(at: 5.2)
+    #expect(end.finished && end.frame == 0 && end.velocity == 0)
+}
+
 @Test func scratchAudioBuildsSpeedAndCanReverseWithTheFinger() {
     var response = WaveformScratchResponse()
     let first = response.move(velocity: 960_000, elapsed: 0.01, sourceFramesPerSecond: 48_000)

@@ -140,7 +140,7 @@ struct MouseContactSession {
             required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
             private func send(
                 _ phase: SurfaceEvent.Phase, changed: Set<UITouch>, ending: Set<UITouch> = [],
-                timestamp: Double? = nil
+                timestamp: Double? = nil, systemRelease: Bool = false
             ) {
                 guard inputGate?.permits(phase) != false else { return }
                 let changedIDs = Set(changed.compactMap { contacts[$0] })
@@ -158,7 +158,7 @@ struct MouseContactSession {
                 let referenceWidth = reference.flatMap { geometry.referenceWidth(id: $0.id, frame: frame) }
                 if let event = SurfaceEvent.owned(
                     phase: phase, points: points, changed: changedIDs, ending: Set(ending.compactMap { contacts[$0] }),
-                    referenceWidth: referenceWidth, timestamp: timestamp)
+                    referenceWidth: referenceWidth, timestamp: timestamp, systemRelease: systemRelease)
                 {
                     if let timestamp, let recorder = displayFrames?.loadRecorder {
                         recorder.acceptedTouch(at: timestamp, handledAt: ProcessInfo.processInfo.systemUptime)
@@ -173,27 +173,30 @@ struct MouseContactSession {
                     nextID += 1
                     if geometry.begin(id: nextID, frame: surfaceFrame, viewport: viewport) { contacts[touch] = nextID }
                 }
-                send(.began, changed: touches, timestamp: event?.timestamp)
+                send(.began, changed: touches, timestamp: event?.timestamp ?? touches.first?.timestamp)
             }
             override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
                 if geometry.requiresCancellation(frame: surfaceFrame, viewport: viewport) {
                     cancel()
                     return
                 }
-                send(.moved, changed: touches, timestamp: event?.timestamp)
+                send(.moved, changed: touches, timestamp: event?.timestamp ?? touches.first?.timestamp)
             }
             override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+                finishTouches(touches, event: event, systemRelease: false)
+            }
+            private func finishTouches(_ touches: Set<UITouch>, event: UIEvent?, systemRelease: Bool) {
                 if geometry.requiresCancellation(frame: surfaceFrame, viewport: viewport) {
                     cancel()
                     return
                 }
-                send(.ended, changed: touches, ending: touches, timestamp: event?.timestamp)
+                send(.ended, changed: touches, ending: touches, timestamp: event?.timestamp ?? touches.first?.timestamp, systemRelease: systemRelease)
                 geometry.end(ids: Set(touches.compactMap { contacts[$0] }))
                 for touch in touches { contacts[touch] = nil }
             }
             override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
                 systemCancellation.deliver(ownsContact: touches.contains { contacts[$0] != nil }, cancel: cancel) {
-                    touchesEnded(touches, with: event)
+                    finishTouches(touches, event: event, systemRelease: true)
                 }
             }
             func cancel() {

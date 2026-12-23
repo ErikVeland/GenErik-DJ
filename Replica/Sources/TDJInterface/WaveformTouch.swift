@@ -24,8 +24,10 @@ struct WaveformTouch: View {
     @Environment(\.waveformContactChanged) private var contactChanged
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.touchSurfaceInputGate) private var inputGate
+    @Environment(\.performanceDisplayFrames) private var displayFrames
     var body: some View {
         let _ = session.inputGate = inputGate
+        let _ = session.displayFrames = displayFrames
         let preparationSpan = model.frozen.contains(deck) && !model.usesSuperSlicer(deck: deck, enabled: superSlicerEnabled)
             && scenePhase == .active ? span : nil
         TouchSurface(geometryPolicy: .retainContactSpace, systemCancellation: Self.systemCancellation) {
@@ -194,7 +196,7 @@ enum GridWaveformTap {
     }
 }
 
-@MainActor final class WaveformGestureSession {
+@MainActor final class WaveformGestureSession: PerformanceDisplayFrameClient {
     private struct GridPinch {
         let first: Int
         let second: Int
@@ -291,6 +293,12 @@ enum GridWaveformTap {
     private var directActive = false
     private var beganStopped = false
     weak var inputGate: TouchSurfaceInputGate?
+    weak var displayFrames: PerformanceDisplayFrames?
+    private weak var throwClock: PerformanceDisplayFrames?
+    private weak var throwModel: ReplicaModel?
+    private var throwDeck: DeckID?
+    private var coast: WaveformCoast?
+    private var lastThrowFrameTime: TimeInterval = 0
 
     private func releaseAudition(model: ReplicaModel, deck: DeckID) {
         if frozenAtStart {
@@ -405,6 +413,11 @@ enum GridWaveformTap {
         }
         motionTask?.cancel()
         motionTask = nil
+        throwClock?.remove(self)
+        throwClock = nil
+        throwModel = nil
+        throwDeck = nil
+        coast = nil
         let frame = motion?.frame
         motion = nil
         guard directActive else { return }
@@ -471,6 +484,55 @@ enum GridWaveformTap {
             }
         }
     }
+    private func releaseMotion(_ event: SurfaceEvent, at touchTime: TimeInterval, model: ReplicaModel, deck: DeckID) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !event.systemRelease, event.timestamp != nil, let motion, let coast = motion.throwCoast(releaseTime: touchTime, startTime: now),
+              validMotion(model: model, deck: deck) else {
+            stopMotion(model: model, deck: deck)
+            return
+        }
+        motionTask?.cancel()
+        motionTask = nil
+        self.coast = coast
+        throwModel = model
+        throwDeck = deck
+        lastThrowFrameTime = now
+        #if os(iOS)
+            if let displayFrames {
+                throwClock = displayFrames
+                displayFrames.add(self)
+                return
+            }
+        #endif
+        // The Mac and offscreen tests have no device display link.
+        motionTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                guard let self, self.coast != nil, !Task.isCancelled else { return }
+                self.displayFrame(at: ProcessInfo.processInfo.systemUptime)
+            }
+        }
+    }
+
+    func displayFrame(at time: Double) {
+        guard let coast, var motion, let model = throwModel, let deck = throwDeck else { return }
+        guard validMotion(model: model, deck: deck) else {
+            stopMotion(model: model, deck: deck)
+            return
+        }
+        guard time.isFinite, time > lastThrowFrameTime else { return }
+        let sample = coast.sample(at: time)
+        let elapsed = time - lastThrowFrameTime
+        lastThrowFrameTime = time
+        motion.followCoast(frame: sample.frame, velocity: sample.velocity)
+        self.motion = motion
+        if sample.finished {
+            stopMotion(model: model, deck: deck)
+        } else {
+            applyMotion(motion, elapsed: elapsed, model: model, deck: deck)
+        }
+    }
+
     private func fractionalRepeats(
         _ columns: [Range<Double>], fraction: Double, minimum: Double, frameCount: Double
     ) -> [Range<Double>] {
@@ -597,6 +659,7 @@ enum GridWaveformTap {
         }
         if initial.isEmpty {
             guard event.phase == .began else { return }
+            let catchingThrow = coast != nil
             stopMotion(model: model, deck: deck)
             if event.phase == .began, event.points.count == 1, first.x.isFinite, span.isFinite, span > 0,
                 let preview = model.viewport[deck],
@@ -629,7 +692,7 @@ enum GridWaveformTap {
             gridPinchContinuation = nil
             gridDragSpan = nil
             audition = false
-            moved = false
+            moved = catchingThrow
             lastSlice = nil
             lastAction = nil
             lastScratchX = first.x
@@ -851,7 +914,7 @@ enum GridWaveformTap {
         }
         if event.phase == .ended && event.remaining.isEmpty {
             if directActive {
-                stopMotion(model: model, deck: deck)
+                releaseMotion(event, at: touchTime, model: model, deck: deck)
             } else if audition {
                 releaseAudition(model: model, deck: deck)
             } else if !model.frozen.contains(deck) && loopDrag == nil && !moved {
