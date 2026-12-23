@@ -4,6 +4,10 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, overview on repeat loads.** The mounted overview kept every pixel when a repeat load found its shared index evicted. All 48 mounted loads kept the peer audio exact. The early cue deadline stays open. [R1466](r1466-mounted-overview-repeat.md)
+
+**23 December, saved waveform at source opening.** The private mix keeps its exact detail when Music opens the same recording. The overview still waits for the full index. All 48 mounted loads kept the peer audio exact. Repeat display and cue timing still vary. [R1465](r1465-waveform-after-source-open.md)
+
 **23 December, retained opening waveform.** After an index eviction, the detail drew the saved opening before the overview was ready. The detail pixels matched after the index rebuilt. All 48 timed loads kept the peer audio exact. The repeat cue results and remaining device checks are in [R1464](r1464-retained-opening-waveform.md).
 
 **23 December, ready waveform index.** The mounted overview keeps its exact pixels after cache eviction. The lazy holder showed the first full waveform and changed headphone buffer sooner in all four pairs. All 32 loads kept the peer audio exact. The early cue deadline and physical A10X response remain open. [R1463](r1463-ready-waveform-index.md)
