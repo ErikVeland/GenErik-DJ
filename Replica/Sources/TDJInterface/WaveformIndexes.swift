@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 import TDJCore
@@ -42,6 +43,21 @@ struct WaveformIndexKey: Hashable, Sendable {
     func hasSameSource(as other: Self) -> Bool {
         content == other.content && binFrames == other.binFrames
             && frameCount == other.frameCount && sampleRate == other.sampleRate
+    }
+}
+
+/**
+ * Keeps the drawing index alive after the shared cache evicts it.
+ */
+@MainActor final class WaveformDrawingIndex: ObservableObject {
+    typealias Prepared = (key: WaveformIndexKey, index: WaveformRangeIndex)
+
+    @Published private var revision: UInt64 = 0
+    private(set) var prepared: Prepared?
+
+    func retain(_ prepared: Prepared?, redraw: Bool = false) {
+        self.prepared = prepared
+        if redraw { revision &+= 1 }
     }
 }
 

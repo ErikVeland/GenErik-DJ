@@ -1320,7 +1320,7 @@ struct WaveformView: View, Equatable {
     var resolution: WaveformDrawingResolution = .display
     var pendingOpening = false
     @Environment(\.displayScale) private var displayScale
-    @State private var prepared: (WaveformIndexKey, WaveformRangeIndex)?
+    @StateObject private var drawingIndex = WaveformDrawingIndex()
     @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
     private var matchingBand: BandWaveform? {
         band.flatMap { $0.frameCount == track.analysis.frameCount ? $0 : nil }
@@ -1335,6 +1335,11 @@ struct WaveformView: View, Equatable {
     var body: some View {
         let request = indexRequest
         let band = matchingBand
+        let retained = drawingIndex.prepared
+        let ready = request.flatMap { key -> WaveformDrawingIndex.Prepared? in
+            if retained?.key == key { return retained }
+            return WaveformIndexes.shared.readyIndex(for: key).map { (key, $0) }
+        }
         Canvas { context, size in
             let a = track.analysis
             let span = max(1, visibleSeconds * a.sampleRate)
@@ -1354,7 +1359,7 @@ struct WaveformView: View, Equatable {
                     in: &context, size: size, scale: scale, regions: regions)
             } else if !a.waveform.isEmpty {
                 let index = WaveformIndexes.visible(
-                    a, nativeFingerprint: track.nativeAudioFingerprint, prepared: request == nil ? nil : prepared,
+                    a, nativeFingerprint: track.nativeAudioFingerprint, prepared: request == nil ? nil : (ready ?? retained),
                     snapshots: snapshotIndexes,
                     readyIndexes: request == nil ? nil : .shared,
                     viewport: (left: left, span: span))
@@ -1382,14 +1387,18 @@ struct WaveformView: View, Equatable {
                 }
             }
         }.clipped().task(id: request) {
-            guard band == nil else { return }
+            guard band == nil, !Task.isCancelled else { return }
             guard let key = request, !track.analysis.waveform.isEmpty else {
-                if prepared != nil { prepared = nil }
+                drawingIndex.retain(nil)
+                return
+            }
+            if let ready {
+                drawingIndex.retain(ready)
                 return
             }
             let index = await WaveformIndexes.shared.load(track.analysis, nativeFingerprint: track.nativeAudioFingerprint)
             guard !Task.isCancelled else { return }
-            prepared = (key, index)
+            drawingIndex.retain((key, index), redraw: true)
         }
     }
 }

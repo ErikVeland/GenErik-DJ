@@ -1,6 +1,8 @@
+import Combine
 import Foundation
 import CoreGraphics
 import QuartzCore
+import os
 #if os(macOS)
     import AppKit
     import SwiftUI
@@ -646,6 +648,33 @@ private func displayAnalysis(
     await indexes.trimCache()
     #expect(WaveformIndexes.visible(full, prepared: prepared, readyIndexes: indexes).count == 400)
     #expect(firstDraw.count == 800)
+}
+
+@Test @MainActor func waveformDrawingRetainsTheReadyIndexWithoutPublishingItAgain() async throws {
+    let indexes = WaveformIndexes()
+    let saved = displayAnalysis(count: 800, level: 0.8)
+    let key = WaveformIndexKey(saved)
+    _ = await indexes.load(saved)
+    let ready = try #require(indexes.readyIndex(for: key))
+    let drawing = WaveformDrawingIndex()
+    let changes = OSAllocatedUnfairLock(initialState: 0)
+    let subscription = drawing.objectWillChange.sink { changes.withLock { $0 += 1 } }
+    defer { subscription.cancel() }
+
+    drawing.retain((key, ready))
+    await indexes.trimCache()
+    let pinned = try #require(drawing.prepared)
+    #expect(changes.withLock { $0 } == 0)
+    #expect(indexes.readyIndex(for: key) == nil)
+    let retained = WaveformIndexes.visible(saved, prepared: pinned, readyIndexes: indexes)
+    #expect(retained.extent(from: 512, to: 800) == ready.extent(from: 512, to: 800))
+
+    let replacement = displayAnalysis(count: 1_200, content: "another-source", level: 0.2)
+    #expect(WaveformIndexes.visible(replacement, prepared: pinned, readyIndexes: indexes).count == 128)
+    let prepared = await indexes.load(replacement)
+    drawing.retain((WaveformIndexKey(replacement), prepared), redraw: true)
+    #expect(changes.withLock { $0 } == 1)
+    #expect(drawing.prepared?.index.count == 1_200)
 }
 
 @Test func waveformDrawsTheVisiblePassageBeforeTheFullIndexIsReady() {
