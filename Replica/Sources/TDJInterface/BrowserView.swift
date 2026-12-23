@@ -39,6 +39,13 @@ private let selectedTeal = Color(red: 0.17, green: 0.45, blue: 0.5)
     }
 }
 
+private struct NativeCataloguePresentation: Equatable {
+    let selection: Set<String>?
+    let showsTempoAndKey: Bool
+    let notation: KeyNotation
+    let loadTargets: LoadDeckTargets?
+}
+
 private struct LibrarySongRowOptions: Equatable, Sendable {
     let selectionMark: Bool?
     let showsTempoAndKey: Bool
@@ -934,6 +941,8 @@ extension BrowserView {
                 ForEach(visibleEntries(in: 0..<entryCount)) { songRow($0, options: songRowOptions($0)).padding(.bottom, 1) }
                 Spacer(minLength: 0)
             }
+        } else if NativeCatalogueList<NativeCataloguePresentation, AnyView>.enabled, let projection {
+            nativeSongPane(projection)
         } else {
             // LazyVStack renders each row as it scrolls into view. The earlier manual window
             // depended on scroll-offset preferences, which iPadOS 17 did not deliver while scrolling.
@@ -984,6 +993,39 @@ extension BrowserView {
                     #endif
             }
         }
+    }
+
+    private func nativeSongPane(_ projection: LibraryBrowserProjection) -> some View {
+        let playlist = displayedRequest?.playlistScrollID
+        let restore = playlist.flatMap { playlist in
+            model.playlistScrollHistory.restore(playlist, exists: { projection.rowIndex(for: $0) != nil })
+        }.flatMap { projection.rowIndex(for: $0) }
+        #if os(iOS)
+            let reveal = projection.rowIndex(for: s2ScrollID)
+        #else
+            let reveal: Int? = nil
+        #endif
+        let options = NativeCataloguePresentation(
+            selection: selecting ? selection : nil, showsTempoAndKey: layout.listShowsTempoAndKey,
+            notation: keyNotation, loadTargets: displayedSection == .playlists && !selecting ? rowLoadTargets : nil)
+        return NativeCatalogueList(
+            count: projection.entries.count, rowHeight: LibraryBrowserRowWindow.rowHeight,
+            projection: projection.version, revision: options, reset: projectionToken, restoredRow: restore,
+            revealRow: reveal, onTop: { index in
+                guard displayedRequest == request, let playlist, playlist == displayedRequest?.playlistScrollID,
+                      self.projection?.version == projection.version,
+                      projection.entries.indices.contains(index) else { return }
+                model.playlistScrollHistory.remember(projection.entries[index].id, in: playlist)
+            }, row: { index in
+                let entry = projection.entries[index]
+                songRow(entry, options: .init(
+                    selectionMark: options.selection.map { $0.contains(entry.membershipID) },
+                    showsTempoAndKey: options.showsTempoAndKey, keyNotation: options.notation,
+                    loadTargets: entry.canLoad ? options.loadTargets : nil
+                )).padding(.bottom, 1)
+                    .buttonStyle(.plain).foregroundStyle(PerformancePalette.text)
+                    .environment(\.colorScheme, .dark).id(entry.id)
+            })
     }
 
     fileprivate func detailPane(width: Double, height: Double) -> some View {
