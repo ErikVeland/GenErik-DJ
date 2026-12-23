@@ -2461,6 +2461,20 @@ private enum ReplayBrowserStart: String {
                 clockedReference = peerModel
                 playback.startControlMaintenance()
             }
+            let deferredCatalogueRemovals = try environment["TDJ_MIX_REPLAY_DEFERRED_CATALOGUE_REMOVALS"].map { value in
+                let count = try #require(Int(value))
+                try #require(count > 0 && registered != nil && clockedAudio != nil)
+                return count
+            }
+            if deferredCatalogueRemovals != nil {
+                try #require(playback.core.performanceWorkGate.isProtected)
+                let beforeRefresh = model.library.tracks.map(\.id)
+                let started = ProcessInfo.processInfo.systemUptime
+                await model.refreshMusicLibrary()
+                try #require(model.musicLibraryAvailabilityCurrent && model.library.tracks.map(\.id) == beforeRefresh)
+                print("Mac refresh during peer playback tracks=\(beforeRefresh.count) "
+                    + "durationMS=\((ProcessInfo.processInfo.systemUptime - started) * 1000)")
+            }
             let closedCatalogue = try ReplayClosedCatalogue(environment: ProcessInfo.processInfo.environment)
             if let closedCatalogue {
                 try #require(windowed && registered != nil && browserStart == .expanded && detailCommand
@@ -2932,6 +2946,24 @@ private enum ReplayBrowserStart: String {
         print("Replay peak sampled PCM bytes=\(peakBytes) readMisses=\(summary.sourceReadMisses) "
             + "missingFrames=\(summary.missingOutputFrames) ioErrors=\(summary.ioErrors)")
         #if os(macOS)
+            if let removed = deferredCatalogueRemovals {
+                let beforeEnd = Set(model.library.tracks.map(\.id))
+                model.stopAudio()
+                try #require(model.canEndPerformance)
+                model.endPerformance()
+                let deadline = ContinuousClock.now + .seconds(15)
+                while model.library.tracks.count == beforeEnd.count, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let remaining = Set(model.library.tracks.map(\.id))
+                let archive = root.appendingPathComponent("UnavailableTracks")
+                let receipts = try FileManager.default.contentsOfDirectory(at: archive, includingPropertiesForKeys: nil)
+                let unavailable = try receipts.flatMap { try JSONDecoder().decode([Track].self, from: Data(contentsOf: $0)) }
+                try #require(beforeEnd.count - remaining.count == removed)
+                try #require(Set(unavailable.map(\.id)) == beforeEnd.subtracting(remaining))
+                try #require(registered.flatMap { model.preparedTrack(for: $0)?.id } != nil)
+                print("Mac catalogue cleanup after performance before=\(beforeEnd.count) after=\(remaining.count) archived=\(removed)")
+            }
             window?.contentView = nil
             if windowed { try await Task.sleep(for: .milliseconds(100)) }
         #endif

@@ -1799,6 +1799,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     @ObservationIgnored private var musicLibraryChangePending = false
+    @ObservationIgnored private var musicLibraryReconciliationDeferred = false
+
+    private var musicLibraryNeedsRefresh: Bool {
+        musicLibraryChangePending
+            || (musicLibraryReconciliationDeferred && !playback.core.performanceWorkGate.isProtected)
+    }
 
     func musicLibraryDidChange() {
         musicLibraryChangePending = true
@@ -1807,9 +1813,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     private func schedulePendingMusicLibraryRefresh() {
-        guard musicLibraryChangePending, !importing, musicLibraryRefreshTask == nil, !waveformShutdown else { return }
+        guard musicLibraryNeedsRefresh, !importing, musicLibraryRefreshTask == nil, !waveformShutdown else { return }
         Task { [weak self] in
-            guard let self, musicLibraryChangePending, !importing, musicLibraryRefreshTask == nil else { return }
+            guard let self, musicLibraryNeedsRefresh, !importing, musicLibraryRefreshTask == nil else { return }
             await openNativeMusicLibrary()
         }
     }
@@ -1821,6 +1827,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         guard !importing, !waveformShutdown else { return }
         musicLibraryChangePending = false
+        if !playback.core.performanceWorkGate.isProtected { musicLibraryReconciliationDeferred = false }
         musicLibraryAvailabilityCurrent = false
         musicLibraryRefreshing = true
         musicLibraryError = nil
@@ -1870,11 +1877,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 try Task.checkCancellation()
                 if let self {
                     reportLibraryWork(0.021)
-                    let protected = Set(loaded.values).union(pendingDeckRecall.values.map(\.trackID))
-                    let reconciled = try await service.reconcileAvailableAudio(
-                        catalog: catalog, protectedTracks: protected)
-                    try Task.checkCancellation()
-                    adoptLibrary(reconciled)
+                    try await reconcileMusicLibraryAudio(catalog)
                     musicLibraryCatalog = catalog
                     musicLibraryAvailabilityCurrent = !musicLibraryChangePending
                     musicLibraryNotices.clearFailures()
@@ -1895,6 +1898,25 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         musicLibraryRefreshTask = work
         await work.value
+    }
+
+    private func reconcileMusicLibraryAudio(_ catalog: MusicLibraryCatalog) async throws {
+        let gate = playback.core.performanceWorkGate
+        guard !gate.isProtected else {
+            musicLibraryReconciliationDeferred = true
+            return
+        }
+        do {
+            let protected = Set(loaded.values).union(pendingDeckRecall.values.map(\.trackID))
+            let reconciled = try await service.reconcileAvailableAudio(
+                catalog: catalog, protectedTracks: protected, workGate: gate)
+            try Task.checkCancellation()
+            adoptLibrary(reconciled)
+            musicLibraryReconciliationDeferred = false
+        } catch is CancellationError {
+            try Task.checkCancellation()
+            musicLibraryReconciliationDeferred = true
+        }
     }
     public func preparedTrack(for item: MusicLibraryItem) -> Track? {
         library.track(for: item.source)
@@ -3224,6 +3246,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             iPadRecommendationRevision &+= 1
         }
         playback.core.performanceWorkGate.setProtected(false)
+        schedulePendingMusicLibraryRefresh()
         updateDeckAnalysisScheduling(wasPlaying: true)
         scheduleDeckRecall()
         updateArrangementScheduling(wasPlaying: true)

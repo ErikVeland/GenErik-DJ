@@ -973,14 +973,33 @@ public actor LibraryService {
 }
 
 extension LibraryService {
+    private struct UnavailableAudioArchive: Encodable {
+        let tracks: [Track]
+        let check: @Sendable () throws -> Void
+
+        func encode(to encoder: any Encoder) throws {
+            var records = encoder.unkeyedContainer()
+            for track in tracks {
+                try check()
+                try records.encode(track)
+            }
+        }
+    }
+
     /// Use a fresh catalog. A failed catalog read cannot prove that Music audio was removed.
-    public func reconcileAvailableAudio(catalog: MusicLibraryCatalog, protectedTracks: Set<String> = []) throws
-        -> LibrarySnapshot
-    {
+    public func reconcileAvailableAudio(
+        catalog: MusicLibraryCatalog, protectedTracks: Set<String> = [], workGate: PerformanceWorkGate? = nil
+    ) throws -> LibrarySnapshot {
+        let check: @Sendable () throws -> Void = {
+            try Task.checkCancellation()
+            if workGate?.isProtected == true { throw CancellationError() }
+        }
+        try check()
         let available = Set(catalog.items.lazy.filter(\.isOnDevice).map(\.source))
         var changed = library
         var removed = [Track]()
-        changed.tracks = library.tracks.compactMap { track in
+        changed.tracks = try library.tracks.compactMap { track in
+            try check()
             let hasCopy = track.nativeLibraryOnly != true
                 && FileManager.default.isReadableFile(atPath: store.mediaDirectory.appendingPathComponent(track.mediaFilename).path)
             if hasCopy { return track }
@@ -993,13 +1012,16 @@ extension LibraryService {
             return nil
         }
         guard changed.tracks != library.tracks else { return library }
+        changed.revision += 1
+        let prepared = try store.prepareSave(changed, sharedAnalysis: workGate != nil, checkWorkAllowed: check)
         if !removed.isEmpty {
+            let data = try JSONEncoder().encode(UnavailableAudioArchive(tracks: removed, check: check))
+            try check()
             let archive = store.root.appendingPathComponent("UnavailableTracks", isDirectory: true)
             try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: true)
-            try JSONEncoder().encode(removed).write(to: archive.appendingPathComponent(UUID().uuidString + ".json"), options: .atomic)
+            try data.write(to: archive.appendingPathComponent(UUID().uuidString + ".json"), options: .atomic)
         }
-        changed.revision += 1
-        library = try store.save(changed)
+        library = try store.commit(prepared, checkWorkAllowed: check)
         return library
     }
 }

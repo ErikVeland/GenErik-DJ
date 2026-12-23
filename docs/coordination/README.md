@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, Music catalogue cleanup.** A protected performance can browse and load from the refreshed catalogue while unavailable recordings wait for End Performance. Both private runs archived the same 63 records after playback and kept the peer audio exact. [R1443](r1443-catalogue-reconciliation-during-performance.md)
+
 **23 December, waveform resize.** Reusing prepared strips kept the waveform visible through a height change. The first early headphone buffer took longer in all four pairs. Keep the current renderer. [R1442](r1442-raster-height-transition.md)
 
 **23 December, scrolling waveform replay.** The Mac replay now exercises the tablet raster renderer and its frame clock. All 33 private loads kept peer audio exact. All 32 paired loads missed the early headphone cue limit. [R1441](r1441-scrolling-waveform-replay.md)
