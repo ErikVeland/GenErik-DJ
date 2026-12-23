@@ -137,6 +137,29 @@ enum SharedAnalysisCloud {
     }
 }
 
+/**
+ * Retains verified rhythm replies until the library saves them.
+ */
+struct PendingSharedRhythm: Sendable {
+    let root: URL
+
+    private var directory: URL { root.appendingPathComponent(".shared-rhythm-pending-v1", isDirectory: true) }
+
+    func read(_ name: String) -> Data? {
+        try? Data(contentsOf: directory.appendingPathComponent(name), options: .mappedIfSafe)
+    }
+
+    func retain(_ data: Data, named name: String) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try data.write(to: directory.appendingPathComponent(name), options: .atomic)
+    }
+
+    func remove(_ name: String, matching data: Data) {
+        guard read(name) == data else { return }
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    }
+}
+
 // Alignment can merge adjacent sections. Keep the original reply off the deck's read path.
 struct PendingSharedArrangement: Sendable {
     let root: URL
@@ -380,9 +403,10 @@ extension ReplicaModel {
         let cursor = root.appendingPathComponent(allDownloads
             ? ".shared-analysis-downloads-offset-v1.json" : ".shared-analysis-offset-v1.json")
         let workGate = playback.core.performanceWorkGate
-        let page = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
+        let pendingRhythm = PendingSharedRhythm(root: root)
+        let (page, retainedRhythm) = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
             let start = (try? JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))) ?? 0
-            return try SharedAnalysisCatalogue.page(
+            let page = try SharedAnalysisCatalogue.page(
                 tracks: tracks, catalog: catalog, excluding: excluding, start: start,
                 includeOtherDownloads: allDownloads, checkWorkAllowed: check
             ) { track in
@@ -396,14 +420,23 @@ extension ReplicaModel {
                 if PendingSharedArrangement(root: root, track: track).needsOriginal(for: existing) { return .missing }
                 return existing.migratedFromVersion == nil ? .current : .migrated
             }
+            var retained: [String: Data] = [:]
+            for (name, tracks) in page.rhythm {
+                try check()
+                guard let track = tracks.first, let data = pendingRhythm.read(name),
+                      SharedAnalysisCatalogue.decode(data, matching: track) != nil else { continue }
+                retained[name] = data
+            }
+            return (page, retained)
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-        let payloads: [String: Data]
+        let requestedNames = page.names.subtracting(retainedRhythm.keys)
+        let downloaded: [String: Data]
         let lookupSucceeded: Bool
         var candidates = page.structures
         do {
-            payloads = page.names.isEmpty ? [:] : try await fetch(Array(page.names))
+            downloaded = requestedNames.isEmpty ? [:] : try await fetch(Array(requestedNames))
             lookupSucceeded = true
         } catch {
             try Task.checkCancellation()
@@ -413,21 +446,30 @@ extension ReplicaModel {
             logAnalysis("Shared catalogue lookup could not finish. \(Self.cloudErrorSummary(incomplete?.failure ?? error))")
             guard !(error is CancellationError), (error as? CKError)?.code != .operationCancelled else { return }
             // Keep the cursor on this page. Check each successful reply against the local recording.
-            payloads = incomplete?.payloads ?? [:]
-            guard !payloads.isEmpty || !candidates.isEmpty else { return }
+            downloaded = incomplete?.payloads ?? [:]
+            guard !downloaded.isEmpty || !retainedRhythm.isEmpty || !candidates.isEmpty else { return }
             lookupSucceeded = false
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+        let payloads = retainedRhythm.merging(downloaded) { saved, _ in saved }
         let matches: [String: DeepBeatAnalysis] = payloads.isEmpty ? [:] : try await cloudFiles.readSharedAnalysis(
             whileIdle: workGate
         ) { check in
             var results: [String: DeepBeatAnalysis] = [:]
             for (name, targets) in page.rhythm {
                 guard let payload = payloads[name] else { continue }
+                var verified = false
                 for track in targets {
                     try check()
-                    results[track.id] = SharedAnalysisCatalogue.decode(payload, matching: track)
+                    if let result = SharedAnalysisCatalogue.decode(payload, matching: track) {
+                        results[track.id] = result
+                        verified = true
+                    }
+                }
+                if verified && retainedRhythm[name] == nil {
+                    try check()
+                    try? pendingRhythm.retain(payload, named: name)
                 }
             }
             return results
@@ -439,6 +481,22 @@ extension ReplicaModel {
             let oldRevision = library.revision
             adoptLibrary(try await service.adoptSharedDeepAnalyses(matches, protectedTracks: protected, workGate: workGate))
             if library.revision != oldRevision { logAnalysis("Shared catalogue saved deep analysis for playlist tracks.") }
+            let completed: [String] = page.rhythm.compactMap { name, targets in
+                targets.allSatisfy { track in
+                    if let expected = matches[track.id] {
+                        return library.track(id: track.id)?.analysis.deepBeatAnalysis == expected
+                    }
+                    return false
+                } ? name : nil
+            }
+            if !completed.isEmpty {
+                await cloudFiles.run {
+                    for name in completed {
+                        guard !workGate.isProtected else { return }
+                        if let data = payloads[name] { pendingRhythm.remove(name, matching: data) }
+                    }
+                }
+            }
         }
 
         // A new downbeat can invalidate sections that were current at the start of the page.

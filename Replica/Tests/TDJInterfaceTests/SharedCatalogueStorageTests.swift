@@ -5,6 +5,106 @@
     @testable import TDJCore
     @testable import TDJInterface
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_RHYTHM_RECOVERY_FIXTURE"] != nil))
+    @MainActor func sharedCatalogueRecoversInterruptedRhythmSaveOffline() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["TDJ_RHYTHM_RECOVERY_FIXTURE"])
+        let archive = URL(fileURLWithPath: path, isDirectory: true)
+        let catalogue = try JSONDecoder().decode(MusicLibraryCatalog.self,
+            from: Data(contentsOf: archive.appendingPathComponent("catalog.json")))
+        let files = FileManager.default
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let fixture = try WorkspaceStore(root: root.appendingPathComponent("Source"))
+        try files.copyItem(at: archive.appendingPathComponent("library.json"), to: fixture.libraryURL)
+        try files.copyItem(at: archive.appendingPathComponent("Waveforms"), to: fixture.waveformDirectory)
+        let store = try WorkspaceStore(root: root.appendingPathComponent("Replay"))
+        let replies = archive.appendingPathComponent("Replies")
+        func readReply(_ name: String) -> Data? {
+            try? Data(contentsOf: replies.appendingPathComponent(name + ".payload"))
+        }
+        var baseline = LibrarySnapshot()
+        var sectionReplies: [String: Data] = [:]
+        var rhythmReplies: [String: Data] = [:]
+        for track in try fixture.load(includeWaveforms: false).tracks {
+            guard DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis),
+                  track.musicLibrarySources?.contains(where: catalogue.containsPlaylistDownload) == true,
+                  let reference = track.analysis.waveformReference,
+                  FileManager.default.fileExists(atPath: fixture.waveformDirectory.appendingPathComponent(reference).path)
+            else { continue }
+            let rhythm = SharedAnalysisCatalogue.recordName(for: track.analysis)
+            guard rhythmReplies[rhythm] == nil, let data = readReply(rhythm),
+                  SharedAnalysisCatalogue.decode(data, matching: track) != nil else { continue }
+            let structures = Dictionary(uniqueKeysWithValues: SharedTrackArrangement.lookupNames(for: track.analysis)
+                .compactMap { name in readReply(name).map { (name, $0) } })
+            guard SharedTrackArrangement.resolve(structures, for: track) != nil else { continue }
+            baseline.tracks.append(try fixture.hydrate(track))
+            sectionReplies.merge(structures) { prior, _ in prior }
+            rhythmReplies[rhythm] = data
+            if rhythmReplies.count == 5 { break }
+        }
+        try #require(baseline.tracks.count == 5)
+        let mismatch = try #require(baseline.tracks.last)
+        let mismatchName = SharedAnalysisCatalogue.recordName(for: mismatch.analysis)
+        let verified = try #require(baseline.tracks.first)
+        let otherRhythm = try #require(rhythmReplies[SharedAnalysisCatalogue.recordName(for: verified.analysis)])
+        rhythmReplies[mismatchName] = otherRhythm
+        try store.save(baseline)
+        let first = try ReplicaModel(root: store.root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
+        first.musicLibraryCatalog = catalogue
+        try await first.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+            sectionReplies.filter { names.contains($0.key) }
+        }
+
+        let backup = store.root.appendingPathComponent("library-test-backup.json")
+        try files.moveItem(at: store.libraryURL, to: backup)
+        try files.createDirectory(at: store.libraryURL, withIntermediateDirectories: false)
+        first.sharedAnalysisRetryAt = .distantPast
+        await #expect(throws: CocoaError.self) {
+            try await first.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+                try #require(Set(rhythmReplies.keys).isSubset(of: Set(names)))
+                return rhythmReplies
+            }
+        }
+        try files.removeItem(at: store.libraryURL)
+        try files.moveItem(at: backup, to: store.libraryURL)
+        await first.finishForShutdown()
+
+        let pending = PendingSharedRhythm(root: store.root)
+        let acceptedNames = Set(rhythmReplies.keys).subtracting([mismatchName])
+        #expect(pending.read(mismatchName) == nil)
+        for name in acceptedNames { #expect(pending.read(name) == rhythmReplies[name]) }
+        let recovered = try ReplicaModel(root: store.root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
+        recovered.musicLibraryCatalog = catalogue
+        try await recovered.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+            #expect(acceptedNames.isDisjoint(with: names))
+            throw URLError(.notConnectedToInternet)
+        }
+        await recovered.finishForShutdown()
+
+        let reopened = try store.load()
+        for before in baseline.tracks {
+            let after = try #require(reopened.track(id: before.id))
+            if before.id == mismatch.id {
+                #expect(DeepAnalysisProfile.current.needsAnalysis(after: after.analysis.deepBeatAnalysis))
+                continue
+            }
+            let name = SharedAnalysisCatalogue.recordName(for: before.analysis)
+            let data = try #require(rhythmReplies[name])
+            let expected = try #require(SharedAnalysisCatalogue.decode(data, matching: before))
+            #expect(after.analysis.deepBeatAnalysis == expected)
+            #expect(expected.coveredFrames == after.analysis.frameCount)
+            #expect(!before.analysis.waveform.isEmpty)
+            #expect(after.analysis.waveform == before.analysis.waveform)
+            #expect(after.preparation.correctedKey == before.preparation.correctedKey)
+            if before.preparation.gridIsManual || before.preparation.gridLocked { #expect(after.grid == before.grid) }
+            let arrangement = try JSONDecoder().decode(ArrangementCache.self,
+                from: Data(contentsOf: CloudPreparationVault.arrangementURL(root: store.root, trackID: after.id)))
+            #expect(arrangement.isUsable(for: after.analysis, context: .init(track: after)))
+            #expect(arrangement.automaticCues != nil)
+            #expect(pending.read(name) == nil)
+        }
+    }
+
     /// Use saved replies in a temporary library. Keep the audit away from Music assets.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_POOL_STORAGE_FIXTURE"] != nil))
     @MainActor func sharedCatalogueStorageReplay() async throws {

@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, rhythm save recovery.** The private archive replay kept four verified rhythm replies after a failed save and rejected a crossed reply. All four reopened offline with full waveforms and usable arrangements. The two unresolved recordings still lack exact matches. [R1505](r1505-retain-shared-rhythm.md)
+
 **24 December, playback history encoding.** A new Music registration can enter the library actor while the playback journal encodes. All 64 candidate reads of the archived workspace returned before commit. All 20 private mix loads kept the playing deck’s audio exact. [R1504](r1504-playback-history-encoding.md)
 
 **24 December, scrolling waveform motion.** The trial preserved raster motion and matched all 22 captures. The first headphone cue and full waveform took longer in all four immediate-reply comparisons. The trial was removed. All 48 loads kept the playing deck’s audio exact. [R1503](r1503-waveform-motion-observation.md)
