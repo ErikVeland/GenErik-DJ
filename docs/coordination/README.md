@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, deck utility strip.** Retaining the closed strip removed five new workspace layers from each handoff pass. Later cue misses fell from 12 to six. The first early cue took longer in three of four closed-browser pairs. Keep the current strip. [R1436](r1436-deck-utility-strip.md)
+
 **23 December, per-deck layout timing.** The playing deck evaluates before first layout during a partly open resize. Its measured functions use at most 1.38 ms of CPU. The later deck-to-transport wait still reaches 28.84 ms with the browser closed. [R1435](r1435-deck-layout-profile.md)
 
 **23 December, deck handle track reads.** The trial shortened the slowest partly open repeats. The first headphone buffer finished later in three of five pairs. Keep the current track reads. [R1434](r1434-deck-handle-track-read.md)
