@@ -933,8 +933,8 @@ extension ReplicaModel {
             revealDeck(for: libraryPresentation, deck: deck)
         }
         if let selection, let known = preparedTrack(for: selection) {
-            let cached = cachedNativePreview(for: known)
             let indexes = WaveformIndexes.shared
+            let cached = cachedNativePreview(for: known) ?? indexes.savedPreview(for: known)
             let needsIndex = cached.map { indexes.savedOverviewNeedsPreparation(for: $0) } ?? false
             var preview = cached ?? known
             if needsIndex { preview.analysis = preview.analysis.replacingWaveform([]) }

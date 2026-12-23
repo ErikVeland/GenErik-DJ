@@ -674,6 +674,38 @@ private func displayAnalysis(
     #expect(firstDraw.count == 800)
 }
 
+@Test func savedWaveformPreviewRequiresCompleteBinsFromTheExactIndex() async throws {
+    let indexes = WaveformIndexes()
+    let fixture = displayAnalysis(count: 800, content: String(repeating: "a", count: 64), frameCount: 800 * 480 - 1)
+    var saved = fixture.replacingWaveform(
+        fixture.waveform, configurationID: "native-test", frameCount: fixture.frameCount, decodedFrames: nil)
+    saved.waveformReference = "saved.tdjwave"
+    var compact = try Track(title: "Saved", mediaFilename: "saved.native", analysis: saved.replacingWaveform([]))
+    compact.nativeAudioFingerprint = "original"
+
+    #expect(indexes.savedPreview(for: compact) == nil)
+    var partial = saved
+    partial.waveformDecodedFrames = saved.frameCount - 1
+    _ = await indexes.load(partial, nativeFingerprint: compact.nativeAudioFingerprint)
+    #expect(indexes.savedPreview(for: compact) == nil)
+
+    await indexes.trimCache()
+    _ = await indexes.load(saved, nativeFingerprint: compact.nativeAudioFingerprint)
+    let preview = try #require(indexes.savedPreview(for: compact))
+    #expect(preview.analysis == saved)
+    #expect(preview.id == compact.id && preview.timing == compact.timing)
+
+    var differentReference = compact
+    differentReference.analysis.waveformReference = "another.tdjwave"
+    #expect(indexes.savedPreview(for: differentReference) == nil)
+    var changedSource = compact
+    changedSource.nativeAudioFingerprint = "changed"
+    #expect(indexes.savedPreview(for: changedSource) == nil)
+
+    await indexes.trimCache()
+    #expect(indexes.savedPreview(for: compact) == nil)
+}
+
 @Test @MainActor func waveformDrawingRetainsTheReadyIndexWithoutPublishingItAgain() async throws {
     let indexes = WaveformIndexes()
     let saved = displayAnalysis(count: 800, level: 0.8)

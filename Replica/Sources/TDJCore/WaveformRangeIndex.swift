@@ -27,7 +27,7 @@ public struct WaveformRangeIndex: Sendable {
     public var count: Int { bins.count }
     let startIndex: Int
     var endIndex: Int { startIndex + count }
-    private let bins: [WaveformBin]
+    package let bins: [WaveformBin]
     private let nodes: [Extent]
     private let groups: Int
 
