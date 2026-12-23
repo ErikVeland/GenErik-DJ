@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, mounted Load slider replay.** The private mix now loads through the browser slider in the Mac replay. The gesture reached model selection within 0.82 ms on build 421 source. All 18 loads kept peer audio exact. [R1458](r1458-browser-slider-replay.md)
+
 **23 December, repeat Music overview.** A repeat load rebuilds a missing drawing index from the retained waveform. The private mix overview matched all 1,024 ranges with audio still held. All 40 timed loads kept the peer audio exact. [R1457](r1457-repeat-music-overview.md)
 
 **23 December, verified rhythm recovery.** The copied library now reopens with full rhythm for 6,034 of 6,036 recordings. The 17 added results retain their saved grids and complete waveforms. [R1456](r1456-consolidated-rhythm.md)

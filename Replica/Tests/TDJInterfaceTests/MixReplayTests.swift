@@ -519,6 +519,38 @@ private final class ReplayRead: @unchecked Sendable {
         case forced, scheduled
     }
 
+    private enum ReplaySliderRoute: String {
+        case command, gesture
+    }
+
+    @MainActor private struct ReplayLoadSlider {
+        let window: NSWindow
+        let centre: CGPoint
+
+        init(window: NSWindow, browserHeight: Double) throws {
+            let width = window.contentLayoutRect.width
+            // Match the search bar and padded tall slider in the tablet song details.
+            let searchBarHeight = 56.0
+            let sliderWidth = 104.0
+            let header = BrowserDetailHeaderLayout(width: (width - 64) / 2, height: browserHeight - searchBarHeight)
+            try #require(header.tallLoader)
+            self.window = window
+            centre = CGPoint(x: width - BrowserDetailHeaderLayout.trailingInset - sliderWidth / 2,
+                             y: browserHeight - searchBarHeight - header.height / 2)
+        }
+
+        /**
+         * Sends the event to the replay window without posting it to the system event stream.
+         */
+        func send(_ type: NSEvent.EventType, upward: Double = 0) throws {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: centre.x, y: centre.y + upward), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            NSApplication.shared.sendEvent(event)
+        }
+    }
+
     @MainActor private final class ReplayHostLayoutProbe {
         private struct LayerChange {
             let kind: String
@@ -2826,6 +2858,14 @@ private enum ReplayBrowserStart: String {
                 print("Replay hotcue pads on deck B")
             }
             let layoutProbe = selectionLayout.map { _ in ReplayHostLayoutProbe() }
+            let sliderRoute = try environment["TDJ_MIX_REPLAY_SLIDER_ROUTE"].map { value in
+                try #require(ReplaySliderRoute(rawValue: value))
+            }
+            if sliderRoute != nil {
+                try #require(windowed && detailCommand && selection != false && browserStart == .partial)
+                NSApplication.shared.setActivationPolicy(.accessory)
+                NSApplication.shared.finishLaunching()
+            }
             let highlightLeadMS = try environment["TDJ_MIX_REPLAY_HIGHLIGHT_TO_LOAD_MS"].map { value in
                 let milliseconds = try #require(Int(value))
                 try #require((1...350).contains(milliseconds) && browserStart == .expanded && windowed)
@@ -2844,6 +2884,12 @@ private enum ReplayBrowserStart: String {
             let window = windowed
                 ? try makeReplayWindow(model: model, library: library, cue: cue, layoutProbe: layoutProbe,
                                        waveform: waveformFrames?.mode) : nil
+            if sliderRoute != nil, let window {
+                window.setFrameOrigin(CGPoint(x: -10_000, y: -10_000))
+                window.alphaValue = 0.001
+                window.orderFrontRegardless()
+            }
+            defer { if sliderRoute != nil { window?.orderOut(nil) } }
             if let selectionLayout { print("Mac replay selection layout=\(selectionLayout.rawValue)") }
             // Advance the offline loop during the existing wait for the window to settle.
             func settleWindow(milliseconds: Int) async throws {
@@ -2916,6 +2962,11 @@ private enum ReplayBrowserStart: String {
             model.showLibrary(fullyExpanded: true)
             let row = useDetail || highlight ? LibraryBrowserEntry(nativeItem: item, track: model.preparedTrack(for: item)) : nil
             let detail = useDetail ? row : nil
+            func loadCommand() {
+                if let detail { model.loadLibraryEntry(detail, deck: .a) }
+                else if let savedID { model.load(trackID: savedID, deck: .a) }
+                else { model.loadNativeMusic(item, deck: .a) }
+            }
             #if os(macOS)
                 if ordinal == 0, let catalogueBrowse, let window {
                     try await catalogueBrowse.run(
@@ -2986,6 +3037,18 @@ private enum ReplayBrowserStart: String {
                     }
                 }
                 defer { if checkContactsThisLoad { playback.loadCheckpoint = nil } }
+                let slider: ReplayLoadSlider? = if sliderRoute == .gesture, let window {
+                    try ReplayLoadSlider(window: window, browserHeight: library.panel.extent)
+                } else { nil }
+                if sliderRoute != nil {
+                    try slider?.send(.leftMouseDown)
+                    try await settleWindow(milliseconds: 40)
+                    try slider?.send(.leftMouseDragged, upward: TallLoadSliderMetrics.maximumTravel)
+                    try await settleWindow(milliseconds: 40)
+                    try slider?.send(.leftMouseDragged, upward: 50)
+                    try await settleWindow(milliseconds: 40)
+                    try #require(model.pendingNativeSelection[.a] == nil && model.browserVisible)
+                }
                 let monitor = windowed ? ReplayMainQueue(measureRefreshes: refreshDuringLoad) : nil
                 // Follow the playback monitor cadence while the other deck advances offline.
                 var refreshes: [ReplayRefresh] = []
@@ -3023,11 +3086,14 @@ private enum ReplayBrowserStart: String {
                 if let selection {
                     catalogueBrowse?.markTimeline("selection", load: ordinal, at: selection.uptimeSeconds)
                 }
-            #endif
-            if let detail { model.loadLibraryEntry(detail, deck: .a) }
-            else if let savedID { model.load(trackID: savedID, deck: .a) }
-            else { model.loadNativeMusic(item, deck: .a) }
-            #if os(macOS)
+                if let slider {
+                    try slider.send(.leftMouseUp, upward: 50)
+                } else {
+                    loadCommand()
+                }
+                if sliderRoute != nil {
+                    try #require(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
+                }
                 let catalogueRevision = try closedCatalogue?.refresh(model)
                 if selectionLayout != .scheduled, let window, let selection {
                     let returned = selectionLayout == nil ? ReplayLayoutSample() : nil
@@ -3041,6 +3107,8 @@ private enum ReplayBrowserStart: String {
                         print("Selection to first Mac layout source=\(index) pass=\(pass) ms=\(elapsed)")
                     }
                 }
+            #else
+                loadCommand()
             #endif
             #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
             if useDetail || useSavedIDs || highlight { #expect(model.selectedTrackID == nil) }
@@ -3119,6 +3187,10 @@ private enum ReplayBrowserStart: String {
             }
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             #if os(macOS)
+                if let sliderRoute, let selection {
+                    print("Mac load input load=\(ordinal) route=\(sliderRoute.rawValue) deck=a "
+                        + "toSelectionMS=\((start - selection.uptimeSeconds) * 1000)")
+                }
                 catalogueBrowse?.markTimeline("transportCommitted", load: ordinal, at: finish)
                 catalogueBrowse?.markTimeline("writesFinished", load: ordinal, at: writesFinished)
                 monitor?.finish(from: start, commit: finish, writesFinished: writesFinished, load: ordinal)
