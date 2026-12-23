@@ -11,6 +11,7 @@ enum WaveformWork {
         guard let state = core.snapshot() else { return true }
         if scope == .stoppedDecks {
             return state.anyDeckActive || core.recording.isCapturing || core.playingPads != 0
+                || core.previewGeneration != 0
                 || core.loopRecorderState.isActive
                 || state.deckIDs.contains { state[$0].touchActive || state[$0].slicePlayPreparing }
         }

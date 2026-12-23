@@ -2282,7 +2282,7 @@ enum RecordingOutputIndicator {
                             Text("Preparing waveform…").font(.caption).foregroundStyle(.secondary).allowsHitTesting(
                                 false)
                         } else if track.analysis.waveformDecodedFrames != nil {
-                            Text("Reading waveform…").font(.caption).foregroundStyle(.secondary).allowsHitTesting(false)
+                            Text("Waveform incomplete").font(.caption).foregroundStyle(.secondary).allowsHitTesting(false)
                         }
                     }.contentShape(Rectangle()).overlay {
                         WaveformTouch(model: model, deck: deck, span: visibleSeconds * track.analysis.sampleRate) {

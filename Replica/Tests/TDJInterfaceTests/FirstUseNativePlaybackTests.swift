@@ -130,10 +130,9 @@ import Testing
     let core = model.playback.core
     #expect(core.performanceWorkGate.isProtected)
     #expect(WaveformWork.isPaused(core))
-    model.endPerformance()
-    let protected = core.performanceWorkGate.isProtected
-    try #require(!protected, "End Performance must release full waveform preparation.")
+    #expect(!WaveformWork.isPaused(core, scope: .stoppedDecks))
     await model.flushNativeWaveforms()
+    #expect(core.performanceWorkGate.isProtected, "Waveform completion must not end the performance.")
     let displayed = try #require(model.track(.a))
     var compact = displayed
     compact.analysis = displayed.analysis.replacingWaveform([])
@@ -142,6 +141,8 @@ import Testing
     #expect(displayed.analysis.waveformReference != nil)
     #expect(try model.store.hydrate(compact).analysis.waveform == displayed.analysis.waveform)
     #expect(model.playback.generations[.a] == generation)
+    model.endPerformance()
+    try #require(!core.performanceWorkGate.isProtected)
     await model.flushWrites()
     await model.flushDeckAnalysis()
     #expect(provider.exports == 1)

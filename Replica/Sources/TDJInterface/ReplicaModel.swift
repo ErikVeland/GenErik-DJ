@@ -2372,7 +2372,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         nativeWaveformTokens[deck] = token
         let cache = track.hasRegisteredNativePlayback ? BandWaveforms.cacheURL(track: track, store: store) : nil
         let core = playback.core
-        let scope: WaveformWork.Scope = includeWaveform ? .performance : .stoppedDecks
+        // A missing waveform may finish between tracks without ending the set.
+        // Still yield whenever any deck, preview or other audio is active.
+        let scope: WaveformWork.Scope = .stoppedDecks
         nativeWaveformTasks[deck] = Task { [weak self] in
             guard let self else { return }
             defer { if self.nativeWaveformTokens[deck] == token { self.nativeWaveformTasks[deck] = nil } }
@@ -2391,7 +2393,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     waitUntilIdle: { try await WaveformWork.waitUntilIdle(core, scope: scope) }
                 ) { [weak self] value in
                     Task { @MainActor in
-                        guard let self, self.loadTokens[deck] == token, !WaveformWork.isPaused(core),
+                        guard let self, self.loadTokens[deck] == token, !WaveformWork.isPaused(core, scope: scope),
                             let pin = self.loadPreparations[deck], WaveformLoadSource(pin.track) == source
                         else { return }
                         var value = value
@@ -2423,6 +2425,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         decodedFrames: nil)
                     pin.track.analysis.waveformReference = current.analysis.waveformReference
                     self.loadPreparations[target] = pin
+                    // Publish the full coverage even when the last preview has the same bin count.
+                    self.waveformRevisions[target] = (self.waveformRevisions[target] ?? 0) &+ 1
                     if self.committedPreparations[target]?.token == pin.token {
                         self.committedPreparations[target] = pin
                     }
