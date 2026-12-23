@@ -14,7 +14,12 @@ import SwiftUI
     let row: (Int) -> Row
 
     static var enabled: Bool {
-        ProcessInfo.processInfo.environment["TDJ_NATIVE_CATALOGUE"] == "1"
+        if ProcessInfo.processInfo.environment["TDJ_NATIVE_CATALOGUE"] == "1" { return true }
+        #if os(iOS)
+            return Bundle.main.object(forInfoDictionaryKey: "GenErikNativeCatalogueTrial") as? Bool == true
+        #else
+            return false
+        #endif
     }
 }
 
