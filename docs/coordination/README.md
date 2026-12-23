@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, catalogue scrolling and dismissal.** The native table shortened the worst scrolling display gap in all four pairs. Both list paths spent about 93% of running samples in SwiftUI graph updates between selection and first host layout. All 40 loads kept the playing deck sample-exact. [R1509](r1509-catalogue-dismissal-cost.md)
+
 **24 December, parked detail waveform.** The trial stopped the playing deck from refreshing the parked deck’s waveform. The worst repeat display gap grew by 6.60 and 7.16 ms in the immediate-reply rechecks. We removed the trial. All 64 timed loads kept the playing deck sample-exact. [R1508](r1508-detail-waveform-observation.md)
 
 **24 December, recommendation work during dismissal.** Revoking the browser opening stopped a held ranking worker in the private catalogue probe. The worst repeat cue took longer in all four held Music comparisons. The trial was removed. All 48 timed loads kept the playing deck exact. [R1507](r1507-dismissed-recommendation-work.md)
