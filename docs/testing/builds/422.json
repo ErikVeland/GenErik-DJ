@@ -1,0 +1,23 @@
+{
+  "notes": "Cache complete waveforms during analysis; complete missing waveforms automatically while decks are stopped without ending the set; protect active playback; include R1460 exact waveform strip reuse.",
+  "sourceCommit": "c03d490f2deca26075b96b191891c5216e4e83f8",
+  "sourceSHA256": "04f3143ceeb23db8edbd773ff3bbf46f90bc08af72e6b2ff2f55001c8ff81b95",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 138.49,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-422.log",
+  "build": 422,
+  "app": "TestBuilds/ipad/422/GenErikDJ.app",
+  "appSHA256": "456c53f3c29bf4b04f2e09068dfbd20922d87c9514f2429aa0e743f851ca4c89",
+  "state": "ready",
+  "createdUTC": "2026-12-23T07:26:08.295511+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/422/GenErikDJ.app.dSYM",
+    "sha256": "2e7cb718c9a0f0e624cc8e144bbfc6086563a24c3d902086e8dc73333b909df0",
+    "uuids": {
+      "arm64": "15A7AA8C-8404-36B7-B680-98D297529919"
+    }
+  }
+}
