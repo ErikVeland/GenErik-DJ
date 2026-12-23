@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, expanded browser dismissal.** During playback, the fully expanded tablet browser clears the load target and keeps the clipped selection until reopen. The private playlist's first and slowest repeat headphone cues arrived sooner in both orders with immediate and held Music replies. The early cue deadline, reported freeze and A10X response remain open. [R1477](r1477-clipped-browser-selection.md)
+
 **23 December, waveform resize index trial.** The forced-eviction probe restored exact detail strips without rebuilding the index. All 32 paired loads kept peer audio exact. The slowest repeat headphone cue took longer in every pair, so keep the current renderer. The reported freeze and A10X response remain open. [R1476](r1476-waveform-resize-index.md)
 
 **23 December, waveform transport handoff.** The private mix kept 128 saved detail bins through transport acceptance while the overview index waited. All 32 paired loads kept peer audio exact. All cues missed the deadline. The reported freeze and A10X response remain open. [R1475](r1475-saved-opening-transport-handoff.md)

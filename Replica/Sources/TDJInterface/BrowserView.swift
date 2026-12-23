@@ -283,7 +283,7 @@ struct BrowserView: View {
                     } else if displayedSection == .history {
                         HistoryBrowser(model: model)
                     } else if displayedSection == .playlists {
-                        let showDetail = currentSelection != nil && !layout.detailHidden
+                        let showDetail = displayedSelection != nil && !layout.detailHidden
                         let columns = PlaylistBrowserColumns(available: available, showsDetail: showDetail)
                         playlistColumn.frame(width: columns.playlists).clipped()
                         listColumn.frame(width: columns.songs).clipped()
@@ -1048,7 +1048,7 @@ extension BrowserView {
 
     fileprivate func detailPane(width: Double, height: Double) -> some View {
         let header = BrowserDetailHeaderLayout(width: width, height: height)
-        let entry = currentSelection
+        let entry = displayedSelection
         let metadata = entry ?? retainedDetailSelection
         return VStack(alignment: .leading, spacing: 0) {
             detailHeader(entry: entry, metadata: metadata, layout: header)
@@ -1103,6 +1103,7 @@ extension BrowserView {
             if !layout.tallLoader { detailPrepButton(entry) }
             LoadSlider(
                 tall: layout.tallLoader, trackLoaderFeedback: true, selectionID: entry?.id,
+                currentSelectionRevision: { model.libraryTrackSelection.revision },
                 phase: { model.controlDisplay[$0].phase },
                 pulse: { model.libraryLoadBeatPulse($0) }
             ) { deck in
@@ -1117,7 +1118,7 @@ extension BrowserView {
 
     private func detailPrepButton(_ entry: LibraryBrowserEntry?) -> some View {
         Button {
-            guard let entry else { return }
+            guard let entry, model.selectedTrackID == entry.id else { return }
             model.enqueue(entry.id)
         } label: {
             Image(systemName: "text.badge.plus").font(.system(size: 20)).frame(width: 48, height: 44)
@@ -1251,7 +1252,7 @@ extension BrowserView {
         let seedDeck = model.recommendationSeedDeck(destination: model.suggestionDestination)
         let seed =
             seedDeck.flatMap { model.recommendationSeed(deck: $0) }
-            ?? (model.suggestionDestination == nil ? currentSelection : nil)
+            ?? (model.suggestionDestination == nil ? selection(for: model.selectedTrackID) : nil)
         guard let seed else {
             recommendationResult = nil
             return
@@ -1320,9 +1321,9 @@ extension BrowserView {
         }
     }
 
-    /// The tapped row, or the model's selection when the browser opens with one already chosen.
-    fileprivate var currentSelection: LibraryBrowserEntry? {
-        selection(for: model.selectedTrackID)
+    /// Keeps the drawn row until the clipped browser opens again.
+    private var displayedSelection: LibraryBrowserEntry? {
+        selection(for: model.libraryTrackSelection.displayedID)
     }
 
     private func selection(for id: String?) -> LibraryBrowserEntry? {

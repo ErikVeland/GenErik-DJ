@@ -346,7 +346,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if oldValue != browserVisible {
                 browserVisibilityID = UUID()
                 browserArtworkVisibility.setVisible(browserVisible)
-                if browserVisible { dismissedLibrarySelectionID = nil }
+                if browserVisible {
+                    dismissedLibrarySelectionID = nil
+                    libraryTrackSelection.restoreDisplay()
+                }
                 else { pauseBrowserArtwork() }
             }
         }
@@ -376,15 +379,22 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     func revealDeck(for presentation: LibraryLoadPresentation?, deck: DeckID) {
         guard let presentation, presentation == currentLibraryLoadPresentation() else { return }
+        let workspace = activeLibraryWorkspace
+        let keepsDrawnSelection = workspace?.retainsClippedSelection == true
+            && workspace?.panel.selectedShortcut == .expand && controlDisplay.hasActiveDeck
         dismissedLibrarySelectionID = selectedTrackID
         browserLoadDestination = deck
         browserVisible = false
-        // Close the retained tablet panel before releasing search focus. A keyboard
-        // viewport update must not be able to restore the previous open extent.
-        if let workspace = activeLibraryWorkspace, !workspace.isAtClosedStop {
+        // Close the retained tablet panel before releasing the search focus.
+        // A keyboard resize must not restore the previous open extent.
+        if let workspace, !workspace.isAtClosedStop {
             workspace.panel.setPresented(false)
         }
-        selectedTrackID = nil
+        if keepsDrawnSelection {
+            libraryTrackSelection.dismissKeepingDisplay()
+        } else {
+            selectedTrackID = nil
+        }
         browserLoadDismissals.send()
     }
     @ObservationIgnored let browserLoadDismissals = PassthroughSubject<Void, Never>()
