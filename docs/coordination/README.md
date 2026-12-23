@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, retained browser view.** The wrapper trial matched all 22 captures. The first held-reply gain reversed with order, and both immediate-reply pairs delayed the full waveform. We archived the trial. All 32 private loads kept the playing deck sample-exact. [R1527](r1527-retained-browser-view.md)
+
 **24 December, first pending deck mount.** The same Mac binary produced first cues at 22 ms and 47 ms in two held-reply runs. Scheduler captures located the early wait in main-thread graph and layer work. The load report now measures main CPU from selection to pending mount. [R1526](r1526-pending-mount-cpu.md)
 
 **24 December, completed waveform journal.** Two Mac runs reduced a waveform save during a new Music registration from 4.40–4.48 seconds to about 86 ms. The journal restored both registrations and the complete waveform. [R1525](r1525-waveform-publication-journal.md)
