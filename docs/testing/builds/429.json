@@ -1,0 +1,26 @@
+{
+  "notes": "Use the actual swipe direction at every handle contact; release ordinary selection from stale cover scope; log the native release and protection. Consolidate other Mac through R1487.",
+  "sourceCommit": "b5b8f1dee7065ed8344052b69461d91a5b8d2ad5",
+  "sourceSHA256": "10f358ef075dd66285973ca0a65ffe871e3a876d5e58e2b81e82f18d2ef81b3d",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 102.82,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-429.log",
+  "build": 429,
+  "app": "TestBuilds/ipad/429/GenErikDJ.app",
+  "appSHA256": "cdd1caeb4ea580bf0c9f00912d51135fef06397a0387122fbce3f3614d743a5a",
+  "state": "testing",
+  "createdUTC": "2026-12-23T14:31:56.722742+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/429/GenErikDJ.app.dSYM",
+    "sha256": "6cac5781682af29d2d94c824fd61c74beb1801736b0c134c1ff8a70541054b95",
+    "uuids": {
+      "arm64": "0DD079A6-37C1-302C-9A34-FC52980BD288"
+    }
+  },
+  "installedUTC": "2026-12-23T14:32:24.395277+00:00",
+  "launchedUTC": "2026-12-23T14:32:24.736530+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
