@@ -27,4 +27,12 @@ The control and fixed build ran in both orders for each browser position. Each p
 
 All 40 loads across the contact and ordinary runs kept the exact mix opening and restored 388,443 waveform bins, 168 sections and eight cues. The peer matched 9,923,072 stereo frames with zero read misses, missing frames or I/O errors. All 32 early cues exceeded 16.67 ms. The timing changes varied by browser and run order. The reported freeze, physical A10X response and eight-hour set remain open.
 
-`TestBuilds/r1446` holds the control failure, source patches, executable and fixture digests, Swift checks and private replay results.
+## Verify the merged source
+
+GitHub `main` added the cover recommendation change during testing. The merge `9559c33c` passed seven focused tests across 16 cases. These include cover selection in both deck orders, catalogue refresh during playback, cached recall and the two waveform contact paths. The iOS SDK parsed the combined Swift source.
+
+The merged source passed the private contact and ordinary replays in both browser positions. An extra closed-browser contact run also passed. All 20 loads restored the full waveform and preparation. The peer matched 4,956,672 stereo frames with zero read misses, missing frames or I/O errors.
+
+The first closed-browser contact run recorded a 141.59 ms software display interval and a 21.59 ms software audio callback interval. The same run recorded a 91.96 ms main-queue gap during catalogue scrolling before selection. The repeat recorded maximum display and audio callback intervals of 52.68 and 19.14 ms. The measurements leave the display and callback timing work open.
+
+`TestBuilds/r1446` holds the control failure, source patches, executable and fixture digests, Swift checks and private replay results for both source revisions.
