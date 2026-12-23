@@ -11,7 +11,7 @@ import Testing
     var error: MusicLibraryError?
     var holdCatalog = false
     var catalogGate: CheckedContinuation<Void, Never>?
-    let snapshot: MusicLibraryCatalog
+    var snapshot: MusicLibraryCatalog
     init(_ items: [MusicLibraryItem]) { snapshot = .init(items: items, playlists: []) }
     func catalog() async throws -> MusicLibraryCatalog {
         reads += 1
@@ -339,7 +339,66 @@ func nativeAnalysedSongLoadsFromTheMusicFileWithoutAnImportedCopy(savedID: Bool)
     #expect(provider.reads == 2)
 }
 
-@Test @MainActor func nativeDeckRecallLoadsFromCachedCatalogueWhileRefreshWaits() async throws {
+@Test @MainActor func catalogRefreshKeepsNewLoadsAvailableAndDefersCleanupUntilPerformanceEnds() async throws {
+    let (model, provider, root) = try musicWorkflow()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let peer = provider.snapshot.items[1]
+    let fixtures = try #require(peer.assetURL).deletingLastPathComponent()
+    let ageing = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "retired"), title: "Previous download", artist: "",
+        assetURL: fixtures.appendingPathComponent("clock-b-120.wav"), availability: .available)
+    let newcomer = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "new"), title: "New download", artist: "",
+        assetURL: fixtures.appendingPathComponent("clock-b-128.wav"), availability: .available)
+    let analysis = try AudioAnalyzer.waveformOnly(url: try #require(ageing.assetURL))
+    let snapshot = try await model.service.registerNativePlayback(analysis: analysis, metadata: .init(item: ageing))
+    model.adoptLibrary(snapshot)
+    let saved = try #require(model.preparedTrack(for: ageing))
+
+    provider.snapshot = .init(items: [peer, ageing], playlists: [])
+    await model.refreshMusicLibrary()
+    model.loadNativeMusic(peer, deck: .b)
+    await model.flushWrites()
+    model.pressPlay(deck: .b)
+    await model.flushTransportRequests()
+    _ = model.playback.core.renderOffline(frames: 512)
+    let before = try #require(model.playback.core.snapshot()?.b)
+    try #require(before.phase == .playing && model.playback.core.performanceWorkGate.isProtected)
+
+    provider.snapshot = .init(items: [peer, newcomer], playlists: [])
+    await model.refreshMusicLibrary()
+    #expect(model.musicLibraryCatalog?.items.map(\.id) == [peer.id, newcomer.id])
+    #expect(model.musicLibraryAvailabilityCurrent)
+    #expect(model.preparedTrack(for: ageing) == saved)
+    let archive = root.appendingPathComponent("UnavailableTracks")
+    #expect(!FileManager.default.fileExists(atPath: archive.path))
+
+    model.loadNativeMusic(newcomer, deck: .a)
+    await model.flushWrites()
+    #expect(model.preparedTrack(for: newcomer)?.id == model.track(.a)?.id)
+    #expect(model.track(.a)?.title == newcomer.title)
+    #expect(model.playback.core.snapshot()?.b.generation == before.generation)
+    #expect(model.playback.core.snapshot()?.b.phase == .playing)
+
+    model.stopAudio()
+    try #require(model.canEndPerformance)
+    model.endPerformance()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while model.preparedTrack(for: ageing) != nil, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(model.preparedTrack(for: ageing) == nil)
+    #expect(model.preparedTrack(for: newcomer) != nil)
+    #expect(provider.reads == 3)
+    let archived = try #require(FileManager.default.contentsOfDirectory(at: archive, includingPropertiesForKeys: nil).first)
+    let records = try JSONDecoder().decode([Track].self, from: Data(contentsOf: archived))
+    #expect(records.map(\.id) == [saved.id])
+    #expect(records.first?.preparation == saved.preparation)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true]) @MainActor
+func nativeDeckRecallLoadsFromCachedCatalogueWhileRefreshWaits(hasCachedEvents: Bool) async throws {
     let (first, provider, root) = try musicWorkflow()
     defer { try? FileManager.default.removeItem(at: root) }
     await first.refreshMusicLibrary()
@@ -348,6 +407,14 @@ func nativeAnalysedSongLoadsFromTheMusicFileWithoutAnImportedCopy(savedID: Bool)
     await first.flushWrites()
     let track = try #require(first.track(.a))
     await first.finishForShutdown()
+
+    let directory = root.appendingPathComponent("MagneticGridEvents", isDirectory: true)
+    let cache = directory.appendingPathComponent(track.analysis.contentSHA256 + "-v1.json")
+    if FileManager.default.fileExists(atPath: cache.path) { try FileManager.default.removeItem(at: cache) }
+    if hasCachedEvents {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(["events": [["seconds": 0.35, "weight": 1.0]]]).write(to: cache)
+    }
 
     let held = FixtureMusicLibrary(provider.snapshot.items)
     held.holdCatalog = true
@@ -359,10 +426,21 @@ func nativeAnalysedSongLoadsFromTheMusicFileWithoutAnImportedCopy(savedID: Bool)
     #expect(await reopened.prepareWorkspaceForUse())
     reopened.startDeckRecall(visibleDecks: DeckID.primary)
     await reopened.flushWrites()
+    await reopened.magneticGridPreparation[.a]?.task.value
     #expect(reopened.musicLibraryRefreshing)
     #expect(held.preparations == [item.id])
     #expect(reopened.track(.a)?.id == track.id)
-    #expect(reopened.playback.core.snapshot()?.a.phase == .ready)
+    let recalled = try #require(reopened.playback.core.snapshot()?.a)
+    #expect(recalled.phase == .ready)
+    #expect((reopened.preparedMagneticGridEvents[.a] != nil) == hasCachedEvents)
+    #expect(FileManager.default.fileExists(atPath: cache.path) == hasCachedEvents)
+
+    reopened.toggleGridEditing(deck: .a)
+    await reopened.magneticGridPreparation[.a]?.task.value
+    #expect(held.preparations == Array(repeating: item.id, count: hasCachedEvents ? 1 : 2))
+    #expect(reopened.preparedMagneticGridEvents[.a]?.load == reopened.loadIdentity(.a))
+    #expect(reopened.playback.core.snapshot()?.a.generation == recalled.generation)
+
     held.catalogGate?.resume()
     await refresh.value
     await reopened.finishForShutdown()

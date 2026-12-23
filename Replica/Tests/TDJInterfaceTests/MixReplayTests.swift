@@ -113,26 +113,31 @@ private struct ReplaySource: Decodable {
 
 @MainActor private final class ReplayProvider: LocalMusicLibraryProviding, ConcurrentMusicPlaybackSource {
     let started: DispatchSemaphore?
+    let playbackRequests: OSAllocatedUnfairLock<Int>?
     let temporary: URL?
     let sourceWait: (duration: Duration, files: Set<URL>)?
     let queuedLookups: QueuedReplayLookups?
     var savedCatalogue = MusicLibraryCatalog(items: [], playlists: [])
+    private(set) var preparationRequests = 0
     init(
-        started: DispatchSemaphore? = nil, temporary: URL? = nil,
+        started: DispatchSemaphore? = nil, temporary: URL? = nil, playbackRequests: OSAllocatedUnfairLock<Int>? = nil,
         sourceWait: (duration: Duration, files: Set<URL>)? = nil, queuedLookups: QueuedReplayLookups? = nil
     ) {
         self.started = started
         self.temporary = temporary
+        self.playbackRequests = playbackRequests
         self.sourceWait = sourceWait
         self.queuedLookups = queuedLookups
     }
 
     func catalog() async throws -> MusicLibraryCatalog { savedCatalogue }
     func prepare(_ item: MusicLibraryItem, in directory: URL) async throws -> PreparedMusicLibraryAudio {
+        preparationRequests += 1
         throw MusicLibraryError.missingAudio
     }
     nonisolated func playbackSource(_ item: MusicLibraryItem) async throws -> PreparedMusicLibraryAudio? {
         started?.signal()
+        playbackRequests?.withLock { $0 += 1 }
         guard let url = item.assetURL, url.isFileURL else { throw MusicLibraryError.missingAudio }
         if let queuedLookups, queuedLookups.file == url { return try await queuedLookups.open(item) }
         if let sourceWait, sourceWait.duration > .zero, sourceWait.files.contains(url) {
@@ -2306,7 +2311,10 @@ private enum ReplayBrowserStart: String {
         defer { try? FileManager.default.removeItem(at: root) }
         let playback = try PlaybackController(offline: true)
         #if os(macOS)
-            let provider = ReplayProvider(sourceWait: sourceWaitMS.map { (.milliseconds($0), Set(mixes.map(\.url))) })
+            let recallSource = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_RECALL_ONLY"] == "1"
+                ? OSAllocatedUnfairLock(initialState: 0) : nil
+            let provider = ReplayProvider(playbackRequests: recallSource,
+                                          sourceWait: sourceWaitMS.map { (.milliseconds($0), Set(mixes.map(\.url))) })
             if let sourceWaitMS { print("Mac replay source delay ms=\(sourceWaitMS)") }
         #else
             let provider = ReplayProvider()
@@ -2392,6 +2400,27 @@ private enum ReplayBrowserStart: String {
             print("Replay library tracks=\(savedCount) items=\(provider.savedCatalogue.items.count) "
                 + "playlists=\(provider.savedCatalogue.playlists.count)")
         }
+        #if os(macOS)
+            if let recallSource {
+                let saved = try #require(originalTrack)
+                try #require(saved.nativeLibraryOnly == true && saved.nativePlaybackIdentity != saved.analysis.contentSHA256)
+                model.pendingDeckRecall[.a] = DeckRecall(saved)
+                model.startDeckRecall(visibleDecks: [.a])
+                await model.flushWrites()
+                await model.magneticGridPreparation[.a]?.task.value
+                await model.flushWaveforms()
+                try #require(recallSource.withLock { $0 } == 1 && provider.preparationRequests == 0)
+                let trace = try #require(model.performanceHealth.report.nativeLoads.last)
+                try #require(trace.deck == .a && trace.audioFingerprint == mixes[0].fingerprint)
+                try #require(playback.core.snapshot()?.a.phase == .ready && model.track(.a)?.id == saved.id)
+                try #require(model.track(.a)?.grid == saved.grid && model.track(.a)?.key == saved.key)
+                try #require(model.waveformTrack(.a)?.analysis.waveform.count == 388_443)
+                try #require(model.preparedMagneticGridEvents[.a] == nil)
+                print("Mac cached recall sourceReads=1 coldGridReads=0 bins=388443 deckReady=true")
+                await model.finishForShutdown()
+                return
+            }
+        #endif
         session = model
         controller = playback
         let reference = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "reference"),
@@ -2460,6 +2489,20 @@ private enum ReplayBrowserStart: String {
                 clockedAudio = ClockedPeerReplay(trial: playback.core, reference: referencePlayback.core, buffer: clockedBuffer)
                 clockedReference = peerModel
                 playback.startControlMaintenance()
+            }
+            let deferredCatalogueRemovals = try environment["TDJ_MIX_REPLAY_DEFERRED_CATALOGUE_REMOVALS"].map { value in
+                let count = try #require(Int(value))
+                try #require(count > 0 && registered != nil && clockedAudio != nil)
+                return count
+            }
+            if deferredCatalogueRemovals != nil {
+                try #require(playback.core.performanceWorkGate.isProtected)
+                let beforeRefresh = model.library.tracks.map(\.id)
+                let started = ProcessInfo.processInfo.systemUptime
+                await model.refreshMusicLibrary()
+                try #require(model.musicLibraryAvailabilityCurrent && model.library.tracks.map(\.id) == beforeRefresh)
+                print("Mac refresh during peer playback tracks=\(beforeRefresh.count) "
+                    + "durationMS=\((ProcessInfo.processInfo.systemUptime - started) * 1000)")
             }
             let closedCatalogue = try ReplayClosedCatalogue(environment: ProcessInfo.processInfo.environment)
             if let closedCatalogue {
@@ -2932,6 +2975,24 @@ private enum ReplayBrowserStart: String {
         print("Replay peak sampled PCM bytes=\(peakBytes) readMisses=\(summary.sourceReadMisses) "
             + "missingFrames=\(summary.missingOutputFrames) ioErrors=\(summary.ioErrors)")
         #if os(macOS)
+            if let removed = deferredCatalogueRemovals {
+                let beforeEnd = Set(model.library.tracks.map(\.id))
+                model.stopAudio()
+                try #require(model.canEndPerformance)
+                model.endPerformance()
+                let deadline = ContinuousClock.now + .seconds(15)
+                while model.library.tracks.count == beforeEnd.count, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let remaining = Set(model.library.tracks.map(\.id))
+                let archive = root.appendingPathComponent("UnavailableTracks")
+                let receipts = try FileManager.default.contentsOfDirectory(at: archive, includingPropertiesForKeys: nil)
+                let unavailable = try receipts.flatMap { try JSONDecoder().decode([Track].self, from: Data(contentsOf: $0)) }
+                try #require(beforeEnd.count - remaining.count == removed)
+                try #require(Set(unavailable.map(\.id)) == beforeEnd.subtracting(remaining))
+                try #require(registered.flatMap { model.preparedTrack(for: $0)?.id } != nil)
+                print("Mac catalogue cleanup after performance before=\(beforeEnd.count) after=\(remaining.count) archived=\(removed)")
+            }
             window?.contentView = nil
             if windowed { try await Task.sleep(for: .milliseconds(100)) }
         #endif

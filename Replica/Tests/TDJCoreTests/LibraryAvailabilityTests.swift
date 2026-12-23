@@ -34,7 +34,17 @@ import Testing
     try store.save(saved)
     let service = try LibraryService(store: store)
     let catalog = MusicLibraryCatalog(items: items, playlists: [])
-    let result = try await service.reconcileAvailableAudio(catalog: catalog, protectedTracks: [tracks[2].id])
+    let gate = PerformanceWorkGate()
+    gate.setProtected(true)
+    await #expect(throws: CancellationError.self) {
+        try await service.reconcileAvailableAudio(catalog: catalog, protectedTracks: [tracks[2].id], workGate: gate)
+    }
+    #expect(try store.load(includeWaveforms: false).tracks.count == tracks.count)
+    let archiveURL = root.appendingPathComponent("UnavailableTracks")
+    #expect(!FileManager.default.fileExists(atPath: archiveURL.path))
+
+    gate.setProtected(false)
+    let result = try await service.reconcileAvailableAudio(catalog: catalog, protectedTracks: [tracks[2].id], workGate: gate)
     #expect(Set(result.tracks.map(\.id)) == Set(tracks.prefix(3).map(\.id)))
     #expect(result.track(id: tracks[0].id)?.nativeLibraryOnly == true)
     #expect(result.track(id: tracks[0].id)?.preparation == tracks[0].preparation)
@@ -45,7 +55,7 @@ import Testing
         sort: .title, category: .songs, group: nil, playlists: .init(), catalog: catalog)
     #expect(browser.entries.count == 2)
     let archive = try FileManager.default.contentsOfDirectory(
-        at: root.appendingPathComponent("UnavailableTracks"), includingPropertiesForKeys: nil)
+        at: archiveURL, includingPropertiesForKeys: nil)
     #expect(archive.count == 1)
     #expect(try JSONDecoder().decode([Track].self, from: Data(contentsOf: archive[0])).count == 2)
     let unchanged = try await service.reconcileAvailableAudio(catalog: catalog, protectedTracks: [tracks[2].id])

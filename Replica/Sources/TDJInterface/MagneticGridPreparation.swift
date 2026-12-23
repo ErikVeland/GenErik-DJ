@@ -106,8 +106,8 @@ extension ReplicaModel {
         preparedMagneticGridEvents[deck] = nil
     }
 
-    func scheduleMagneticGridPreparation(deck: DeckID) {
-        guard let track = track(deck), let load = loadIdentity(deck), !preparingTrack.contains(deck),
+    func scheduleMagneticGridPreparation(deck: DeckID, waitForNativeGridEditing: Bool = false) {
+        guard !nativeMusic.closed, let track = track(deck), let load = loadIdentity(deck), !preparingTrack.contains(deck),
             track.nativeSourceNeedsAnalysis != true, track.nativePlaybackIdentity != track.analysis.contentSHA256,
             preparedMagneticGridEvents[deck]?.load != load, magneticGridPreparation[deck]?.load != load
         else { return }
@@ -115,6 +115,7 @@ extension ReplicaModel {
         let request = UUID()
         let modelStore = store
         let core = playback.core
+        let needsEditorOnCacheMiss = waitForNativeGridEditing && track.nativeLibraryOnly == true
         let task = Task(priority: .background) { [weak self] in
             defer {
                 if self?.magneticGridPreparation[deck]?.request == request { self?.magneticGridPreparation[deck] = nil }
@@ -122,8 +123,11 @@ extension ReplicaModel {
             do {
                 var events = try await MagneticGridEventCache.cached(track: track, store: modelStore)
                 while events == nil {
+                    guard !needsEditorOnCacheMiss || self?.editing.contains(deck) == true else { return }
                     try await WaveformWork.waitUntilIdle(core)
-                    guard let self, self.loadIdentity(deck) == load else { return }
+                    guard let self, self.loadIdentity(deck) == load,
+                        !needsEditorOnCacheMiss || self.editing.contains(deck)
+                    else { return }
                     do {
                         if track.nativeLibraryOnly == true {
                             let sources = track.musicLibrarySources ?? []
