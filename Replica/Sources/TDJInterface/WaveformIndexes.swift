@@ -117,15 +117,23 @@ actor WaveformIndexes {
     }
 
     /**
-     * Prepares a full overview before the app publishes a saved Music waveform.
+     * Checks for a missing full index for a saved overview that fits the cache.
      */
-    nonisolated func prepareSavedOverview(for track: Track) async {
+    nonisolated func savedOverviewNeedsPreparation(for track: Track) -> Bool {
         let analysis = track.analysis
         let count = analysis.waveform.count
         guard analysis.waveformDecodedFrames == nil, count > Self.maximumViewportBins,
-            WaveformRangeIndex.storageBytes(forBinCount: count) <= budget, !Task.isCancelled
-        else { return }
-        _ = await load(analysis, nativeFingerprint: track.nativeAudioFingerprint)
+            WaveformRangeIndex.storageBytes(forBinCount: count) <= budget
+        else { return false }
+        return readyIndex(for: WaveformIndexKey(track)) == nil
+    }
+
+    /**
+     * Prepares a full overview before the app publishes a saved Music waveform.
+     */
+    nonisolated func prepareSavedOverview(for track: Track) async {
+        guard !Task.isCancelled, savedOverviewNeedsPreparation(for: track) else { return }
+        _ = await load(track.analysis, nativeFingerprint: track.nativeAudioFingerprint)
     }
 
     func load(_ analysis: AudioAnalysis, nativeFingerprint: String? = nil) async -> WaveformRangeIndex {

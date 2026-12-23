@@ -758,6 +758,24 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
         warmGate.continuation.finish()
         await model.flushWrites()
         #expect(model.track(.b)?.analysis.waveform == preview.analysis.waveform)
+
+        await WaveformIndexes.shared.trimCache()
+        let rebuiltGate = AsyncStream<Void>.makeStream()
+        provider.openingGate = rebuiltGate.stream
+        defer { rebuiltGate.continuation.finish() }
+        model.loadNativeMusic(provider.item, deck: .b)
+        #expect(model.pendingNativeWaveforms[.b]?.analysis.waveform.isEmpty == true)
+        await model.flushNativeWaveformPreviews()
+        let rebuilt = try #require(model.pendingNativeWaveforms[.b])
+        #expect(rebuilt.analysis.waveform == preview.analysis.waveform)
+        let rebuiltOverview = WaveformIndexes.visible(
+            rebuilt.analysis, nativeFingerprint: rebuilt.nativeAudioFingerprint, prepared: nil, readyIndexes: .shared,
+            viewport: (left: 0, span: Double(analysis.frameCount)))
+        #expect(rebuiltOverview.count == exact.count)
+        #expect(rebuiltOverview.extent(from: exact.count / 2, to: exact.count) ==
+            exact.extent(from: exact.count / 2, to: exact.count))
+        rebuiltGate.continuation.finish()
+        await model.flushWrites()
     }
     await model.finishForShutdown()
 }

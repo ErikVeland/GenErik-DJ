@@ -812,27 +812,30 @@ extension ReplicaModel {
             revealDeck(for: libraryPresentation)
         }
         if let selection, let known = preparedTrack(for: selection) {
-            if let preview = cachedNativePreview(for: known) {
-                pendingNativeWaveforms[deck] = preview
-                if selection.isOnDevice, preview.hasRegisteredNativePlayback { revealDeck(for: libraryPresentation) }
-            } else {
-                pendingNativeWaveforms[deck] = known
-                let needsRead = known.analysis.waveform.isEmpty && known.analysis.waveformReference != nil
-                let canReveal = selection.isOnDevice && known.hasRegisteredNativePlayback
-                    && known.analysis.waveformDecodedFrames == nil
-                    && libraryPresentation != nil && libraryPresentation == currentLibraryLoadPresentation()
-                if needsRead || (canReveal && !known.analysis.waveform.isEmpty) {
-                    nativePreviewTasks[deck] = Task { [weak self] in
-                        guard let self else { return nil }
-                        defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
-                        guard let hydrated = try? await store.hydrateAsync(known), !Task.isCancelled else { return nil }
-                        if needsRead { await WaveformIndexes.shared.prepareSavedOverview(for: hydrated) }
-                        guard !Task.isCancelled else { return nil }
-                        guard state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil else { return hydrated }
-                        if needsRead { pendingNativeWaveforms[deck] = hydrated }
-                        if canReveal, !hydrated.analysis.waveform.isEmpty { revealDeck(for: libraryPresentation) }
-                        return hydrated
-                    }
+            let cached = cachedNativePreview(for: known)
+            let indexes = WaveformIndexes.shared
+            let needsIndex = cached.map { indexes.savedOverviewNeedsPreparation(for: $0) } ?? false
+            var preview = cached ?? known
+            if needsIndex { preview.analysis = preview.analysis.replacingWaveform([]) }
+            pendingNativeWaveforms[deck] = preview
+            if cached != nil, selection.isOnDevice, known.hasRegisteredNativePlayback { revealDeck(for: libraryPresentation) }
+
+            let needsRead = cached == nil && known.analysis.waveform.isEmpty && known.analysis.waveformReference != nil
+            let canReveal = cached == nil && selection.isOnDevice && known.hasRegisteredNativePlayback
+                && known.analysis.waveformDecodedFrames == nil
+                && libraryPresentation != nil && libraryPresentation == currentLibraryLoadPresentation()
+            if needsRead || needsIndex || (canReveal && !known.analysis.waveform.isEmpty) {
+                nativePreviewTasks[deck] = Task { [weak self] in
+                    guard let self else { return nil }
+                    defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
+                    let hydrated: Track? = if needsRead { try? await store.hydrateAsync(known) } else { cached ?? known }
+                    guard let hydrated, !Task.isCancelled else { return nil }
+                    if needsRead || needsIndex { await indexes.prepareSavedOverview(for: hydrated) }
+                    guard !Task.isCancelled else { return nil }
+                    guard state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil else { return hydrated }
+                    if needsRead || needsIndex { pendingNativeWaveforms[deck] = hydrated }
+                    if canReveal, !hydrated.analysis.waveform.isEmpty { revealDeck(for: libraryPresentation) }
+                    return hydrated
                 }
             }
         }
