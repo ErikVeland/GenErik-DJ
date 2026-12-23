@@ -1,0 +1,23 @@
+{
+  "notes": "Independent live stems on either deck, reusable windows across track changes and long sessions, paused preparation, serial inference and original mix fallback; all 11 stem and 12 waveform tests passed.",
+  "sourceCommit": "0bb2817328b104253552b532dfe4231e44c0c9ab",
+  "sourceSHA256": "c9d7908eb118207ac51133636d45a013fcc6385e757129f9ae211cb39b3407e6",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 142.84,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-423.log",
+  "build": 423,
+  "app": "TestBuilds/ipad/423/GenErikDJ.app",
+  "appSHA256": "06b84b7c6b363e66799a58a1e85547f9b1abf094c18abd2aee3b8a8f9c1b2fa6",
+  "state": "ready",
+  "createdUTC": "2026-12-23T07:59:57.594611+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/423/GenErikDJ.app.dSYM",
+    "sha256": "425513b013cd4a8dc07b79f0c552ffea53797e8ebbc5adea1ba4fe00ec2cc56f",
+    "uuids": {
+      "arm64": "40A73A4D-9AB8-3F83-B1E9-F8B36018B4BF"
+    }
+  }
+}
