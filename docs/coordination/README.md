@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, recommendation work during dismissal.** Revoking the browser opening stopped a held ranking worker in the private catalogue probe. The worst repeat cue took longer in all four held Music comparisons. The trial was removed. All 48 timed loads kept the playing deck exact. [R1507](r1507-dismissed-recommendation-work.md)
+
 **24 December, deck layout reads.** Reading deck state once per layout brought the first full waveform forward in all four Mac comparisons. The first headphone cue took longer in three. The trial was removed. All 32 timed loads kept the playing deck exact. [R1506](r1506-deck-layout-reads.md)
 
 **24 December, rhythm save recovery.** The private archive replay kept four verified rhythm replies after a failed save and rejected a crossed reply. All four reopened offline with full waveforms and usable arrangements. The two unresolved recordings still lack exact matches. [R1505](r1505-retain-shared-rhythm.md)
