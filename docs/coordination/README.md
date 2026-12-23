@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, scrolling beat grid.** A one-pixel beat row removed the separate Canvas from the prepared waveform. The first layout and full waveform took longer in all four ordinary immediate-reply pairs. We archived the trial. All 56 private loads kept the playing deck sample-exact. [R1522](r1522-waveform-beat-row.md)
+
 **24 December, native opening handoff.** The load report now records worker resume and main-thread receipt separately. Immediate Music replies waited 27–43 ms between those stages in the Mac replay. In a separate trace of the archived R1520 trial, render-surface waits accounted for 6.75 ms of a 7.93 ms post-preview interval. [R1521](r1521-native-opening-handoff.md)
 
 **24 December, waveform strip ownership.** A persistent cache owner delayed the slowest repeat full waveform in all four ordinary Mac pairs. With held replies, the main thread recorded opening return up to 11 ms after the preview was ready. We archived the trial. All 40 private loads kept the playing deck sample-exact. [R1520](r1520-waveform-strip-owner.md)
