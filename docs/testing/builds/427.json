@@ -1,0 +1,23 @@
+{
+  "notes": "Use native track-loader touch contacts on iPad; preserve expanded browser across keyboard resizing, dismiss search keyboard on selection, direct search row load, live stopped/ended deck eligibility and delayed search recommendations.",
+  "sourceCommit": "7d7f5fbdd5239e1325da3d8394489e697e8ccf05",
+  "sourceSHA256": "6c6c8c04f489e2907d191fe356fc051c2d065e60c13da04c19879b5136412766",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 106.22,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-427.log",
+  "build": 427,
+  "app": "TestBuilds/ipad/427/GenErikDJ.app",
+  "appSHA256": "a06a67cc3a1ea531a7ca58e1bd83d66952a7abb50e23478065ef7dc300ddcadf",
+  "state": "ready",
+  "createdUTC": "2026-12-23T13:03:57.407836+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/427/GenErikDJ.app.dSYM",
+    "sha256": "6b7e27a68783e7784fc3a46cf0fcd395e9c5303ddd1ae80b1cdf5a53075e4712",
+    "uuids": {
+      "arm64": "8230339B-2ACC-3580-8978-77E7365623DF"
+    }
+  }
+}
