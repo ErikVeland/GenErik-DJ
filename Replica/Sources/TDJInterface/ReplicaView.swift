@@ -643,17 +643,23 @@ private struct DeckPanelHorizontalBounds: Shape {
     let isPresented: Bool
     let edge: Edge
     let panelWidth: CGFloat
+    let panelHeight: CGFloat
     let acceptsNewContacts: Bool
     let inputGate: TouchSurfaceInputGate
-    @ViewBuilder var content: () -> Content
+    @ViewBuilder var content: (CGFloat) -> Content
+    @State private var retainedHeight = CGFloat(AdaptiveDeckGeometry.minimumDrawerInteractionHeight)
     var body: some View {
-        content().environment(\.deckPanelPresented, isPresented).environment(
-            \.touchSurfaceAcceptsNewContacts, acceptsNewContacts
-        ).geometryGroup().frame(width: max(200, panelWidth)).frame(
-            width: panelWidth, alignment: edge == .leading ? .leading : .trailing
-        ).clipShape(DeckPanelHorizontalBounds()).contentShape(Rectangle()).allowsHitTesting(isPresented).disabled(
+        let presentedHeight = isPresented || panelWidth > 0 ? panelHeight : nil
+        let height = presentedHeight ?? retainedHeight
+        Color.clear.frame(width: panelWidth).overlay(alignment: edge == .leading ? .leading : .trailing) {
+            content(height).environment(\.deckPanelPresented, isPresented).environment(
+                \.touchSurfaceAcceptsNewContacts, acceptsNewContacts
+            ).geometryGroup().frame(width: max(200, panelWidth), height: height)
+        }.clipShape(DeckPanelHorizontalBounds()).contentShape(Rectangle()).allowsHitTesting(isPresented).disabled(
             !isPresented
-        ).accessibilityHidden(!acceptsNewContacts).onAppear { inputGate.setEnabled(isPresented) }.onChange(
+        ).accessibilityHidden(!acceptsNewContacts).onChange(of: presentedHeight, initial: true) { _, height in
+            if let height { retainedHeight = height }
+        }.onAppear { inputGate.setEnabled(isPresented) }.onChange(
             of: isPresented
         ) { _, presented in inputGate.setEnabled(presented) }.onDisappear { inputGate.setEnabled(false) }
     }
@@ -816,6 +822,7 @@ private struct DeckPanelHorizontalBounds: Shape {
             height: max(0, size.height - inset - bottomPadding),
             hotcues: reserveHotcues,
             compactControls: track != nil || selection != nil, editing: editing, previewStripHeight: previewStripHeight)
+        let drawerAcceptsTouch = layout.waveformHeight >= AdaptiveDeckGeometry.minimumDrawerInteractionHeight
         let faderGap = 4.0
         let reserveFader = tempoFader && (track != nil || selection != nil)
         // Prepare the panel limits before the first load. An empty deck still fills the workspace.
@@ -873,11 +880,11 @@ private struct DeckPanelHorizontalBounds: Shape {
                     HStack(spacing: 0) {
                         SlidingDeckPanel(
                             isPresented: effectsVisible || snapshotEffects, edge: .leading,
-                            panelWidth: sizes.effectsContent.width,
-                            acceptsNewContacts: sizes.effectsContent.width >= 200 && layout.waveformHeight >= 184,
+                            panelWidth: sizes.effectsContent.width, panelHeight: layout.waveformHeight,
+                            acceptsNewContacts: sizes.effectsContent.width >= 200 && drawerAcceptsTouch,
                             inputGate: effectsInput
-                        ) {
-                            EffectsView(model: model, deck: deck, panelHeight: layout.waveformHeight)
+                        ) { height in
+                            EffectsView(model: model, deck: deck, panelHeight: height)
                                 .environment(\.touchSurfaceInputGate, effectsInput)
                         }
                         if showsSideHandles { panelHandle(.effects, edge: .leading, title: "FX") }
@@ -889,10 +896,10 @@ private struct DeckPanelHorizontalBounds: Shape {
                         if showsSideHandles { panelHandle(.mixer, edge: .trailing, title: "EQ") }
                         SlidingDeckPanel(
                             isPresented: mixerVisible || snapshotMixer, edge: .trailing,
-                            panelWidth: sizes.mixerContent.width,
-                            acceptsNewContacts: sizes.mixerContent.width >= 200 && layout.waveformHeight >= 184,
+                            panelWidth: sizes.mixerContent.width, panelHeight: layout.waveformHeight,
+                            acceptsNewContacts: sizes.mixerContent.width >= 200 && drawerAcceptsTouch,
                             inputGate: mixerInput
-                        ) {
+                        ) { _ in
                             DeckMixerView(
                                 model: model, deck: deck, panel: snapshotFilter ? .constant(.filter) : $mixerPanel,
                                 width: max(200, sizes.mixerContent.width), input: mixerPaneInput
@@ -1003,7 +1010,7 @@ private struct DeckPanelHorizontalBounds: Shape {
         }.onChange(of: [effectsVisible, mixerVisible, panels.extraVisible]) { _, _ in
             if sectionPanel.isPresented { sectionPanel.setPresented(false) }
         }.onChange(of: panels.spaceRequestID) { _, _ in
-            if panels.spaceRequestKind != .extra && layout.waveformHeight < 184 {
+            if panels.spaceRequestKind != .extra && !drawerAcceptsTouch {
                 requestPerformanceSpace(236 + (editing ? 44 : previewStripHeight) + (reserveHotcues ? 56 : 0))
             }
         }

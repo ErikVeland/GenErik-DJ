@@ -126,6 +126,7 @@ struct AdaptivePerformanceLayout {
 }
 
 struct AdaptiveDeckGeometry {
+    static let minimumDrawerInteractionHeight = 184.0
     static let inset = 4.0
 
     static func pairedPreviewHeight(upper: Double, lower: Double) -> Double {

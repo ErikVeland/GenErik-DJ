@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, closed deck drawers.** The FX and mixer drawers keep their last visible height while closed. The slowest repeat display gap and headphone cue each improved in six of seven Mac pairs. All 56 loads kept the playing deck’s audio exact. [R1502](r1502-closed-drawer-height.md)
+
 **24 December, Flex Grid playback readout.** The trial stopped playhead updates from refreshing the readout. Held-reply rechecks still showed longer first display gaps or waveform waits. The trial was removed. All 48 Mac loads kept the playing deck’s audio exact. [R1501](r1501-flex-grid-readout.md)
 
 **24 December, cancel cold waveform reads.** The worker now checks cancellation after reading the file and after validating it. An abandoned request can skip bin decoding. The slowest repeat cue arrived sooner in all four matched Mac comparisons with those checks. All 32 loads kept peer audio exact. [R1500](r1500-cancel-saved-waveform-decoding.md)
