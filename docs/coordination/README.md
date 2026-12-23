@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, repeat Music overview.** A repeat load rebuilds a missing drawing index from the retained waveform. The private mix overview matched all 1,024 ranges with audio still held. All 40 timed loads kept the peer audio exact. [R1457](r1457-repeat-music-overview.md)
+
 **23 December, verified rhythm recovery.** The copied library now reopens with full rhythm for 6,034 of 6,036 recordings. The 17 added results retain their saved grids and complete waveforms. [R1456](r1456-consolidated-rhythm.md)
 
 **23 December, offline playback of recovered recordings.** Both decoders matched through the last frame of all 32 retained exports. All 64 saved-ID loads reached the headphone bus. The peer master matched 32 loop wraps and the workspace reopened with its saved preparation. [R1455](r1455-recovered-offline-playback.md)
