@@ -8,6 +8,14 @@ The production save reopened with full rhythm for 6,034 of 6,036 recordings. All
 
 The Mac compared file digests before and after the save. All 167 waveform files, all 1,896 arrangement files and the performance state matched. The protected preparation also passed the production readback.
 
-The two unresolved identities matched none of the 93,624 keys in the original plan. The 92,672 retained R156 outbox records and the available export receipts also supplied no exact match. Arrangement preparation for the 17 recordings, the current iPad downloads and physical A10X acceptance remain open.
+The two unresolved identities matched none of the 93,624 keys in the original plan. The 92,672 retained R156 outbox records and the available export receipts also supplied no exact match. The current iPad downloads and physical A10X acceptance remain open.
 
 The verified workspace and its evidence are local under `TestBuilds/r1456`. The evidence includes `consolidated.json`, `workspace-inventory.json`, the archive reply digests and the source commit.
+
+## Offline arrangement checkpoint
+
+The app reopened 16 of the 17 recovered recordings through its usual deck arrangement reader. The Mac used a temporary copy and disabled network access. The deck opened no audio. All 16 full waveforms and saved grids reopened. The deck loaded 1,379 sections and 128 eligible cues.
+
+The first probe checked the field for accepted rhythm. These recordings store their recovered profile in the saved rhythm field. The recheck used that field and also passed the production arrangement checks.
+
+The original batch kept all 1,896 existing arrangements and 167 waveforms byte for byte. Its library and performance files also matched. The last arrangement was still processing at this checkpoint. The local results are in `TestBuilds/r1469`.
