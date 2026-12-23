@@ -702,7 +702,9 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
-    let analysis = try await AnalysisWorker.shared.waveformOnly(url: source)
+    let decoded = try await AnalysisWorker.shared.waveformOnly(url: source)
+    let analysis = decoded.replacingWaveform(
+        decoded.waveform, configurationID: UUID().uuidString, frameCount: decoded.frameCount, decodedFrames: nil)
     var track = try Track(title: "Saved waveform", artist: "Fixture", mediaFilename: "clock.native", analysis: analysis)
     let opening = try await NativePlaybackOpening.open(url: source, sourceIdentity: provider.item.source.id)
     track.nativeLibraryOnly = true
@@ -721,7 +723,15 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     model.loadNativeMusic(provider.item, deck: .b)
     await model.flushNativeWaveformPreviews()
     let preview = try #require(model.pendingNativeWaveforms[.b])
-    #expect(!preview.analysis.waveform.isEmpty)
+    try #require(analysis.waveform.count > 512)
+    #expect(preview.analysis.waveform == analysis.waveform)
+    let overview = WaveformIndexes.visible(
+        preview.analysis, nativeFingerprint: preview.nativeAudioFingerprint, prepared: nil, readyIndexes: .shared,
+        viewport: (left: 0, span: Double(analysis.frameCount)))
+    let exact = WaveformRangeIndex(analysis.waveform)
+    #expect(overview.count == exact.count)
+    #expect(overview.extent(from: exact.count / 2, to: exact.count) ==
+        exact.extent(from: exact.count / 2, to: exact.count))
     #expect(model.loaded[.b] == nil)
     #expect(model.preparingTrack.contains(.b))
     #expect(!model.browserVisible)

@@ -826,6 +826,8 @@ extension ReplicaModel {
                         guard let self else { return nil }
                         defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
                         guard let hydrated = try? await store.hydrateAsync(known), !Task.isCancelled else { return nil }
+                        if needsRead { await WaveformIndexes.shared.prepareSavedOverview(for: hydrated) }
+                        guard !Task.isCancelled else { return nil }
                         guard state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil else { return hydrated }
                         if needsRead { pendingNativeWaveforms[deck] = hydrated }
                         if canReveal, !hydrated.analysis.waveform.isEmpty { revealDeck(for: libraryPresentation) }
