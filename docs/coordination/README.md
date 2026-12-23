@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, first hotcue row.** The trial removes nine pad backing layers from the first deck handoff. Headphone response to the early closed-browser cue takes longer in both pairs. Keep the current row. [R1431](r1431-retained-hotcue-surfaces.md)
+
 **23 December, Music handoff layers.** The first hotcue row adds nine backing layers before transport. A partly open browser also marks 14 dock layers for display before the first callback. The dock count holds with pads disabled. [R1430](r1430-handoff-layer-activity.md)
 
 **23 December, Music transport handoff.** The trial starts transport sooner and shifts the wait to the asset worker return. All eight closed-browser cues tied to the deck request missed the deadline. Keep the current task order. [R1429](r1429-music-transport-task.md)
