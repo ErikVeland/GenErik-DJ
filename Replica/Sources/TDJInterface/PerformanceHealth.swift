@@ -15,6 +15,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
         var frameCount: Int64?
         var sampleRate: Double?
         var stages: [NativeLoadStage]
+        var mainCPUToPendingMountSeconds: Double?
         var firstDisplayAfterPending: Double?
         var firstDisplayAfterWaveform: Double?
         var worstDisplayIntervalSeconds: Double?
@@ -226,8 +227,14 @@ struct PerformanceHealthReport: Encodable, Sendable {
 
     static func musicCueClock() -> UInt64 { tdj_cue_timing_now_ns() }
 
+    static func mainThreadCPUNanoseconds() -> UInt64? {
+        let elapsed = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        return elapsed > 0 ? elapsed : nil
+    }
+
     private struct Window {
         let owner: UUID
+        let selectionCPUNanoseconds: UInt64?
         var pendingMounted = false
         var waveformMounted = false
         var ending = false
@@ -288,9 +295,11 @@ struct PerformanceHealthReport: Encodable, Sendable {
 
     private var waveformOwners: [DeckID: (load: UUID, owner: UUID)] = [:]
 
-    func beginLoad(_ owner: UUID, deck: DeckID, peerPlaying: Bool, stage: NativeLoadStage) {
+    func beginLoad(
+        _ owner: UUID, deck: DeckID, peerPlaying: Bool, stage: NativeLoadStage, selectionCPUNanoseconds: UInt64? = nil
+    ) {
         waveformOwners[deck] = nil
-        windows[deck] = Window(owner: owner)
+        windows[deck] = Window(owner: owner, selectionCPUNanoseconds: selectionCPUNanoseconds)
         if report.nativeLoads.count == 16 { report.nativeLoads.removeFirst() }
         report.nativeLoads.append(.init(owner: owner, deck: deck, peerPlaying: peerPlaying, stages: [stage]))
     }
@@ -300,7 +309,12 @@ struct PerformanceHealthReport: Encodable, Sendable {
               !report.nativeLoads[index].stages.contains(where: { $0.name == name }) else { return }
         report.nativeLoads[index].stages.append(NativeLoadStage(name))
         let deck = report.nativeLoads[index].deck
-        if name == "pendingMounted", windows[deck]?.owner == owner { windows[deck]?.pendingMounted = true }
+        if name == "pendingMounted", let window = windows[deck], window.owner == owner {
+            windows[deck]?.pendingMounted = true
+            if let start = window.selectionCPUNanoseconds, let end = Self.mainThreadCPUNanoseconds(), end >= start {
+                report.nativeLoads[index].mainCPUToPendingMountSeconds = Double(end - start) / 1e9
+            }
+        }
         #if os(macOS)
             if let replayLoadAnchor, name == replayLoadAnchor.stage.rawValue,
                 let stage = report.nativeLoads[index].stages.last

@@ -905,6 +905,7 @@ extension ReplicaModel {
         recalledTrackID: String? = nil, revealImmediately: Bool = false, resolve: (@MainActor @Sendable () async -> MusicLibraryItem?)? = nil
     ) -> Task<Void, Never>? {
         let selectionStage = NativeLoadStage("selection")
+        let selectionCPU = PerformanceHealthRecorder.mainThreadCPUNanoseconds()
         let selectedAt = deck == .b && selection?.isOnDevice == true ? PerformanceHealthRecorder.musicCueClock() : nil
         let state = nativeMusic
         let recalling = recalledTrackID != nil
@@ -923,7 +924,7 @@ extension ReplicaModel {
         state.loadOwners[deck] = token
         if selection != nil { state.lastSelection[deck] = token }
         performanceHealth.beginLoad(token, deck: deck, peerPlaying: snapshot?[deck.opposite].phase == .playing,
-                                    stage: selectionStage)
+                                    stage: selectionStage, selectionCPUNanoseconds: selectionCPU)
         performanceDisplayFrames?.loadRecorder = performanceHealth
         if let selectedAt, snapshot?.a.phase == .playing {
             performanceHealth.recordMusicSelection(owner: token, at: selectedAt)

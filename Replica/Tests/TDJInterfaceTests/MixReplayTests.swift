@@ -3348,13 +3348,16 @@ private enum ReplayBrowserStart: String {
                 }
                 if ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WAVEFORM_HANDOFF"] == "1" {
                     let pending = try #require(report.stages.first { $0.name == "pendingMounted" })
+                    let pendingCPU = try #require(report.mainCPUToPendingMountSeconds)
                     let waveform = try #require(report.stages.first { $0.name == "waveformMounted" })
                     let full = try #require(report.stages.first { $0.name == "fullWaveformMounted" })
                     #expect(pending.mainThread && waveform.mainThread && full.mainThread)
                     #expect(pending.uptimeSeconds <= waveform.uptimeSeconds && waveform.uptimeSeconds <= full.uptimeSeconds)
+                    #expect(pendingCPU >= 0 && pendingCPU <= pending.uptimeSeconds - start + 0.001)
                     print("Mac waveform handoff load=\(ordinal) pendingMS=\((pending.uptimeSeconds - start) * 1000) "
                         + "waveformMS=\((waveform.uptimeSeconds - start) * 1000) "
                         + "fullMS=\((full.uptimeSeconds - start) * 1000)")
+                    print("Mac pending mount CPU load=\(ordinal) cpuMS=\(pendingCPU * 1000)")
                 }
                 let stages = report.stages.map { "\($0.name)=\(Int(($0.uptimeSeconds - start) * 1000))" }
                 print("Mac load stages in ms", ordinal, stages.joined(separator: " "))

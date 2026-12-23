@@ -323,11 +323,14 @@ import Testing
     let client = DisplayFrameProbe()
     frames.add(client)
     let start = NativeLoadStage("selection")
+    let cpu = try #require(PerformanceHealthRecorder.mainThreadCPUNanoseconds())
     let t = start.uptimeSeconds
     let owner = UUID()
     frames.deliverFrame(at: t - 0.01)
-    health.beginLoad(owner, deck: .b, peerPlaying: true, stage: start)
+    health.beginLoad(owner, deck: .b, peerPlaying: true, stage: start, selectionCPUNanoseconds: cpu)
     frames.loadRecorder = health
+    health.markLoad(owner, "pendingMounted")
+    let pendingCPU = try #require(health.report.nativeLoads.last?.mainCPUToPendingMountSeconds)
     health.markLoad(owner, "pendingMounted")
     frames.deliverFrame(at: t + 0.02)
     health.acceptedTouch(at: t - 2, handledAt: t + 1)
@@ -339,6 +342,7 @@ import Testing
     let load = try #require(health.report.nativeLoads.last)
     #expect(frames.loadRecorder == nil)
     #expect(load.touchEvents == 2)
+    #expect(load.mainCPUToPendingMountSeconds == pendingCPU)
     #expect(load.firstDisplayAfterPending == t + 0.02)
     #expect(abs((load.worstDisplayIntervalSeconds ?? 0) - 13) < 0.0001)
     #expect(load.worstDisplayIntervalEndUptimeSeconds == t + 13.02)
