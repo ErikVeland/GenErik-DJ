@@ -142,6 +142,27 @@ private func storageContext(_ library: LibrarySnapshot) -> SuggestionContext {
     #expect(try store.hydrate(track).analysis.waveform.count == 10)
 }
 
+@Test func waveformRejectsNonFiniteSamplesAfterDecodingValidBins() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    var source = LibrarySnapshot()
+    source.tracks = try [storageTrack(6, bins: 10)]
+    let track = try store.save(source).tracks[0]
+    let filename = try #require(track.analysis.waveformReference)
+    let file = store.waveformDirectory.appendingPathComponent(filename)
+    let original = try Data(contentsOf: file)
+
+    for offset in [40, 104, 156] {
+        var payload = Data(original.dropLast(SHA256.Digest.byteCount))
+        var nonFinite = Float.infinity.bitPattern.littleEndian
+        withUnsafeBytes(of: &nonFinite) { payload.replaceSubrange(offset..<(offset + 4), with: $0) }
+        payload.append(contentsOf: SHA256.hash(data: payload))
+        #expect(throws: DamagedWaveformCache.self) { try WaveformStorage.decode(payload, analysis: track.analysis) }
+    }
+    #expect(try store.hydrate(track).analysis.waveform == source.tracks[0].analysis.waveform)
+}
+
 @Test func missingWaveformCacheRebuildsWithoutChangingPreparationOrRankMetadata() async throws {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }

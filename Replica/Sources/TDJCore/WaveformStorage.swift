@@ -138,24 +138,28 @@ enum WaveformStorage {
                     + UInt64(analysis.waveformFramesPerBin) - 1) / UInt64(analysis.waveformFramesPerBin),
             data.suffix(32).elementsEqual(SHA256.hash(data: data.prefix(data.count - 32)))
         else { throw DamagedWaveformCache() }
-        var result: [WaveformBin] = []
-        result.reserveCapacity(Int(count))
-        try data.withUnsafeBytes { raw in
-            for index in 0..<Int(count) {
-                let offset = 40 + index * 12
-                func sample(_ delta: Int) -> Float {
-                    Float(
-                        bitPattern: UInt32(
-                            littleEndian: raw.loadUnaligned(fromByteOffset: offset + delta, as: UInt32.self)))
+        let binCount = Int(count)
+        return try data.withUnsafeBytes { raw in
+            try [WaveformBin](unsafeUninitializedCapacity: binCount) { bins, initializedCount in
+                for index in 0..<binCount {
+                    let offset = 40 + index * 12
+                    func sample(_ delta: Int) -> Float {
+                        Float(
+                            bitPattern: UInt32(
+                                littleEndian: raw.loadUnaligned(fromByteOffset: offset + delta, as: UInt32.self)))
+                    }
+                    let low = sample(0)
+                    let high = sample(4)
+                    let rms = sample(8)
+                    guard low.isFinite, high.isFinite, rms.isFinite else {
+                        initializedCount = index
+                        throw DamagedWaveformCache()
+                    }
+                    bins.initializeElement(at: index, to: .init(minimum: low, maximum: high, rms: rms))
                 }
-                let low = sample(0)
-                let high = sample(4)
-                let rms = sample(8)
-                guard low.isFinite, high.isFinite, rms.isFinite else { throw DamagedWaveformCache() }
-                result.append(.init(minimum: low, maximum: high, rms: rms))
+                initializedCount = binCount
             }
         }
-        return result
     }
 }
 
