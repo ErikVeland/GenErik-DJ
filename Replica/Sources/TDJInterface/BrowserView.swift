@@ -1045,7 +1045,7 @@ extension BrowserView {
                 tall: layout.tallLoader, trackLoaderFeedback: true, selectionID: entry?.id,
                 phase: { model.controlDisplay[$0].phase }
             ) { deck in
-                guard let entry, model.selectedTrackID == entry.id else { return }
+                guard let entry, model.selectedTrackID == entry.id, model.allowsCoverSuggestionLoad(on: deck) else { return }
                 model.loadLibraryEntry(entry, deck: deck)
             }.disabled(entry?.canLoad != true).layoutPriority(1)
         }.padding(.leading, BrowserDetailHeaderLayout.leadingInset)
@@ -1070,10 +1070,16 @@ extension BrowserView {
         return VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).padding(.horizontal, 14)
             HStack(spacing: 8) {
-                detailTabButton(recommendationSeed.map { "Rec for \($0.title)" } ?? "Recommendations", .match)
+                let label = model.coverSuggestionReference.flatMap { _ in model.suggestionDestination }.map { deck in
+                    "Suggestions for \(deck.rawValue.uppercased())"
+                } ?? recommendationSeed.map { "Rec for \($0.title)" } ?? "Recommendations"
+                detailTabButton(label, .match)
                 if !model.queuedIDs.isEmpty { detailTabButton("Prep list \(model.queuedIDs.count)", .queue) }
                 Spacer()
                 if displayedDetailTab == .match, let seed = recommendationSeed {
+                    if model.coverSuggestionReference != nil {
+                        Text(seed.title).lineLimit(1).accessibilityLabel("Based on \(seed.title)")
+                    }
                     HStack(spacing: 3) {
                         Image(systemName: "music.note")
                         Text(seed.key.map(keyNotation.format) ?? "—")
@@ -1177,7 +1183,7 @@ extension BrowserView {
         let libraryKey = library.map {
             "\(displayedRequest?.revision ?? 0)|\($0.revision)|\($0.catalogueVersion)|\($0.nativeCatalogIsCurrent)"
         } ?? ""
-        return "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(model.collectionPlaylists.version)|\(model.browserHintsVersion)|\(catalogue)|\(history)|\(tempo ?? 0)|\(libraryKey)"
+        return "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.coverSuggestionReference?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(model.collectionPlaylists.version)|\(model.browserHintsVersion)|\(catalogue)|\(history)|\(tempo ?? 0)|\(libraryKey)"
     }
     fileprivate func refreshRecommendations() async {
         if model.usesIPadRecommendationHistory, !model.browserVisible { return }

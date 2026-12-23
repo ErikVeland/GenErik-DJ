@@ -447,6 +447,57 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     #expect(model.playbackSnapshot?.a.phase == .playing)
 }
 
+@Test(arguments: DeckID.primary) @MainActor func coverSuggestionsUseTappedTrackAndIdleDeck(playing: DeckID) async throws {
+    let idle = playing.opposite
+    let (model, root) = try await makeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let first = try #require(model.library.tracks.first)
+    var fixtures = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { fixtures.deleteLastPathComponent() }
+    await model.importFiles([fixtures.appendingPathComponent(
+        "Analysis/Traktor-DJ-1x/fixtures/clock-b-128.wav")])
+    let second = try #require(model.library.tracks.first { $0.id != first.id })
+
+    model.load(trackID: first.id, deck: playing)
+    model.showSuggestions(fromCover: playing)
+    #expect(model.browserVisible && model.browserPresentationExpands)
+    #expect(model.suggestionDestination == idle)
+    #expect(model.recommendationSeedDeck(destination: idle) == playing)
+    #expect(model.loaded[idle] == nil)
+
+    model.load(trackID: second.id, deck: idle)
+    await model.flushWrites()
+    model.pressPlay(deck: playing)
+    _ = model.playback.core.renderOffline(frames: 512)
+    #expect(model.playback.core.snapshot()?[playing].phase.active == true)
+
+    model.showSuggestions(fromCover: idle)
+    #expect(model.suggestionDestination == idle)
+    #expect(model.recommendationSeedDeck(destination: idle) == idle)
+    #expect(model.allowsCoverSuggestionLoad(on: idle))
+    #expect(!model.allowsCoverSuggestionLoad(on: playing))
+    #expect(model.loaded[playing] == first.id && model.loaded[idle] == second.id)
+
+    model.showSuggestions(fromCover: playing)
+    #expect(model.recommendationSeedDeck(destination: idle) == playing)
+    model.pressPlay(deck: idle)
+    _ = model.playback.core.renderOffline(frames: 512)
+    #expect(model.playback.core.snapshot()?[idle].phase.active == true)
+    #expect(!model.allowsCoverSuggestionLoad(on: idle))
+    let entry = try #require(model.recommendationSeed(deck: playing))
+    model.loadLibraryEntry(entry, deck: idle)
+    #expect(model.status == "Choose the idle deck for these recommendations.")
+    #expect(model.loaded[idle] == second.id)
+
+    model.showSuggestions(fromCover: idle)
+    #expect(model.browserVisible)
+    #expect(model.suggestionDestination == nil && model.coverSuggestionReference == nil)
+    #expect(model.loaded[playing] == first.id && model.loaded[idle] == second.id)
+    model.showLibrary()
+    #expect(model.allowsCoverSuggestionLoad(on: playing))
+    await model.flushWrites()
+}
+
 @Test @MainActor func selectionAndArtworkUsePerformerPolicyWithoutLoading() async throws {
     let (model, root) = try await makeModel()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -457,6 +508,7 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     model.load(trackID: track.id, deck: .a)
     #expect(model.loaded[.a] == track.id)
     #expect(model.loaded[.b] == nil)
+    await model.flushWrites()
     #expect(model.browserVisible == false)
     model.showSuggestions(destination: .b)
     #expect(model.suggestionDestination == .b)

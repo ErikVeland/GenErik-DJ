@@ -103,7 +103,8 @@ extension ReplicaModel {
     /// otherwise the playing deck, then the most recently loaded one.
     public func recommendationSeedDeck(destination: DeckID?) -> DeckID? {
         if let destination {
-            let other: DeckID = destination == .a ? .b : .a
+            let reference = destination == suggestionDestination ? coverSuggestionReference : nil
+            let other = reference ?? destination.opposite
             return loaded[other] == nil ? nil : other
         }
         if let playing = DeckID.allCases.first(where: { loaded[$0] != nil && controlDisplay[$0].phase.active }) {
