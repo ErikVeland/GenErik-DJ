@@ -44,6 +44,30 @@ private func displayAnalysis(
         #expect(beat.greenComponent > right.greenComponent)
         #expect(playhead.redComponent > playhead.greenComponent)
     }
+
+    @Test @MainActor func pendingOverviewWaitsForAnExactSavedIndex() async throws {
+        let analysis = displayAnalysis(count: 800, content: UUID().uuidString, frameCount: 800 * 480)
+        let track = try Track(title: "Saved waveform", mediaFilename: "opening.native", analysis: analysis)
+        let view = WaveformView(
+            track: track, grid: nil, centerFrame: Double(analysis.frameCount) / 2,
+            visibleSeconds: analysis.duration, waitsForSavedIndex: true
+        ).frame(width: 240, height: 64).background(Color.black)
+
+        func hasWaveform() throws -> Bool {
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            let centre = try #require(image.colorAt(x: 120, y: 32)?.usingColorSpace(.deviceRGB))
+            return max(centre.redComponent, centre.greenComponent, centre.blueComponent) > 0
+        }
+
+        #expect(try !hasWaveform())
+        let other = displayAnalysis(count: 800, content: UUID().uuidString, frameCount: analysis.frameCount)
+        _ = await WaveformIndexes.shared.load(other)
+        #expect(try !hasWaveform())
+        _ = await WaveformIndexes.shared.load(analysis)
+        #expect(try hasWaveform())
+    }
 #endif
 
 @Test func waveformMarginsKeepTheOriginalFilledPixels() throws {

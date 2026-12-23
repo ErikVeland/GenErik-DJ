@@ -1252,7 +1252,7 @@ struct WaveformView: View, Equatable {
             && lhs.visibleSeconds == rhs.visibleSeconds && lhs.playheadFrame == rhs.playheadFrame
             && lhs.leadInFrame == rhs.leadInFrame && (lhs.band == nil) == (rhs.band == nil)
             && lhs.sections == rhs.sections && lhs.resolution == rhs.resolution
-            && lhs.pendingOpening == rhs.pendingOpening
+            && lhs.pendingOpening == rhs.pendingOpening && lhs.waitsForSavedIndex == rhs.waitsForSavedIndex
     }
     /// Keep the three audio layers distinct within each section colour.
     static func draw(
@@ -1319,6 +1319,7 @@ struct WaveformView: View, Equatable {
     var sections: [ArrangementSection] = []
     var resolution: WaveformDrawingResolution = .display
     var pendingOpening = false
+    var waitsForSavedIndex = false
     @Environment(\.displayScale) private var displayScale
     @StateObject private var drawingIndex = WaveformDrawingIndex()
     @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
@@ -1340,6 +1341,7 @@ struct WaveformView: View, Equatable {
             if retained?.key == key { return retained }
             return WaveformIndexes.shared.readyIndex(for: key).map { (key, $0) }
         }
+        let indexToPrepare = waitsForSavedIndex && ready == nil ? nil : request
         Canvas { context, size in
             let a = track.analysis
             let span = max(1, visibleSeconds * a.sampleRate)
@@ -1357,7 +1359,7 @@ struct WaveformView: View, Equatable {
                 WaveformView.draw(
                     BandWaveformColumns(band, left: left, span: span, pixelWidth: columns, height: size.height),
                     in: &context, size: size, scale: scale, regions: regions)
-            } else if !a.waveform.isEmpty {
+            } else if !a.waveform.isEmpty, !waitsForSavedIndex || ready != nil {
                 let index = WaveformIndexes.visible(
                     a, nativeFingerprint: track.nativeAudioFingerprint, prepared: request == nil ? nil : (ready ?? retained),
                     snapshots: snapshotIndexes,
@@ -1386,9 +1388,9 @@ struct WaveformView: View, Equatable {
                     context.stroke(marker, with: .color(colour), lineWidth: width)
                 }
             }
-        }.clipped().task(id: request) {
+        }.clipped().task(id: indexToPrepare) {
             guard band == nil, !Task.isCancelled else { return }
-            guard let key = request, !track.analysis.waveform.isEmpty else {
+            guard let key = indexToPrepare, !track.analysis.waveform.isEmpty else {
                 drawingIndex.retain(nil)
                 return
             }
@@ -2466,7 +2468,7 @@ enum RecordingOutputIndicator {
 
 }
 
-@MainActor private struct DeckOverview: View {
+@MainActor struct DeckOverview: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
     @Binding var visibleSeconds: Double
@@ -2474,16 +2476,17 @@ enum RecordingOutputIndicator {
 
     var body: some View {
         let preview = model.pendingNativeWaveforms[deck]
-        if let track = preview ?? (model.pendingNativeSelection[deck] == nil ? model.waveformTrack(deck) : nil) {
+        let retained = preview.flatMap { $0.analysis.waveform.isEmpty ? model.cachedNativePreview(for: $0) : nil }
+        if let track = retained ?? preview ?? (model.pendingNativeSelection[deck] == nil ? model.waveformTrack(deck) : nil) {
             let sections = if let preview {
                 model.pendingSectionColourRanges(deck: deck, track: preview, timing: preview.timing)
             } else {
                 model.sectionColourRanges(deck: deck, track: track)
             }
-            // Keep the waveform index through the handoff. Each load owns its gestures and markers.
+            // A repeat can use its mounted index while the shared copy rebuilds.
             WaveformView(
                 track: track, grid: nil, centerFrame: Double(track.analysis.frameCount) / 2,
-                visibleSeconds: track.analysis.duration, sections: sections
+                visibleSeconds: track.analysis.duration, sections: sections, waitsForSavedIndex: retained != nil
             ).equatable().overlay {
                 if preview == nil {
                     StripeControls(model: model, deck: deck, track: track, visibleSeconds: $visibleSeconds,

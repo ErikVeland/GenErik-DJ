@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1466 | Waveform handoff | Keep the mounted overview visible on a repeat load after shared index eviction. | The private mix kept every overview pixel while the shared index stayed absent. All 48 mounted loads kept peer audio exact. Repeat timing, the early cue deadline, the reported freeze and physical A10X response remain open. [R1466](r1466-mounted-overview-repeat.md) |
 | R1465 | Waveform handoff | Keep the saved waveform when Music opens the matching recording. | The private mix kept its detail pixels through source opening. All 48 mounted loads kept the peer audio exact. Repeat display gaps, early cue timing, the reported freeze and physical A10X response remain open. [R1465](r1465-waveform-after-source-open.md) |
 | R1464-handoff (local) | Browser-to-deck handoff | Expanded browser closes immediately on explicit offline load and the pending deck stays mounted until transport starts. | Build 421 real reports showed 15.5 and 24.5 s loads with short decoder work. Added phase instrumentation. Eight focused release tests passed (21 cases); physical A10X response and cue timing remain open. |
 | R1463-stripe (local) | Waveform throw handoff | A new overview contact cancels inertial motion and retains the selected preview playhead. | Six focused tests passed, including all four stopped/playing and resident/streamed reproductions. Physical acceptance pending. |
