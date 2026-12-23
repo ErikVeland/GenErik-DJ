@@ -2664,6 +2664,7 @@ private enum ReplayBrowserStart: String {
         let windowed = false
         let rendersOnMainActor = true
     #endif
+    let samplesSavedPreview = windowed && ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_SAMPLE_SAVED_PREVIEW"] == "1"
     let browserStart = try ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_BROWSER"].map { value in
         try #require(ReplayBrowserStart(rawValue: value))
     }
@@ -2977,6 +2978,11 @@ private enum ReplayBrowserStart: String {
             }
             let loadsFromPlaylist = environment["TDJ_MIX_REPLAY_PLAYLIST"] == "1"
             try #require(!loadsFromPlaylist || (sliderRoute == .gesture && registered != nil))
+            let expectsClippedSelection = try environment["TDJ_MIX_REPLAY_CLIPPED_SELECTION"].map { mode in
+                try #require(mode == "retain" || mode == "clear")
+                return mode == "retain"
+            }
+            try #require(expectsClippedSelection == nil || (loadsFromPlaylist && browserStart == .expanded))
             var playlistRow: String?
             let highlightLeadMS = try environment["TDJ_MIX_REPLAY_HIGHLIGHT_TO_LOAD_MS"].map { value in
                 let milliseconds = try #require(Int(value))
@@ -3179,6 +3185,10 @@ private enum ReplayBrowserStart: String {
                     try await settleWindow(milliseconds: 40)
                     try #require(model.pendingNativeSelection[.a] == nil && model.browserVisible)
                 }
+                if let expectsClippedSelection {
+                    try #require(model.activeLibraryWorkspace === library && library.retainsClippedSelection)
+                    library.retainsClippedSelection = expectsClippedSelection
+                }
                 let monitor = windowed ? ReplayMainQueue(measureRefreshes: refreshDuringLoad) : nil
                 // Follow the playback monitor cadence while the other deck advances offline.
                 var refreshes: [ReplayRefresh] = []
@@ -3242,6 +3252,7 @@ private enum ReplayBrowserStart: String {
             #endif
             #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
             if useDetail || useSavedIDs || highlight { #expect(model.selectedTrackID == nil) }
+            var pendingSavedPreview: (time: Double, bins: Int)?
             for block in 0..<36 {
                 #if os(macOS)
                     if block == 0 { monitor?.renderStart = ReplayLayoutSample() }
@@ -3251,6 +3262,12 @@ private enum ReplayBrowserStart: String {
                     if block == 0 { monitor?.renderEnd = ReplayLayoutSample() }
                 #endif
                 try await Task.sleep(for: .milliseconds(3))
+                if samplesSavedPreview, pendingSavedPreview == nil, model.pendingNativeSelection[.a]?.id == item.id,
+                    let preview = model.pendingNativeWaveforms[.a], preview.analysis.waveformDecodedFrames == nil,
+                    !preview.analysis.waveform.isEmpty
+                {
+                    pendingSavedPreview = (ProcessInfo.processInfo.systemUptime, preview.analysis.waveform.count)
+                }
             }
             #if os(macOS)
                 try await cue?.waitForClockedCue()
@@ -3297,6 +3314,17 @@ private enum ReplayBrowserStart: String {
             let start = try #require(report.stages.first?.uptimeSeconds)
             if windowed {
                 #expect(report.audioFingerprint == source.fingerprint)
+                if samplesSavedPreview {
+                    if let pendingSavedPreview {
+                        let opening = report.stages.first { $0.name == "openingReturned" }
+                        let openingMS = opening.map { String(($0.uptimeSeconds - start) * 1000) } ?? "unreported"
+                        let sampledMS = (pendingSavedPreview.time - start) * 1000
+                        print("Mac saved waveform sample load=\(ordinal) bins=\(pendingSavedPreview.bins) "
+                            + "observedMS=\(sampledMS) openingReturnedMS=\(openingMS)")
+                    } else {
+                        print("Mac saved waveform sample load=\(ordinal) observed=false")
+                    }
+                }
                 if ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WAVEFORM_HANDOFF"] == "1" {
                     let pending = try #require(report.stages.first { $0.name == "pendingMounted" })
                     let waveform = try #require(report.stages.first { $0.name == "waveformMounted" })
@@ -3334,6 +3362,12 @@ private enum ReplayBrowserStart: String {
                 try cue?.check(
                     load: ordinal, start: start, commit: finish, end: writesFinished,
                     refreshes: refreshes, actual: state.b.mixer.cue, stages: report.stages, queue: monitor)
+                if let expectsClippedSelection {
+                    let displayed = model.libraryTrackSelection.displayedID
+                    try #require(displayed == (expectsClippedSelection ? highlightID : nil))
+                    print("Replay clipped selection load=\(ordinal) retained=\(displayed != nil)")
+                    library.retainsClippedSelection = true
+                }
                 if withHints { #expect(model.library.track(for: item.source)?.grid?.bpm == 124) }
             #endif
             print("Replay source=\(index) pass=\(pass) ms=\((finish - start) * 1000) peerChanged=\(peerRead.invalidated) pcmBytes=\(tdj_stream_reserved_pcm_bytes()) fileOpeningMatches=\(report.audioFingerprint == source.fingerprint)")
