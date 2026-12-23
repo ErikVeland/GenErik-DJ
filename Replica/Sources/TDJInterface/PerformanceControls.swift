@@ -11,13 +11,13 @@ struct PerformanceControls: View {
     var body: some View {
         Group {
             if compact {
-                HStack(spacing: 6) {
-                    fluxButton.frame(width: 44)
-                    freezeButton.frame(width: 44)
-                    cuesButton.frame(width: 44)
-                    loopControls.frame(width: 144)
-                    if let openSections { sectionsButton(openSections).frame(width: 44) }
-                    settingsButton.frame(width: 44)
+                HStack(spacing: DeckUtilityStripGeometry.spacing) {
+                    fluxButton.frame(width: DeckUtilityStripGeometry.buttonWidth)
+                    freezeButton.frame(width: DeckUtilityStripGeometry.buttonWidth)
+                    cuesButton.frame(width: DeckUtilityStripGeometry.buttonWidth)
+                    loopControls.frame(width: DeckUtilityStripGeometry.loopWidth)
+                    if let openSections { sectionsButton(openSections).frame(width: DeckUtilityStripGeometry.buttonWidth) }
+                    settingsButton.frame(width: DeckUtilityStripGeometry.buttonWidth)
                 }
             } else {
                 VStack(spacing: 8) {
@@ -211,19 +211,17 @@ struct SuperSlicerControls: View {
     }
 }
 
-@MainActor struct OptionalHeadphoneButton: View {
+@MainActor struct HeadphoneCueButton: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
-    @AppStorage(DeckToolSettings.headphoneButton) private var visible = false
     var body: some View {
-        if visible {
-            Button {
-                model.toggleHeadphoneCue(deck: deck)
-            } label: {
-                Image(systemName: "headphones").foregroundStyle(
-                    model.controlDisplay[deck].mixer.cue ? PerformancePalette.cyan : PerformancePalette.secondaryText)
-            }.frame(width: 48).accessibilityLabel("Headphone cue for deck \(deck.rawValue.uppercased())")
-        }
+        Button {
+            model.toggleHeadphoneCue(deck: deck)
+        } label: {
+            Image(systemName: "headphones").foregroundStyle(
+                model.controlDisplay[deck].mixer.cue ? PerformancePalette.cyan : PerformancePalette.secondaryText)
+        }.frame(width: DeckUtilityStripGeometry.optionalButtonWidth)
+            .accessibilityLabel("Headphone cue for deck \(deck.rawValue.uppercased())")
     }
 }
 

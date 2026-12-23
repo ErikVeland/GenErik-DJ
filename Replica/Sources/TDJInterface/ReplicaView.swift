@@ -902,7 +902,7 @@ private struct DeckPanelHorizontalBounds: Shape {
                         DeckPanelHorizontalBounds()
                     ).zIndex(effectsVisible || snapshotEffects ? 1 : 0).overlay(alignment: .bottomLeading) {
                         if track != nil {
-                            DeckActionPane(model: model, deck: deck, panels: panels) {
+                            DeckActionPane(model: model, deck: deck, panels: panels, width: sizes.waveformWidth) {
                                 openSections(height: size.height)
                             }
                         }
@@ -1095,7 +1095,7 @@ private struct DeckPanelHorizontalBounds: Shape {
     var body: some View {
         Button(action: toggle) {
             Image(systemName: open ? "xmark" : icon)
-                .frame(width: 44, height: 48)
+                .frame(width: DeckUtilityStripGeometry.handleWidth, height: 48)
                 .foregroundStyle(open ? PerformancePalette.cyan : PerformancePalette.text)
                 .bevelPanel(cornerRadius: 5, sunken: open)
                 .contentShape(Rectangle())
@@ -1116,11 +1116,13 @@ private struct DeckPanelHorizontalBounds: Shape {
     @Bindable var model: ReplicaModel
     let deck: DeckID
     @Bindable var panels: DeckPanelPresentation
+    let width: Double
     let openSections: () -> Void
     @AppStorage(DeckToolSettings.cueButton) private var cueButton = false
+    @AppStorage(DeckToolSettings.headphoneButton) private var headphoneButton = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: DeckUtilityStripGeometry.handleGap) {
             DeckSlideoutHandle(
                 open: panels.extraVisible, icon: "slider.horizontal.3",
                 label: "utility strip for deck \(deck.rawValue.uppercased())", opensUpward: true,
@@ -1130,9 +1132,12 @@ private struct DeckPanelHorizontalBounds: Shape {
             )
             ZStack(alignment: .leading) {
                 if panels.extraVisible {
-                    ViewThatFits(in: .horizontal) {
-                        controls
-                        ScrollView(.horizontal, showsIndicators: false) { controls }
+                    Group {
+                        if DeckUtilityStripGeometry.fits(width: width, cue: cueButton, headphone: headphoneButton) {
+                            controls
+                        } else {
+                            ScrollView(.horizontal, showsIndicators: false) { controls }
+                        }
                     }.transition(.move(edge: .leading).combined(with: .opacity))
                 }
             }.clipped()
@@ -1149,11 +1154,13 @@ private struct DeckPanelHorizontalBounds: Shape {
     }
 
     private var controls: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: DeckUtilityStripGeometry.spacing) {
             PerformanceControls(model: model, deck: deck, compact: true, openSections: openSections)
-            OptionalHeadphoneButton(model: model, deck: deck)
-            if cueButton { Button("CUE") { model.pressCue(deck: deck) }.frame(width: 48) }
-        }.buttonStyle(PerformanceToolButtonStyle()).padding(.horizontal, 4)
+            if headphoneButton { HeadphoneCueButton(model: model, deck: deck) }
+            if cueButton {
+                Button("CUE") { model.pressCue(deck: deck) }.frame(width: DeckUtilityStripGeometry.optionalButtonWidth)
+            }
+        }.buttonStyle(PerformanceToolButtonStyle()).padding(.horizontal, DeckUtilityStripGeometry.inset)
             .fixedSize(horizontal: true, vertical: false)
     }
 }

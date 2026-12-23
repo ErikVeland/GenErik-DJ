@@ -164,6 +164,24 @@ struct AdaptiveDeckGeometry {
     }
 }
 
+enum DeckUtilityStripGeometry {
+    static let handleWidth = 44.0
+    static let handleGap = 4.0
+    static let spacing = 6.0
+    static let inset = 4.0
+    static let buttonWidth = 44.0
+    static let loopWidth = 144.0
+    static let optionalButtonWidth = 48.0
+
+    static func fits(width: Double, cue: Bool, headphone: Bool) -> Bool {
+        let optionalCount = Double((cue ? 1 : 0) + (headphone ? 1 : 0))
+        let mainControls = 5 * (buttonWidth + spacing) + loopWidth
+        let total = handleWidth + handleGap + 2 * inset + mainControls
+            + optionalCount * (optionalButtonWidth + spacing)
+        return width >= total
+    }
+}
+
 struct PerformanceToolsPanelState {
     var isVisible = true
 

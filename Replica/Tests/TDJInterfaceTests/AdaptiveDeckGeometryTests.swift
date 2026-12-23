@@ -4,6 +4,15 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func utilityStripUsesTheScrollViewOnlyWhenControlsNeedMoreRoom() {
+    for (cue, headphone, minimum) in [
+        (false, false, 450.0), (true, false, 504.0), (false, true, 504.0), (true, true, 558.0)
+    ] {
+        #expect(!DeckUtilityStripGeometry.fits(width: minimum - 0.5, cue: cue, headphone: headphone))
+        #expect(DeckUtilityStripGeometry.fits(width: minimum, cue: cue, headphone: headphone))
+    }
+}
+
 @Test func deckExpansionHasNoGeometryJumpAtTheFormerLayoutThreshold() {
     var previous = AdaptiveDeckGeometry(height: 44)
     for height in 45...700 {

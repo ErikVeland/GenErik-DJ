@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, utility strip layout.** The peer deck uses a direct row when its utility controls fit. The worst resize before selection fell by 4.52 to 14.59 ms in four matched Mac pairs. Cue and waveform timings varied after selection. All 32 timed loads kept peer audio exact. [R1484](r1484-utility-strip-fit.md)
+
 **23 December, performance dock isolation.** With the rail absent, the worst resize before selection still took 38 to 42 ms. Scroll work occupied about a quarter of the resize samples in all three rail conditions. A surviving stack included the peer utility strip. All 36 loads kept peer audio exact. [R1483](r1483-performance-dock-resize-isolation.md)
 
 **23 December, matched deck resize profile.** Both browser heights retain the same playlist selection. In held-Music runs, the partly open browser took 19 to 22 ms longer to reach the first host layout. Resizing before any load also took 22 to 51 ms. The trace includes SwiftUI scroll sizing during that resize. All 40 loads kept peer audio exact. [R1482](r1482-deck-resize-phases.md)
