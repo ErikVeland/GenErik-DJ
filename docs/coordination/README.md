@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, first callback profile.** The partly open dock mask shortens the interval after layout by 1.95 ms in the first capture. The SwiftUI graph still runs for about 23 ms before layout. Finer sampling finds repeated deck content and track reads in that interval. [R1433](r1433-selection-phase-profile.md)
+
 **23 December, dock bevel edges.** The trial removes eight sampled paint layers from the partly open dismissal pass. The first headphone cue due after selection took longer in two of three pairs. Keep the current renderer. [R1432](r1432-dock-edge-rendering.md)
 
 **23 December, first hotcue row.** The trial removes nine pad backing layers from the first deck handoff. Headphone response to the early closed-browser cue takes longer in both pairs. Keep the current row. [R1431](r1431-retained-hotcue-surfaces.md)
