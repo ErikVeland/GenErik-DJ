@@ -1,0 +1,26 @@
+{
+  "notes": "Consolidate both Macs through R1485, including native load contact, ended-deck eligibility, playlist dismissal and utility strip resize optimisations.",
+  "sourceCommit": "2ebe44e0155537baee1b7f95b180fd5d142c29c1",
+  "sourceSHA256": "6b9396cf70d6f71e333d3be01fb8a1e7bc109231342cb44d8e099df2a40edfaf",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 153.64,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-428.log",
+  "build": 428,
+  "app": "TestBuilds/ipad/428/GenErikDJ.app",
+  "appSHA256": "33a8ef6ab6a5bb9c0c362695c28bfc480eaa38c54f954ae35223846f9e524322",
+  "state": "testing",
+  "createdUTC": "2026-12-23T14:08:16.045521+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/428/GenErikDJ.app.dSYM",
+    "sha256": "a7b222b067efd8eb72e173563b70ecbaf37db092a9c1927e6d1a9cd286d44058",
+    "uuids": {
+      "arm64": "E6D4458A-2933-33E7-BEC0-DBF938D5A401"
+    }
+  },
+  "installedUTC": "2026-12-23T14:08:50.138548+00:00",
+  "launchedUTC": "2026-12-23T14:08:50.493261+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
