@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, section alignment.** Sharing the saved cue and waveform projection filled the readout before the first lookup in all 96 cold probes. Median CPU time did not improve. The trial delayed the slowest immediate waveform by 8.74 ms. We archived it. All 16 private loads kept the playing deck sample-exact. [R1528](r1528-shared-section-alignment.md)
+
 **24 December, retained browser view.** The wrapper trial matched all 22 captures. The first held-reply gain reversed with order, and both immediate-reply pairs delayed the full waveform. We archived the trial. All 32 private loads kept the playing deck sample-exact. [R1527](r1527-retained-browser-view.md)
 
 **24 December, first pending deck mount.** The same Mac binary produced first cues at 22 ms and 47 ms in two held-reply runs. Scheduler captures located the early wait in main-thread graph and layer work. The load report now measures main CPU from selection to pending mount. [R1526](r1526-pending-mount-cpu.md)
