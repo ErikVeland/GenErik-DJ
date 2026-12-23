@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, cover recommendation reconciliation (R1236-cover).** The tapped cover supplies the reference track. The browser targets the idle deck of the pair. If both decks play or have queued starts, the cover opens the regular browser. Four focused native Mac tests passed against the combined R1444 source, including both deck orders and both recall conditions. R1445 was documentation-only. Physical iPad acceptance remains open.
+
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
 **23 December, waveform touch during load.** The detail waveform and overview now wait for the incoming audio load before accepting a new contact. Both private replays kept the outgoing playhead in place. The focused tests verified the exact seek on a fresh touch after acceptance. [R1446](r1446-waveform-input-handoff.md)

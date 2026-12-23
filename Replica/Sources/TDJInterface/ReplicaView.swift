@@ -823,7 +823,7 @@ private struct DeckPanelHorizontalBounds: Shape {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Button {
-                    model.showSuggestions(destination: deck)
+                    model.showSuggestions(fromCover: deck)
                 } label: {
                     DeckArtwork(
                         source: model.deckArtworkSource(deck, track: track, selection: selection)
@@ -836,7 +836,7 @@ private struct DeckPanelHorizontalBounds: Shape {
                             .foregroundStyle(isFocused ? PerformancePalette.cyan : PerformancePalette.text).padding(2)
                             .background(PerformancePalette.frame).allowsHitTesting(false)
                     }
-                }.buttonStyle(.plain).accessibilityLabel("Load track for deck \(deck.rawValue.uppercased())")
+                }.buttonStyle(.plain).accessibilityLabel("Browse from deck \(deck.rawValue.uppercased())").accessibilityHint("Uses this track for suggestions")
                 DeckHeader(
                     model: model, deck: deck, dense: true, showsArtwork: false, isFocused: isFocused, focus: focus
                 ).buttonStyle(.plain)
@@ -2124,7 +2124,7 @@ enum RecordingOutputIndicator {
             HStack(alignment: .center, spacing: 8) {
                 if showsArtwork {
                     Button {
-                        model.showSuggestions(destination: deck)
+                        model.showSuggestions(fromCover: deck)
                     } label: {
                         ZStack {
                             PerformancePalette.sunken
@@ -2132,7 +2132,7 @@ enum RecordingOutputIndicator {
                                 source: model.deckArtworkSource(deck, track: track, selection: selection))
                         }.frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 3)).overlay(
                             RoundedRectangle(cornerRadius: 3).strokeBorder(Color.black.opacity(0.7)))
-                    }.accessibilityLabel("Suggestions for deck \(deck.rawValue.uppercased())")
+                    }.accessibilityLabel("Browse from deck \(deck.rawValue.uppercased())").accessibilityHint("Uses this track for suggestions")
                 }
                 if editing {
                     GridEditBar(model: model, deck: deck).protectsFrontDeckSwipe()

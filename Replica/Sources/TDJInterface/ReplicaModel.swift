@@ -345,6 +345,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public private(set) var browserPresentationExpands = false
     public var helpVisible = false
     public var suggestionDestination: DeckID?
+    private(set) var coverSuggestionReference: DeckID?
     let libraryTrackSelection = LibraryTrackSelection()
     @ObservationIgnored public var selectedTrackID: String? {
         get { libraryTrackSelection.id }
@@ -2652,18 +2653,43 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         suggestionWork?.cancel()
         suggestionRequest = UUID()
         suggestionDestination = nil
+        coverSuggestionReference = nil
         suggestions = []
         suggestionMessage = nil
         browserVisible = true
         publishBrowserPresentation()
     }
+    func showSuggestions(fromCover deck: DeckID) {
+        let peer = deck.opposite
+        let destination = suggestionDeckIsActive(peer) ? deck : peer
+        guard loaded[deck] != nil, !suggestionDeckIsActive(destination) else {
+            showLibrary(fullyExpanded: true)
+            return
+        }
+        showSuggestions(destination: destination, fromCover: deck)
+    }
+
+    private func suggestionDeckIsActive(_ deck: DeckID) -> Bool {
+        (playback.core.snapshot()?[deck].phase ?? controlDisplay[deck].phase).active
+    }
+
+    func allowsCoverSuggestionLoad(on deck: DeckID) -> Bool {
+        guard coverSuggestionReference != nil else { return true }
+        return suggestionDestination == deck && !suggestionDeckIsActive(deck)
+    }
+
     public func showSuggestions(destination: DeckID) {
-        let referenceDeck: DeckID = destination == .a ? .b : .a
+        showSuggestions(destination: destination, fromCover: nil)
+    }
+
+    private func showSuggestions(destination: DeckID, fromCover deck: DeckID?) {
+        let referenceDeck = deck ?? destination.opposite
         guard loaded[referenceDeck] != nil else {
             showLibrary(fullyExpanded: true)
             return
         }
         browserPresentationExpands = true
+        coverSuggestionReference = deck
         suggestionDestination = destination
         browserVisible = true
         selectedTrackID = nil
@@ -2680,7 +2706,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let request = UUID()
         suggestionRequest = request
         guard let destination = suggestionDestination else { return }
-        let other: DeckID = destination == .a ? .b : .a
+        let other = coverSuggestionReference ?? destination.opposite
         guard let reference = loaded[other] else {
             suggestions = []
             suggestionMessage = "Load a reference track on deck \(other.rawValue.uppercased())."

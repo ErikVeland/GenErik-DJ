@@ -22,7 +22,8 @@ struct FrontBrowserView: View {
     @State private var reverseSort = false
     @FocusState private var searchFocused: Bool
     private var loadPair: LoadDeckTargets {
-        if fourDecks && (destinationDeck == .c || destinationDeck == .d) {
+        let target = model.coverSuggestionReference == nil ? destinationDeck : model.suggestionDestination
+        if fourDecks && (target == .c || target == .d) {
             return LoadDeckTargets(upper: .c, lower: .d)
         }
         return LoadDeckTargets()
@@ -794,7 +795,7 @@ extension FrontBrowserView {
                     }
                     Spacer(minLength: 0)
                     LoadSlider(tall: true, trackLoaderFeedback: true, phase: { model.controlDisplay[$0].phase }) { deck in
-                        if let entry { model.loadLibraryEntry(entry, deck: deck) }
+                        if let entry, model.allowsCoverSuggestionLoad(on: deck) { model.loadLibraryEntry(entry, deck: deck) }
                     }.environment(\.loadDeckTargets, loadPair).id(
                         entry?.id
                     ).disabled(entry?.canLoad != true).padding(.leading, 14).protectsFrontDeckSwipe()
@@ -886,6 +887,11 @@ extension FrontBrowserView {
         }
     }
 
+    private var coverLoadButtons: [DeckID] {
+        if model.coverSuggestionReference != nil, let deck = model.suggestionDestination { return [deck] }
+        return fourDecks ? [destinationDeck ?? .a] : DeckID.primary
+    }
+
     fileprivate var selectedSongShelf: some View {
         Group {
             if let entry = currentSelection {
@@ -895,14 +901,15 @@ extension FrontBrowserView {
                         Text(entry.artist).font(.caption2).foregroundStyle(PerformancePalette.secondaryText).lineLimit(
                             1)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(fourDecks ? [destinationDeck ?? .a] : DeckID.primary, id: \.self) { deck in
+                    ForEach(coverLoadButtons, id: \.self) { deck in
                         Button {
+                            guard model.allowsCoverSuggestionLoad(on: deck) else { return }
                             model.loadLibraryEntry(entry, deck: deck)
                         } label: {
                             Text("Load \(deck.rawValue.uppercased())").font(.caption.weight(.bold)).frame(
                                 minWidth: 60, minHeight: 44
                             ).bevelPanel(cornerRadius: 4)
-                        }.disabled(!entry.canLoad).protectsFrontDeckSwipe().accessibilityLabel(
+                        }.disabled(!entry.canLoad || !model.allowsCoverSuggestionLoad(on: deck)).protectsFrontDeckSwipe().accessibilityLabel(
                             "Load \(entry.title) on deck \(deck.rawValue.uppercased())")
                     }
                     Menu {
@@ -939,7 +946,8 @@ extension FrontBrowserView {
     }
 
     private func captureRecommendationReference(destination: DeckID? = nil) {
-        let destination = destination ?? recommendationDestination
+        let coverTarget = model.coverSuggestionReference.flatMap { _ in model.suggestionDestination }
+        let destination = coverTarget ?? destination ?? recommendationDestination
         let deck = model.recommendationSeedDeck(destination: destination)
         recommendationDeck = deck
         recommendationDestination = destination ?? deck.map { $0 == .a ? .b : .a }

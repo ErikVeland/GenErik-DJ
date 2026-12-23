@@ -126,6 +126,10 @@ private enum LibraryMatchingSource: String {
 
 extension ReplicaModel {
     public func loadLibraryEntry(_ entry: LibraryBrowserEntry, deck: DeckID) {
+        guard !browserVisible || allowsCoverSuggestionLoad(on: deck) else {
+            status = "Choose the idle deck for these recommendations."
+            return
+        }
         if BrowserSettings.onlyLoadToOffAirDecks, controlDisplay[deck].phase.active {
             status = "Deck \(deck.rawValue.uppercased()) is playing. Loading is limited to off-air decks."
             return
