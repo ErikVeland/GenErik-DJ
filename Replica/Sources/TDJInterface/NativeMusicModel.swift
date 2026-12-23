@@ -64,6 +64,7 @@ private struct NativeSourceOpening: Sendable {
             }
             stages.append(NativeLoadStage("sourceResolved"))
             let playback = try await open(item, source: source)
+            stages.append(NativeLoadStage("openingWorkerResumed"))
             return Self(stages: stages, result: .success(playback))
         } catch {
             return Self(stages: stages, result: .failure(error))
@@ -1010,6 +1011,7 @@ extension ReplicaModel {
                 if !recalling, selection?.title != item.title { status = "Preparing \(item.title)…" }
                 let direct: NativeSourceOpening.Playback?
                 if let started {
+                    performanceHealth.markLoad(token, "sourceResultReceived")
                     performanceHealth.recordLoadStages(started.stages, owner: token)
                     direct = try started.result.get()
                 } else {

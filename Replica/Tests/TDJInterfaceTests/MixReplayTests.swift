@@ -301,6 +301,13 @@ private extension LibraryService {
     let mounted = try #require(trace.stages.first { $0.name == "pendingMounted" })
     #expect(!requested.mainThread && requested.uptimeSeconds <= mounted.uptimeSeconds)
     #expect(trace.stages.first { $0.name == "sourceResolved" }?.mainThread == false)
+    let preview = try #require(trace.stages.first { $0.name == "previewReady" })
+    let resumed = try #require(trace.stages.first { $0.name == "openingWorkerResumed" })
+    let received = try #require(trace.stages.first { $0.name == "sourceResultReceived" })
+    let opened = try #require(trace.stages.first { $0.name == "openingReturned" })
+    #expect(!preview.mainThread && !resumed.mainThread && received.mainThread && opened.mainThread)
+    #expect(preview.uptimeSeconds <= resumed.uptimeSeconds && resumed.uptimeSeconds <= received.uptimeSeconds)
+    #expect(received.uptimeSeconds <= opened.uptimeSeconds)
     #expect(model.playback.core.snapshot()?.a.phase == .ready)
     await model.finishForShutdown()
 }
