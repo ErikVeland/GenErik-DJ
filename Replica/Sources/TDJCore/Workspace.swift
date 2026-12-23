@@ -259,6 +259,7 @@ public actor LibraryService {
     private static let sharedSaveWorker = AnalysisWorker(label: "org.generikdj.shared-analysis-save", qos: .background)
     private static let nativeQuickWorker = AnalysisWorker(label: "org.generikdj.native-quick-preparation")
     private static let historyEncoding = DispatchQueue(label: "org.generikdj.playback-history", qos: .background)
+    private static let waveformJournalLimit = 1024 * 1024
     private let store: WorkspaceStore
     private var library: LibrarySnapshot {
         didSet { stagedRegistrations.removeAll() }
@@ -501,9 +502,14 @@ public actor LibraryService {
         try await updateNativeWaveform(analysis, matching: selected, prepare: { save in try await save() })
     }
 
+    enum PreparedWaveformSave: Sendable {
+        case full(WorkspaceStore.PreparedSave)
+        case journal(LibrarySnapshot, Data)
+    }
+
     func updateNativeWaveform(
         _ analysis: AudioAnalysis, matching selected: Track,
-        prepare: @Sendable (@escaping @Sendable () async throws -> WorkspaceStore.PreparedSave) async throws -> WorkspaceStore.PreparedSave
+        prepare: @Sendable (@escaping @Sendable () async throws -> PreparedWaveformSave) async throws -> PreparedWaveformSave
     ) async throws -> LibrarySnapshot? {
         func libraryFileNumber() throws -> UInt64? {
             let path = store.libraryURL.path
@@ -525,17 +531,32 @@ public actor LibraryService {
                 preview.frameCount > 0, binFrames > 0, analysis.waveform.count == 1 + (preview.frameCount - 1) / binFrames
             else { return nil }
             let revision = library.revision
-            var changed = library
-            changed.tracks[index].analysis = preview.replacingWaveform(
+            var completed = current
+            completed.analysis = preview.replacingWaveform(
                 analysis.waveform, configurationID: analysis.configurationID, frameCount: preview.frameCount, decodedFrames: nil)
+            var changed = library
+            changed.replaceTrack(at: index, with: completed)
             changed.revision += 1
             let savedLibrary = try libraryFileNumber()
             let history = try store.playbackHistoryData()
+            let base = revision - stagedRegistrations.count
+            let registrations = stagedRegistrations + [(index, completed)]
+            let useJournal = savedLibrary != nil && changed.schemaVersion == 2
+                && (history?.count ?? 0) < Self.waveformJournalLimit
             let span = AnalysisMeasurement.begin("persistence")
             defer { span?.finish() }
             let prepared = try await prepare { [store, changed] in
                 try await Self.sharedSaveWorker.run { check in
-                    try store.prepareSave(changed, sharedAnalysis: true, checkWorkAllowed: check)
+                    var snapshot = changed
+                    if useJournal {
+                        let tracks = try self.compactPlaybackRegistrations(
+                            in: &snapshot, registrations: registrations, checkWorkAllowed: check)
+                        let data = try store.preparePlaybackChanges(history, after: base, registrations: tracks, event: nil)
+                        if data.count <= Self.waveformJournalLimit {
+                            return .journal(snapshot.preparingTrackLookup(), data)
+                        }
+                    }
+                    return .full(try store.prepareSave(snapshot, sharedAnalysis: true, checkWorkAllowed: check))
                 }
             }
             try Task.checkCancellation()
@@ -543,7 +564,13 @@ public actor LibraryService {
             guard try libraryFileNumber() == savedLibrary, try store.playbackHistoryData() == history else {
                 throw CoreError.staleContext
             }
-            library = try store.commit(prepared) { try Task.checkCancellation() }
+            switch prepared {
+            case .full(let save):
+                library = try store.commit(save) { try Task.checkCancellation() }
+            case .journal(let snapshot, let data):
+                try store.commitPlaybackChanges(data)
+                library = snapshot
+            }
             return library
         }
     }
@@ -1068,13 +1095,15 @@ public actor LibraryService {
         return library
     }
 
-    private func compactPlaybackRegistrations(
-        in changed: inout LibrarySnapshot, registrations: [(index: Int, track: Track)]
+    private nonisolated func compactPlaybackRegistrations(
+        in changed: inout LibrarySnapshot, registrations: [(index: Int, track: Track)],
+        checkWorkAllowed: () throws -> Void = {}
     ) throws -> [Track] {
         try registrations.map { registration in
+            try checkWorkAllowed()
             var update = LibrarySnapshot()
             update.tracks = [registration.track]
-            let track = try store.metadataSnapshot(update).tracks[0]
+            let track = try store.metadataSnapshot(update, checkWorkAllowed: checkWorkAllowed).tracks[0]
             changed.replaceTrack(at: registration.index, with: track)
             return track
         }

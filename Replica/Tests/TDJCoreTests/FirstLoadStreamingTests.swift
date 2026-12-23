@@ -288,6 +288,57 @@ func nativeWaveformSavePreservesConcurrentWrites(externalWriter: Bool) async thr
     #expect(reopened.track(id: track.id)?.preparation == edited)
 }
 
+private enum WaveformJournalWorkspace: CaseIterable {
+    case unsaved, saved, largeJournal
+}
+
+@Test(arguments: WaveformJournalWorkspace.allCases)
+private func nativeWaveformSaveRestoresStagedTracks(workspace: WaveformJournalWorkspace) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let journal = root.appendingPathComponent(".pending-history-v1.json")
+    if workspace != .unsaved { try store.save(.init()) }
+    if workspace == .largeJournal {
+        var history = Data(#"{"baseRevision":0,"events":[]}"#.utf8)
+        history.append(Data(repeating: 0x20, count: 1024 * 1024))
+        try history.write(to: journal)
+    }
+    let original = try? Data(contentsOf: store.libraryURL)
+    let service = try LibraryService(store: store)
+    let url = openingFixture()
+    let first = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "first"),
+        title: "First", artist: "Fixture", assetURL: url, availability: .available)
+    let second = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "second"),
+        title: "Second", artist: "Fixture", assetURL: url, availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: first.id)
+    let other = try await NativePlaybackOpening.open(url: url, sourceIdentity: second.id)
+    let selection = try await service.registerNativeSelection(
+        analysis: opening.analysis, metadata: .init(item: first), audioFingerprint: opening.audioFingerprint)
+    let preview = try #require(selection.snapshot.track(for: first.source))
+    let registration = try await service.registerNativeSelection(
+        analysis: other.analysis, metadata: .init(item: second), audioFingerprint: other.audioFingerprint)
+    let hydrated = try await opening.waveform(cache: nil, matching: preview.analysis) { _ in }
+    let saved = try #require(try await service.updateNativeWaveform(hydrated, matching: preview))
+    if workspace == .saved {
+        #expect(try Data(contentsOf: store.libraryURL) == original)
+        #expect(FileManager.default.fileExists(atPath: journal.path))
+    } else {
+        #expect(try Data(contentsOf: store.libraryURL) != original)
+        #expect(!FileManager.default.fileExists(atPath: journal.path))
+    }
+    #expect(saved.revision == registration.snapshot.revision + 1)
+    #expect(try store.load(includeWaveforms: false) == saved)
+    let reopened = try store.load()
+    #expect(reopened.tracks.map(\.id) == [opening.analysis.contentSHA256, other.analysis.contentSHA256])
+    #expect(reopened.track(for: first.source)?.analysis.waveform == hydrated.waveform)
+    #expect(reopened.track(for: second.source)?.analysis.waveform == other.analysis.waveform)
+    let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: preview.id)
+    let recorded = try await service.record(event)
+    #expect(try store.load(includeWaveforms: false) == recorded)
+    #expect(recorded.events == [event])
+}
+
 @Test func savedNativeWaveformsKeepBothRecordingsAtOneMusicRevision() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

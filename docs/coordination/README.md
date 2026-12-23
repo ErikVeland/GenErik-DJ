@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, completed waveform journal.** Two Mac runs reduced a waveform save during a new Music registration from 4.40–4.48 seconds to about 86 ms. The journal restored both registrations and the complete waveform. [R1525](r1525-waveform-publication-journal.md)
+
 **24 December, waveform save contention.** A new Music registration waited 22 to 26 ms during a full waveform save on Mac. It previously waited about 2.2 seconds. The concurrent registration caused a second encode, which extended the save to about 4.3 seconds. [R1524](r1524-waveform-save-worker.md)
 
 **24 December, pending hotcue labels.** Skipping hidden labels removed 16 drawing-layer marks from first layout on repeats. The same number of layers appeared after the full waveform mounted. The slowest repeat waveform took longer in all four held-reply pairs. We archived the trial. All 64 private loads kept the playing deck sample-exact. [R1523](r1523-pending-hotcue-drawing.md)
