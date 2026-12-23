@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, waveform strip publication.** Publishing groups of strips shortened both first headphone buffers after selection with the browser partly open. The longest peer display interval rose from 66.16 to 90.08 ms. Keep the current renderer. [R1445](r1445-waveform-strip-publication.md)
+
 **23 December, Music deck recall.** The private 64-minute mix reopened with its full waveform and one source read. A cold grid cache requests audio when the editor opens. Eight browser handoffs kept the peer loop exact. All eight early headphone cues missed the limit. [R1444](r1444-native-recall-grid-preparation.md)
 
 **23 December, Music catalogue cleanup.** A protected performance can browse and load from the refreshed catalogue while unavailable recordings wait for End Performance. Both private runs archived the same 63 records after playback and kept the peer audio exact. [R1443](r1443-catalogue-reconciliation-during-performance.md)
