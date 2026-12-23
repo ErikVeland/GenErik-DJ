@@ -45,20 +45,21 @@ enum WaveformStorage {
         }
         return result
     }
-    static func hydrate(_ track: Track, directory: URL) throws -> Track {
+    static func hydrate(_ track: Track, directory: URL, checkCancellation: () throws -> Void = {}) throws -> Track {
+        try checkCancellation()
         guard track.analysis.waveform.isEmpty, let reference = track.analysis.waveformReference else { return track }
         guard track.id.count == 64, track.id.allSatisfy(\.isHexDigit), validReference(track.analysis) else {
             throw CoreError.invalidWorkspace("Invalid waveform reference. Original files were retained.")
         }
         var hydrated = track
         hydrated.analysis = track.analysis.replacingWaveform(
-            try read(from: directory.appendingPathComponent(reference), analysis: track.analysis))
+            try read(from: directory.appendingPathComponent(reference), analysis: track.analysis,
+                     checkCancellation: checkCancellation))
         return hydrated
     }
     static func readAsync(_ track: Track, directory: URL) async throws -> Track {
         try await worker.run { check in
-            try check()
-            return try hydrate(track, directory: directory)
+            try hydrate(track, directory: directory, checkCancellation: check)
         }
     }
     static func hydrateAsync(_ track: Track, directory: URL, preparedSource: URL? = nil) async throws -> Track {
@@ -117,14 +118,19 @@ enum WaveformStorage {
         try data.write(to: url, options: .atomic)
         AnalysisMeasurement.current?.count("waveformBytesWritten", Int64(data.count))
     }
-    private static func read(from url: URL, analysis: AudioAnalysis) throws -> [WaveformBin] {
+    private static func read(
+        from url: URL, analysis: AudioAnalysis, checkCancellation: () throws -> Void
+    ) throws -> [WaveformBin] {
         let data: Data
         do { data = try Data(contentsOf: url) } catch {
             throw CoreError.invalidWorkspace("Cannot read waveform data for this track: \(error.localizedDescription)")
         }
-        return try decode(data, analysis: analysis)
+        return try decode(data, analysis: analysis, checkCancellation: checkCancellation)
     }
-    static func decode(_ data: Data, analysis: AudioAnalysis) throws -> [WaveformBin] {
+    static func decode(
+        _ data: Data, analysis: AudioAnalysis, checkCancellation: () throws -> Void = {}
+    ) throws -> [WaveformBin] {
+        try checkCancellation()
         guard data.count >= 72, data.prefix(8) == magic else { throw DamagedWaveformCache() }
         func word(_ offset: Int) -> UInt64 {
             data.withUnsafeBytes { UInt64(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self)) }
@@ -138,6 +144,7 @@ enum WaveformStorage {
                     + UInt64(analysis.waveformFramesPerBin) - 1) / UInt64(analysis.waveformFramesPerBin),
             data.suffix(32).elementsEqual(SHA256.hash(data: data.prefix(data.count - 32)))
         else { throw DamagedWaveformCache() }
+        try checkCancellation()
         let binCount = Int(count)
         return try data.withUnsafeBytes { raw in
             try [WaveformBin](unsafeUninitializedCapacity: binCount) { bins, initializedCount in

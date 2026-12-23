@@ -163,6 +163,45 @@ private func storageContext(_ library: LibrarySnapshot) -> SuggestionContext {
     #expect(try store.hydrate(track).analysis.waveform == source.tracks[0].analysis.waveform)
 }
 
+@Test func cancelledValidatedWaveformReleasesTheSerialWorker() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    var source = LibrarySnapshot()
+    source.tracks = try [storageTrack(6, bins: 12_288)]
+    let track = try store.save(source).tracks[0]
+    let filename = try #require(track.analysis.waveformReference)
+    let file = store.waveformDirectory.appendingPathComponent(filename)
+    let payload = try Data(contentsOf: file)
+    let worker = AnalysisWorker()
+    let reachedValidation = AsyncStream<Bool>.makeStream()
+    let resume = DispatchSemaphore(value: 0)
+    let interrupted = Task {
+        defer { reachedValidation.continuation.finish() }
+        return try await worker.run { check in
+            var checks = 0
+            return try WaveformStorage.decode(payload, analysis: track.analysis) {
+                checks += 1
+                if checks == 2 {
+                    reachedValidation.continuation.yield(true)
+                    _ = resume.wait(timeout: .now() + .seconds(5))
+                }
+                try check()
+            }
+        }
+    }
+    var signal = reachedValidation.stream.makeAsyncIterator()
+    try #require(await signal.next() == true)
+    interrupted.cancel()
+    resume.signal()
+    await #expect(throws: CancellationError.self) { try await interrupted.value }
+    let next = try await worker.run { check in
+        try WaveformStorage.hydrate(track, directory: store.waveformDirectory, checkCancellation: check)
+    }
+    #expect(next.analysis.waveform == source.tracks[0].analysis.waveform)
+    #expect(try Data(contentsOf: file) == payload)
+}
+
 @Test func missingWaveformCacheRebuildsWithoutChangingPreparationOrRankMetadata() async throws {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }

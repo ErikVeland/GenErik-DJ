@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, cancel cold waveform reads.** The worker now checks cancellation after reading the file and after validating it. An abandoned request can skip bin decoding. The slowest repeat cue arrived sooner in all four matched Mac comparisons with those checks. All 32 loads kept peer audio exact. [R1500](r1500-cancel-saved-waveform-decoding.md)
+
 **24 December, saved waveform decoder.** Filling the final bin buffer cut median decoder CPU time from 3.10 to 2.35 ms in the production probe. The slowest repeat headphone cue and full waveform both arrived sooner in all four matched Mac comparisons. All 32 loads kept peer audio exact. [R1499](r1499-saved-waveform-decoding.md)
 
 **24 December, cold saved waveform read.** The read finished before the pending view mounted. Early publication brought forward the first full waveform but delayed some first cues. Giving the early read straight to transport delayed the slowest repeat cue in all four pairs. The trials were removed. All 80 loads kept peer audio exact. [R1498](r1498-start-saved-waveform-read.md)
