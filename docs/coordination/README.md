@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, deck resize during dismissal.** Resizing at selection delayed the slowest repeat cue by 5.98 to 19.42 ms compared with deferring the whole close. The separate browser-state update after resize took 3.48 to 9.36 ms. All 48 timed loads kept peer audio exact. [R1487](r1487-isolate-deck-resize.md)
+
 **24 December, isolated browser dismissal.** Keeping the partly open browser through track preparation shortened the slowest repeat cue by 13.30 to 28.40 ms in all four Mac pairs. The separate close took 14.83 to 28.24 ms. All 32 timed loads kept peer audio exact. The cue deadline remains open. [R1486](r1486-isolate-browser-dismissal.md)
 
 **24 December, deck geometry grouping.** All eight playing workspace captures matched. Removing the group delayed the first cue in three of four pairs and the first full waveform in all four. Keep the current group. All 32 loads kept peer audio exact. [R1485](r1485-deck-geometry-group.md)
