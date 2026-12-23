@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, verified rhythm recovery.** The copied library now reopens with full rhythm for 6,034 of 6,036 recordings. The 17 added results retain their saved grids and complete waveforms. [R1456](r1456-consolidated-rhythm.md)
+
 **23 December, offline playback of recovered recordings.** Both decoders matched through the last frame of all 32 retained exports. All 64 saved-ID loads reached the headphone bus. The peer master matched 32 loop wraps and the workspace reopened with its saved preparation. [R1455](r1455-recovered-offline-playback.md)
 
 **23 December, saved Music overview.** The first overview query uses all 388,443 saved bins for the private mix after index preparation, up from 128. The partly open handoff display gaps shortened in both run orders. All 48 loads kept peer audio exact. The early cue deadline remains open. [R1454](r1454-saved-overview-index.md)
