@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, waveform strip cache reads.** The trial used one cache read per drawing update. The held recheck delayed the slowest repeat cue by 6.67 ms. Its worst repeat display gap grew by 10.80 ms. We archived the trial. All 56 private loads kept the playing deck sample-exact. [R1514](r1514-waveform-strip-cache-read.md)
+
 **24 December, Music load preparation.** The trial used the pending Music selection to show deck preparation. The first cue arrived sooner in both held comparisons. The slowest repeat cue took longer in both immediate rechecks. We archived the trial. All 56 private loads kept the playing deck sample-exact. [R1513](r1513-music-selection-preparation-readout.md)
 
 **24 December, waveform cache scheduling.** The trial drew exact strips while the full index worker waited. The immediate-reply recheck delayed the first cue and full waveform by 5.23 and 9.75 ms. We archived the trial. All 56 private loads kept the playing deck sample-exact. [R1512](r1512-waveform-cache-scheduling.md)
