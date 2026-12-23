@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, deck geometry grouping.** All eight playing workspace captures matched. Removing the group delayed the first cue in three of four pairs and the first full waveform in all four. Keep the current group. All 32 loads kept peer audio exact. [R1485](r1485-deck-geometry-group.md)
+
 **23 December, utility strip layout.** The peer deck uses a direct row when its utility controls fit. The worst resize before selection fell by 4.52 to 14.59 ms in four matched Mac pairs. Cue and waveform timings varied after selection. All 32 timed loads kept peer audio exact. [R1484](r1484-utility-strip-fit.md)
 
 **23 December, performance dock isolation.** With the rail absent, the worst resize before selection still took 38 to 42 ms. Scroll work occupied about a quarter of the resize samples in all three rail conditions. A surviving stack included the peer utility strip. All 36 loads kept peer audio exact. [R1483](r1483-performance-dock-resize-isolation.md)
