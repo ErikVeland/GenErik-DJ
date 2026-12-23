@@ -54,6 +54,28 @@ private struct ReplaySource: Decodable {
     }
 }
 
+@Test func missingMusicFileKeepsItsDownloadMessage() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let missing = root.appendingPathComponent("missing.caf")
+    await #expect(throws: MusicLibraryError.missingAudio) {
+        _ = try await NativePlaybackOpening.open(url: missing, sourceIdentity: "missing")
+    }
+
+    let invalid = root.appendingPathComponent("invalid.caf")
+    try Data("Invalid audio".utf8).write(to: invalid)
+    do {
+        _ = try await NativePlaybackOpening.open(url: invalid, sourceIdentity: "invalid") {
+            try? FileManager.default.removeItem(at: invalid)
+        }
+        Issue.record("The invalid audio file opened.")
+    } catch {
+        #expect(error as? MusicLibraryError != .missingAudio)
+    }
+    #expect(!FileManager.default.fileExists(atPath: invalid.path))
+}
+
 #if os(macOS)
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FULL_DECODE"] == "1"))
     func privateMixDecodesThroughTheLastFrame() async throws {
@@ -1631,6 +1653,8 @@ private enum ReplayBrowserStart: String {
         let environment = ProcessInfo.processInfo.environment
         let traceHandoff = environment["TDJ_MIX_REPLAY_TRACE_HANDOFF"] == "1"
         let verifySavedPreparation = environment["TDJ_MIX_REPLAY_VERIFY_SAVED_PREPARATION"] == "1"
+        let verifyMissingSourceRetry = environment["TDJ_MIX_REPLAY_VERIFY_MISSING_SOURCE_RETRY"] == "1"
+        if verifyMissingSourceRetry { try #require(verifySavedPreparation) }
         let fixture = try #require(environment["TDJ_MIX_REPLAY_FIXTURE"])
         let sources = try JSONDecoder().decode([ReplaySource].self, from: Data(contentsOf: URL(fileURLWithPath: fixture)))
         let mix = try #require(sources.first { $0.frames > 100_000_000 })
@@ -1659,6 +1683,7 @@ private enum ReplayBrowserStart: String {
                                              to: store.root.appendingPathComponent(name))
         }
         let lookups = environment["TDJ_MIX_REPLAY_QUEUED_REPLACEMENTS"] == "1" ? QueuedReplayLookups(file: mix.url) : nil
+        if verifyMissingSourceRetry { try #require(lookups == nil) }
         var lookupJobs = lookups?.jobs.stream.makeAsyncIterator()
         let provider = ReplayProvider(sourceWait: delay > 0 ? (.milliseconds(delay), [mix.url]) : nil, queuedLookups: lookups)
         let catalogueFile = retained.appendingPathComponent("catalog.json")
@@ -1744,6 +1769,42 @@ private enum ReplayBrowserStart: String {
             try browser.checkPosition(model: trial, library: library, load: pass)
             let before = try #require(trial.playback.core.snapshot()?.a)
             try #require(!before.phase.active)
+            let retryBySavedID = verifyMissingSourceRetry && pass == 1
+            if retryBySavedID {
+                let catalogue = try #require(trial.musicLibraryCatalog)
+                let previouslySaved = try #require(trial.preparedTrack(for: item))
+                let missingURL = root.appendingPathComponent("missing-download.caf")
+                let missing = MusicLibraryItem(
+                    source: item.source, title: item.title, artist: item.artist, album: item.album,
+                    genre: item.genre, duration: item.duration, dateAdded: item.dateAdded,
+                    assetURL: missingURL, availability: .available)
+                trial.musicLibraryCatalog = .init(
+                    items: catalogue.items.map { $0.id == item.id ? missing : $0 }, playlists: catalogue.playlists)
+                defer { trial.musicLibraryCatalog = catalogue }
+
+                trial.load(trackID: savedTrack.id, deck: .a)
+                try #require(trial.pendingNativeSelection[.a]?.assetURL == missingURL)
+                trial.pressPlay(deck: .a)
+                try #require(trial.hasPendingPlay(.a))
+                await trial.flushNativeMusicLoads()
+                let failure = try #require(trial.trackLoadFailures[.a])
+                try #require(failure.contains(MusicLibraryError.missingAudio.localizedDescription))
+                let rejected = try #require(trial.performanceHealth.report.nativeLoads.last)
+                try #require(rejected.audioFingerprint == nil)
+                try #require(rejected.stages.map(\.name).contains("sourceResolved"))
+                try #require(!rejected.stages.map(\.name).contains("transportCommitted"))
+                try #require(!trial.hasPendingPlay(.a) && !trial.isPreparingTrack(.a))
+                try #require(trial.pendingNativeSelection[.a] == nil && trial.pendingNativeWaveforms[.a] == nil)
+                try #require(trial.loaded[.a] == savedTrack.id && trial.preparedTrack(for: item) == previouslySaved)
+
+                trial.pressPlay(deck: .a)
+                await trial.flushTransportRequests()
+                for _ in 0..<16 { try #require(try renderPair(frames) == nil) }
+                let after = try #require(trial.playback.core.snapshot())
+                try #require(after.a.generation == before.generation && !after.a.phase.active)
+                try #require(after.b.generation == initial.generation && after.b.phase == .playing && after.b.loopEnabled)
+                print("Missing Music source kept preparation and blocked Play, identicalMasterFrames=\(16 * frames)")
+            }
             let newRegistration = registrationWait != nil && pass == 0
             let waitMS = newRegistration ? registrationWait ?? 0 : 0
             let hold = waitMS > 0 ? try await holdReplayRegistration(trial, milliseconds: waitMS) : nil
@@ -1769,7 +1830,8 @@ private enum ReplayBrowserStart: String {
                 display.deliverFrame(at: ProcessInfo.processInfo.systemUptime)
                 return snapshot
             }
-            trial.loadNativeMusic(item, deck: .a)
+            if retryBySavedID { trial.load(trackID: savedTrack.id, deck: .a) }
+            else { trial.loadNativeMusic(item, deck: .a) }
             try #require(!trial.hasPendingPlay(.a))
             if let lookups { lookups.release(abandoned + [try #require(await lookupJobs?.next())]) }
             trial.setMixer(.cue, value: 1, deck: .a)
@@ -1825,6 +1887,9 @@ private enum ReplayBrowserStart: String {
             try #require(state.a.generation != before.generation && state.a.phase == .playing)
             try #require(state.b.generation == initial.generation && state.b.phase == .playing && state.b.loopEnabled)
             await trial.flushNativeMusicLoads()
+            if retryBySavedID {
+                try #require(trial.trackLoadFailures[.a] == nil && trial.musicLibraryFailures[item.id] == nil)
+            }
             let trace = try #require(trial.performanceHealth.report.nativeLoads.last)
             try #require(trace.audioFingerprint == mix.fingerprint)
             try #require(trace.stages.contains { $0.name == (newRegistration ? "registrationStarted" : "registrationReused") })

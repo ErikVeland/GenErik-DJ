@@ -72,7 +72,19 @@ final class DecodedAudioSource: @unchecked Sendable {
     static func open(url: URL, cleanup: @escaping @Sendable () -> Void) async throws -> DecodedAudioSource {
         let lease = DecodedSourceLease(cleanup)
         try Task.checkCancellation()
-        if url.isFileURL { return try file(url: url, lease: lease) }
+        if url.isFileURL {
+            do { return try file(url: url, lease: lease) }
+            catch let decoderError {
+                return try withExtendedLifetime(lease) {
+                    do { _ = try url.checkResourceIsReachable() }
+                    catch let fileError as CocoaError
+                        where fileError.code == .fileReadNoSuchFile || fileError.code == .fileNoSuchFile
+                    { throw MusicLibraryError.missingAudio }
+                    catch {}
+                    throw decoderError
+                }
+            }
+        }
         guard url.scheme?.lowercased() == "ipod-library" else { throw MusicLibraryError.missingAudio }
         return try await asset(url: url, lease: lease)
     }
