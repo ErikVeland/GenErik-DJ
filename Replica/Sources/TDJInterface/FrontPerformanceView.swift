@@ -109,7 +109,16 @@ import TDJCore
             }.onChange(of: model.browserPresentationID) { _, _ in
                 browser.apply(.expand)
                 model.browserVisible = true
-            }.onChange(of: model.browserVisible) { _, visible in browser.setPresented(visible) }.onChange(
+            }.onChange(of: model.browserVisible) { _, visible in browser.setPresented(visible) }
+            .onReceive(model.browserLoadDismissals) {
+                if let destination = model.browserLoadDestination {
+                    let deck = availableDeck(destination)
+                    resetDeckSlide()
+                    selection.select(deck)
+                    savedDeck = deck.rawValue
+                }
+                browser.setPresented(false)
+            }.onChange(
                 of: interruption
             ) { _, _ in
                 resetDeckSlide()

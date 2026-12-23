@@ -909,7 +909,7 @@ extension ReplicaModel {
         {
             // An explicit expanded-browser load shows the pending deck immediately.
             // The audio and verified waveform continue to prepare independently.
-            revealDeck(for: libraryPresentation)
+            revealDeck(for: libraryPresentation, deck: deck)
         }
         if let selection, let known = preparedTrack(for: selection) {
             let cached = cachedNativePreview(for: known)
@@ -918,7 +918,7 @@ extension ReplicaModel {
             var preview = cached ?? known
             if needsIndex { preview.analysis = preview.analysis.replacingWaveform([]) }
             pendingNativeWaveforms[deck] = preview
-            if cached != nil, selection.isOnDevice, known.hasRegisteredNativePlayback { revealDeck(for: libraryPresentation) }
+            if cached != nil, selection.isOnDevice, known.hasRegisteredNativePlayback { revealDeck(for: libraryPresentation, deck: deck) }
 
             let needsRead = cached == nil && known.analysis.waveform.isEmpty && known.analysis.waveformReference != nil
             let canReveal = cached == nil && selection.isOnDevice && known.hasRegisteredNativePlayback
@@ -934,7 +934,7 @@ extension ReplicaModel {
                     guard !Task.isCancelled else { return nil }
                     guard state.loadOwners[deck] == token, pendingNativeSelection[deck] != nil else { return hydrated }
                     if needsRead || needsIndex { pendingNativeWaveforms[deck] = hydrated }
-                    if canReveal, !hydrated.analysis.waveform.isEmpty { revealDeck(for: libraryPresentation) }
+                    if canReveal, !hydrated.analysis.waveform.isEmpty { revealDeck(for: libraryPresentation, deck: deck) }
                     return hydrated
                 }
             }
@@ -1012,7 +1012,7 @@ extension ReplicaModel {
                             pendingNativeWaveforms[deck] = preview
                         }
                     }
-                    revealDeck(for: libraryPresentation)
+                    revealDeck(for: libraryPresentation, deck: deck)
                 }
                 if !workspaceReady {
                     _ = try await service

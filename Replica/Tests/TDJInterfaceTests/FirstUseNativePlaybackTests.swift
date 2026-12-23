@@ -1750,6 +1750,7 @@ func expandedBrowserDismissesImmediatelyAndPendingViewSurvivesHeldTransport(reop
     model.selectedTrackID = entry.id
     model.loadLibraryEntry(entry, deck: .a, revealImmediately: playlist)
     #expect(!model.browserVisible && library.panel.isAtClosedStop && dismissals.value == 1)
+    #expect(model.browserLoadDestination == .a)
     #expect(model.pendingNativeSelection[.a]?.id == provider.item.id)
     #expect(model.loaded[.a] == nil)
     opening.continuation.finish()

@@ -350,14 +350,16 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                      selectionRevision: libraryTrackSelection.revision,
                      layoutRevision: workspace?.layoutRevision)
     }
-    func revealDeck(for presentation: LibraryLoadPresentation?) {
+    func revealDeck(for presentation: LibraryLoadPresentation?, deck: DeckID) {
         guard let presentation, presentation == currentLibraryLoadPresentation() else { return }
         dismissedLibrarySelectionID = selectedTrackID
+        browserLoadDestination = deck
         browserVisible = false
         selectedTrackID = nil
         browserLoadDismissals.send()
     }
     @ObservationIgnored let browserLoadDismissals = PassthroughSubject<Void, Never>()
+    @ObservationIgnored private(set) var browserLoadDestination: DeckID?
     @ObservationIgnored public private(set) var browserPresentationID = UUID()
     @ObservationIgnored let browserPresentationRequests = PassthroughSubject<UUID, Never>()
     @ObservationIgnored let deckPanelShortcuts = PassthroughSubject<(deck: DeckID, panel: DeckPanelShortcut), Never>()
@@ -452,12 +454,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             status = "End the performance before preparing a recording. Prepared tracks remain available in the library."
             return
         }
+        let presentation = currentLibraryLoadPresentation()
         importing = true
         defer { importing = false }
         do {
             adoptLibrary(try await service.importAudio(url: url, configuration: analysisConfiguration))
             let identity = try await Task.detached(priority: .utility) { try AudioAnalyzer.sha256(url: url) }.value
-            load(trackID: identity, deck: deck)
+            loadPreparedTrack(trackID: identity, deck: deck, sourceURL: nil, nativeMetadata: nil,
+                              nativeLoadOwner: nil, libraryPresentation: presentation, revealImmediately: true)
             await flushWrites()
             refreshSuggestions()
         } catch { status = error.localizedDescription }
@@ -2237,7 +2241,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             toTrackID: trackID)
         if nativeLoadOwner == nil {
             publishLoadPresentation()
-            if revealImmediately && !recalling { revealDeck(for: libraryPresentation) }
+            if revealImmediately && !recalling { revealDeck(for: libraryPresentation, deck: deck) }
         }
         if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadIntentInstalled") }
         let previous = playbackLoads
@@ -2360,7 +2364,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 committedPreparations[deck] = current
                 discardUnusedWaveforms()
                 committedTrackIDs[deck] = trackID
-                revealDeck(for: libraryPresentation)
+                revealDeck(for: libraryPresentation, deck: deck)
                 if track.traktorPreparation == nil, let grid = currentGrid ?? track.grid {
                     synchronizeGridCue(trackID: trackID, grid: grid)
                 }

@@ -348,6 +348,7 @@ struct FrontBrowserView: View {
     private func select(_ entry: LibraryBrowserEntry) {
         model.selectedTrackID = entry.id
         selectedEntry = entry
+        layout.showDetail()
     }
     /// Horizontal-only drag in global space, so the moving pane does not change the finger's reading.
     private func horizontalDrag(changed: @escaping (Double) -> Void, ended: @escaping (Double, Double) -> Void)
@@ -794,7 +795,7 @@ extension FrontBrowserView {
                     Spacer(minLength: 0)
                     LoadSlider(tall: true, trackLoaderFeedback: true, phase: { model.controlDisplay[$0].phase },
                                pulse: { model.libraryLoadBeatPulse($0) }) { deck in
-                        if let entry, model.allowsCoverSuggestionLoad(on: deck) { model.loadLibraryEntry(entry, deck: deck, revealImmediately: displayedSection == .playlists) }
+                        if let entry, model.allowsCoverSuggestionLoad(on: deck) { model.loadLibraryEntry(entry, deck: deck, revealImmediately: true) }
                     }.environment(\.loadDeckTargets, loadPair).id(
                         entry?.id
                     ).disabled(entry?.canLoad != true).padding(.leading, 14).protectsFrontDeckSwipe()
@@ -903,7 +904,7 @@ extension FrontBrowserView {
                     ForEach(coverLoadButtons, id: \.self) { deck in
                         Button {
                             guard model.allowsCoverSuggestionLoad(on: deck) else { return }
-                            model.loadLibraryEntry(entry, deck: deck, revealImmediately: displayedSection == .playlists)
+                            model.loadLibraryEntry(entry, deck: deck, revealImmediately: true)
                         } label: {
                             Text("Load \(deck.rawValue.uppercased())").font(.caption.weight(.bold)).frame(
                                 minWidth: 60, minHeight: 44

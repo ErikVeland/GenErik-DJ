@@ -68,8 +68,11 @@ struct RecordingsBrowser: View {
                             RecordingExportButton(model: model, recording: url)
                         }
                         Spacer(minLength: 0)
-                        LoadSlider(tall: true) { deck in Task { await model.loadRecording(url, deck: deck) } }.disabled(
-                            model.importing)
+                        LoadSlider(tall: true, selectionID: url.absoluteString,
+                                   phase: { model.controlDisplay[$0].phase },
+                                   pulse: { model.libraryLoadBeatPulse($0) }) { deck in
+                            Task { await model.loadRecording(url, deck: deck) }
+                        }.disabled(model.importing)
                     }.padding(14).frame(height: 190)
                     Text("Featured Tracks").font(.system(size: 18, weight: .bold)).padding(.horizontal, 14).frame(
                         height: 44)

@@ -511,7 +511,7 @@ struct BrowserView: View {
                     }
                 case .load(let deck):
                     guard let selected = entry(at: selectedIndex() ?? 0) else { continue }
-                    model.loadLibraryEntry(selected, deck: deck, revealImmediately: displayedSection == .playlists)
+                    model.loadLibraryEntry(selected, deck: deck, revealImmediately: true)
                 case .prepare(let top):
                     guard let selected = entry(at: selectedIndex() ?? 0) else { continue }
                     model.enqueue(selected.id, atStart: top)
@@ -1096,7 +1096,7 @@ extension BrowserView {
                 pulse: { model.libraryLoadBeatPulse($0) }
             ) { deck in
                 guard let entry, model.selectedTrackID == entry.id, model.allowsCoverSuggestionLoad(on: deck) else { return }
-                model.loadLibraryEntry(entry, deck: deck, revealImmediately: displayedSection == .playlists)
+                model.loadLibraryEntry(entry, deck: deck, revealImmediately: true)
             }.disabled(entry?.canLoad != true).layoutPriority(1)
         }.padding(.leading, BrowserDetailHeaderLayout.leadingInset)
             .padding(.trailing, BrowserDetailHeaderLayout.trailingInset)
