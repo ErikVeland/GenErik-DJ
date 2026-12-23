@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, scrolling waveform surface.** The native surface stayed mounted through resize and all 12 captures matched. The slowest repeat cue took longer in all four Mac comparisons. Keep the build 429 surface. All 32 loads kept peer audio exact. [R1489](r1489-retained-waveform-surface.md)
+
 **24 December, deck heading during resize.** The eight workspace captures matched. Splitting out the heading increased the worst repeat display gap by 0.07 to 11.45 ms across four matched Mac comparisons. Keep the current heading. All 32 timed loads kept peer audio exact. [R1488](r1488-stable-deck-heading.md)
 
 **24 December, deck resize during dismissal.** Resizing at selection delayed the slowest repeat cue by 5.98 to 19.42 ms compared with deferring the whole close. The separate browser-state update after resize took 3.48 to 9.36 ms. All 48 timed loads kept peer audio exact. [R1487](r1487-isolate-deck-resize.md)
