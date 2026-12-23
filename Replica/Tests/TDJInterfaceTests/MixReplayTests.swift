@@ -54,6 +54,40 @@ private struct ReplaySource: Decodable {
     }
 }
 
+#if os(macOS)
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FULL_DECODE"] == "1"))
+    func privateMixDecodesThroughTheLastFrame() async throws {
+        let fixture = try #require(ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_FIXTURE"])
+        let sources = try JSONDecoder().decode([ReplaySource].self, from: Data(contentsOf: URL(fileURLWithPath: fixture)))
+        try #require(!sources.isEmpty)
+        let blockFrames = 32_768
+        var fileSamples = [Float](repeating: 0, count: blockFrames * 2)
+        var assetSamples = fileSamples
+        for source in sources {
+            try #require(source.url.isFileURL)
+            let opening = try await source.compareOpening()
+            try #require(opening.sameLength && opening.sameOpening)
+            let file = try DecodedAudioSource.file(url: source.url)
+            let asset = try await DecodedAudioSource.asset(url: source.url)
+            try #require(file.frames == source.frames && asset.frames == source.frames)
+            try #require(file.rate == asset.rate && file.channels == asset.channels)
+            for first in stride(from: 0, to: Int(source.frames), by: blockFrames) {
+                try Task.checkCancellation()
+                let count = min(blockFrames, Int(source.frames) - first)
+                try fileSamples.withUnsafeMutableBufferPointer { buffer in
+                    try file.read(first: Int64(first), count: count, into: buffer.baseAddress!)
+                }
+                try assetSamples.withUnsafeMutableBufferPointer { buffer in
+                    try asset.read(first: Int64(first), count: count, into: buffer.baseAddress!)
+                }
+                let same = (0..<(count * 2)).allSatisfy { fileSamples[$0].bitPattern == assetSamples[$0].bitPattern }
+                try #require(same, "The offline decoders disagree in the block starting at frame \(first).")
+            }
+            print("Full local decode frames=\(source.frames) rate=\(file.rate) channels=\(file.channels) matching=true")
+        }
+    }
+#endif
+
 @MainActor private final class ReplayProvider: LocalMusicLibraryProviding, ConcurrentMusicPlaybackSource {
     let started: DispatchSemaphore?
     let temporary: URL?
@@ -1596,6 +1630,7 @@ private enum ReplayBrowserStart: String {
     @MainActor func retainedMixReachesHeadphonesWhilePeerLoopStaysExact() async throws {
         let environment = ProcessInfo.processInfo.environment
         let traceHandoff = environment["TDJ_MIX_REPLAY_TRACE_HANDOFF"] == "1"
+        let verifySavedPreparation = environment["TDJ_MIX_REPLAY_VERIFY_SAVED_PREPARATION"] == "1"
         let fixture = try #require(environment["TDJ_MIX_REPLAY_FIXTURE"])
         let sources = try JSONDecoder().decode([ReplaySource].self, from: Data(contentsOf: URL(fileURLWithPath: fixture)))
         let mix = try #require(sources.first { $0.frames > 100_000_000 })
@@ -1608,6 +1643,7 @@ private enum ReplayBrowserStart: String {
         try #require(delay >= 0)
         let registrationWait = try environment["TDJ_MIX_REPLAY_REGISTRATION_WAIT_MS"].map { try #require(Int($0)) }
         if let registrationWait { try #require((0...30_000).contains(registrationWait)) }
+        if verifySavedPreparation { try #require(registrationWait == nil) }
         let mainPauseMS = try environment["TDJ_MIX_REPLAY_MAIN_PAUSE_MS"].map { try #require(Int($0)) }
         if let mainPauseMS {
             try #require((0...30_000).contains(mainPauseMS) && registrationWait == nil && delay == 0)
@@ -1796,6 +1832,36 @@ private enum ReplayBrowserStart: String {
             let committed = try #require(trace.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             let resolved = try #require(trace.stages.first { $0.name == "sourceResolved" }?.uptimeSeconds)
             try #require(output.time >= committed && committed >= play)
+            if verifySavedPreparation {
+                let saved = try await store.hydrateAsync(savedTrack)
+                let cached = try JSONDecoder().decode(ArrangementCache.self,
+                    from: Data(contentsOf: trial.arrangementURL(saved.id)))
+                await trial.flushWaveforms()
+                await trial.prepareArrangement(deck: .a)
+                let loaded = try #require(trial.track(.a))
+                let deep = try #require(loaded.analysis.deepBeatAnalysis)
+                let identity = AnalysisAudioIdentity(saved.analysis)
+                try deep.validate(matching: saved.analysis)
+                try #require(deep.audio == identity && deep.profile == .current)
+                try #require(deep.coveredFrames == saved.analysis.frameCount && deep == saved.analysis.deepBeatAnalysis)
+                try #require(loaded.analysis.acceptedDeepBeatAnalysis == saved.analysis.acceptedDeepBeatAnalysis)
+                try #require(loaded.id == saved.id && AnalysisAudioIdentity(loaded.analysis) == identity)
+                try #require(loaded.grid == saved.grid && trial.grid(.a) == saved.grid)
+                try #require(loaded.key == saved.key && loaded.preparation.correctedKey == saved.preparation.correctedKey)
+                try #require(loaded.analysis.waveformDecodedFrames == nil && !saved.analysis.waveform.isEmpty)
+                try #require(loaded.analysis.waveform == saved.analysis.waveform)
+                let source = try #require(loaded.arrangementSource)
+                let arrangement = try #require(trial.arrangements[source])
+                try #require(trial.arrangementVersions[source] == MusicalStructureAnalyzer.version)
+                try #require(arrangement == cached.arrangement && !arrangement.sections.isEmpty)
+                let cues = try #require(trial.performance.cues[loaded.id])
+                let actionable = cues.values.filter { $0.category != .grid && $0.fits(before: Double(mix.frames)) }
+                try #require(!actionable.isEmpty)
+                print("Saved preparation while playing pass=\(pass) rhythmFrames=\(deep.coveredFrames) "
+                    + "acceptedRhythm=\(loaded.analysis.acceptedDeepBeatAnalysis != nil) "
+                    + "grid=\(loaded.grid != nil) key=\(loaded.key != nil) "
+                    + "waveform=\(loaded.analysis.waveform.count) sections=\(arrangement.sections.count) cues=\(actionable.count)")
+            }
             if let mainPause, let mainPauseMS {
                 let provider = try #require(trace.stages.first { $0.name == "providerRequested" })
                 let preview = try #require(trace.stages.first { $0.name == "previewReady" })
@@ -1886,7 +1952,7 @@ private enum ReplayBrowserStart: String {
         for model in [trial, control] {
             let counts = model.playback.core.streamingSummary()
             #expect(counts.sourceReadMisses == 0 && counts.missingOutputFrames == 0 && counts.ioErrors == 0)
-            if registrationWait != nil || mainPauseMS != nil {
+            if registrationWait != nil || mainPauseMS != nil || verifySavedPreparation {
                 print("First output streaming readMisses=\(counts.sourceReadMisses) "
                     + "missingFrames=\(counts.missingOutputFrames) ioErrors=\(counts.ioErrors)")
             }

@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, offline Music playback.** The private mix and peer decoded bit for bit through their final frames with networking denied. The mix reached headphones with its saved preparation and eight usable cues. All 99 saved priority-crate registrations reopened preparation in a separate replay. [R1438](r1438-offline-music-playback.md)
+
 **23 December, open utility controls.** Giving the open controls their own view reduced late handoff cues from ten to five. The first cue after selection took longer in both closed-browser pairs. Keep the current utility pane. [R1437](r1437-utility-control-view.md)
 
 **23 December, deck utility strip.** Retaining the closed strip removed five new workspace layers from each handoff pass. Later cue misses fell from 12 to six. The first early cue took longer in three of four closed-browser pairs. Keep the current strip. [R1436](r1436-deck-utility-strip.md)
