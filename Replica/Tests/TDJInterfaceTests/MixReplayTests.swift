@@ -412,21 +412,70 @@ private final class ReplayRead: @unchecked Sendable {
     }
 
     @MainActor private final class ReplayHostLayoutProbe {
+        private struct LayerChange {
+            let kind: String
+            let type: String
+            let bounds: CGRect
+            let hidden: Bool
+        }
+
+        private struct LayerPass {
+            let index: Int
+            let root: CGRect
+            let flipped: Bool
+            let changes: [LayerChange]
+        }
+
         private var passes: [(start: Double, end: Double, cpu: UInt64)] = []
         private var recording = false
+        private let samplesLayers = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_LAYER_INVENTORY"] == "1"
+        private var priorLayers: Set<ObjectIdentifier> = []
+        private var layerPasses: [LayerPass] = []
 
-        func begin() {
+        func begin(layers: CALayer?) {
             passes.removeAll(keepingCapacity: true)
+            priorLayers.removeAll(keepingCapacity: true)
+            layerPasses.removeAll(keepingCapacity: true)
+            if let layers, samplesLayers { sample(layers, baseline: true) }
             recording = true
         }
 
-        func measure(_ layout: () -> Void) {
+        func measure(_ layout: () -> Void, layers: () -> CALayer?) {
             guard recording else { return layout() }
             let start = ProcessInfo.processInfo.systemUptime
             let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             layout()
             let spent = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu
             passes.append((start, ProcessInfo.processInfo.systemUptime, spent))
+            if let root = samplesLayers ? layers() : nil { sample(root, baseline: false) }
+        }
+
+        /**
+         * Records model-layer activity at the end of layout. The replay reports it separately from timing.
+         */
+        private func sample(_ root: CALayer, baseline: Bool) {
+            var remaining = [(root, false)]
+            var present: Set<ObjectIdentifier> = []
+            var changes: [LayerChange] = []
+            while let (layer, parentHidden) = remaining.popLast() {
+                let identity = ObjectIdentifier(layer)
+                present.insert(identity)
+                let hidden = parentHidden || layer.isHidden || layer.opacity == 0
+                for child in layer.sublayers ?? [] { remaining.append((child, hidden)) }
+                guard !baseline else { continue }
+                let created = !priorLayers.contains(identity)
+                let dirty = layer.needsDisplay()
+                guard created || dirty else { continue }
+                let kind = created ? (dirty ? "newDirty" : "new") : "dirty"
+                changes.append(.init(
+                    kind: kind, type: String(describing: type(of: layer)),
+                    bounds: root.convert(layer.bounds, from: layer), hidden: hidden))
+            }
+            priorLayers = present
+            if !baseline {
+                layerPasses.append(.init(index: passes.count - 1, root: root.bounds,
+                                         flipped: root.isGeometryFlipped, changes: changes))
+            }
         }
 
         func report(from start: Double, through end: Double, load: Int) throws {
@@ -437,6 +486,18 @@ private final class ReplayRead: @unchecked Sendable {
                 print("Mac host layout load=\(load) atMS=\((pass.start - start) * 1000) "
                     + "endMS=\((pass.end - start) * 1000) cpuNS=\(pass.cpu)")
             }
+            if samplesLayers { try #require(!layerPasses.isEmpty) }
+            for sample in layerPasses {
+                let pass = passes[sample.index]
+                guard pass.start >= start, pass.end <= end else { continue }
+                print("Mac layer pass load=\(load) index=\(sample.index) atMS=\((pass.end - start) * 1000) "
+                    + "rootWidth=\(sample.root.width) rootHeight=\(sample.root.height) flipped=\(sample.flipped)")
+                for change in sample.changes {
+                    let bounds = change.bounds.offsetBy(dx: -sample.root.minX, dy: -sample.root.minY)
+                    print("Mac layer change kind=\(change.kind) type=\(change.type) hidden=\(change.hidden) "
+                        + "x=\(bounds.minX) y=\(bounds.minY) width=\(bounds.width) height=\(bounds.height)")
+                }
+            }
         }
     }
 
@@ -445,7 +506,7 @@ private final class ReplayRead: @unchecked Sendable {
 
         override func layout() {
             guard let probe else { return super.layout() }
-            probe.measure { super.layout() }
+            probe.measure({ super.layout() }, layers: { layer })
         }
     }
 
@@ -2442,7 +2503,7 @@ private enum ReplayBrowserStart: String {
                     }
                 } : nil
                 defer { refresh?.cancel() }
-                layoutProbe?.begin()
+                layoutProbe?.begin(layers: window?.contentView?.layer)
                 if let cueAfterCommitMS, let cue {
                     cue.arm(model: model, after: .transportCommitted, offsetMS: cueAfterCommitMS)
                 } else if let cueAfterDeckRequestMS, let cue {

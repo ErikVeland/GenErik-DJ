@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, Music handoff layers.** The first hotcue row adds nine backing layers before transport. A partly open browser also marks 14 dock layers for display before the first callback. The dock count holds with pads disabled. [R1430](r1430-handoff-layer-activity.md)
+
 **23 December, Music transport handoff.** The trial starts transport sooner and shifts the wait to the asset worker return. All eight closed-browser cues tied to the deck request missed the deadline. Keep the current task order. [R1429](r1429-music-transport-task.md)
 
 **23 December, registration handoff trace.** Snapshot adoption took at most 0.22 ms. SwiftUI graph and layer work accounted for most samples from the deck request to the transport request. [R1428](r1428-registration-handoff-profile.md)
