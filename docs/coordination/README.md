@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, waveform resize.** Reusing prepared strips kept the waveform visible through a height change. The first early headphone buffer took longer in all four pairs. Keep the current renderer. [R1442](r1442-raster-height-transition.md)
+
 **23 December, scrolling waveform replay.** The Mac replay now exercises the tablet raster renderer and its frame clock. All 33 private loads kept peer audio exact. All 32 paired loads missed the early headphone cue limit. [R1441](r1441-scrolling-waveform-replay.md)
 
 **23 December, sustained Music handoff.** All 512 Mac loads restored the full mix waveform. The peer loop matched 25.9 million stereo frames, and the median physical footprint fell from 470.77 to 444.08 MiB. All early headphone cues missed 16.67 ms. [R1440](r1440-sustained-clocked-replay.md)
