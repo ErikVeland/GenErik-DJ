@@ -83,8 +83,10 @@ extension PlaybackController: LiveStemPlayback {}
             return
         }
         guard self.deck == nil, mode != .mix else { return }
-        guard let snapshot = core.snapshot(), snapshot.a.phase == .playing, snapshot.b.phase == .playing else {
-            status = "Play decks A and B"
+        guard let snapshot = core.snapshot(), snapshot[deck].phase != .empty,
+            snapshot[deck].phase != .ended, snapshot[deck].generation != 0
+        else {
+            status = "Load a track"
             return
         }
         guard let asset = core.asset(generation: snapshot[deck].generation), !asset.hasStems,
@@ -178,7 +180,8 @@ extension PlaybackController: LiveStemPlayback {}
         let thermal = ProcessInfo.processInfo.thermalState
         guard thermal != .serious && thermal != .critical,
             let snapshot = core.snapshot(), snapshot[deck].generation == generation,
-            snapshot.a.phase.active, snapshot.b.phase.active
+            snapshot[deck].phase != .empty, snapshot[deck].phase != .ended,
+            snapshot[deck].sourceFrame.isFinite
         else { throw CancellationError() }
         return UInt64(max(0, snapshot[deck].sourceFrame))
     }

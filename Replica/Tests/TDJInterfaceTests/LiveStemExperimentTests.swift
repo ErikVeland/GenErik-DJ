@@ -56,6 +56,31 @@ private struct PreparedStemSeparator: LiveVocalSeparating {
     #expect(!experiment.canSelect(.vocal, deck: .a))
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
+func liveStemsPrepareWithOnlyOneLoadedDeck(playing: Bool) async throws {
+    let playback = try LiveStemTestPlayback()
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.2, count: 44_100 * 2), sampleRate: 44_100)
+    let generation = try playback.core.load(asset, deck: .a, grid: nil, synced: false, keylock: false)
+    if playing { try playback.core.play(deck: .a, generation: generation) }
+    _ = playback.core.renderOffline(frames: 512)
+    let before = try #require(playback.core.snapshot())
+    #expect(before.b.phase == .empty)
+    let experiment = LiveStemExperiment(makeSeparator: { PreparedStemSeparator() })
+    experiment.setEnabled(true, playback: playback)
+    experiment.select(.vocal, deck: .a, playback: playback)
+    for _ in 0..<1000 {
+        if !experiment.isSeparating { break }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(experiment.end > experiment.first)
+    #expect(experiment.mode == .vocal)
+    #expect(experiment.isCovered(in: playback.core.snapshot()))
+    let after = try #require(playback.core.snapshot())
+    #expect(after.a.generation == generation && after.a.phase == before.a.phase)
+    #expect(after.a.sourceFrame == before.a.sourceFrame)
+    #expect(after.b.phase == .empty)
+}
+
 @Test(.timeLimit(.minutes(1)), arguments: [true, false]) @MainActor
 func liveStemsCancelPreparationAndPreservePlayback(disableSetting: Bool) async throws {
     let playback = try liveStemPlayback()
