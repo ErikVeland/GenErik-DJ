@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, held Music reply.** The private mix replay kept the playing deck sample-exact during a 13.25-second source wait. The early headphone cue still missed its deadline. The reported freeze and physical acceptance remain open. [R1470](r1470-long-music-source-wait.md)
+
 **23 December, local Flex and browser candidate.** The reviewed Q transition now retains the source cursor and eases to the next bar. Saved analysis coverage and live progress remain separate; Resume asks before ending a performance. 78 interface tests and 13 focused native transport tests passed before merging the other Mac's saved-waveform reload work. [R1469 local](r1469-local-flex-browser-analysis.md).
 
 **23 December, cover recommendation reconciliation (R1236-cover).** The tapped cover supplies the reference track. The browser targets the idle deck of the pair. If both decks play or have queued starts, the cover opens the regular browser. Four focused native Mac tests passed against the combined R1444 source, including both deck orders and both recall conditions. R1445 was documentation-only. Physical iPad acceptance remains open.
