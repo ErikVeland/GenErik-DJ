@@ -379,6 +379,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         dismissedLibrarySelectionID = selectedTrackID
         browserLoadDestination = deck
         browserVisible = false
+        // Close the retained tablet panel before releasing search focus. A keyboard
+        // viewport update must not be able to restore the previous open extent.
+        if let workspace = activeLibraryWorkspace, !workspace.isAtClosedStop {
+            workspace.panel.setPresented(false)
+        }
         selectedTrackID = nil
         browserLoadDismissals.send()
     }

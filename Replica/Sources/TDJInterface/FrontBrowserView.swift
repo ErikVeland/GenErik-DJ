@@ -465,7 +465,9 @@ extension FrontBrowserView {
             }.accessibilityLabel("Return to decks")
         }.font(.subheadline.weight(.semibold)).foregroundStyle(PerformancePalette.text).padding(.horizontal, 12)
             .padding(.vertical, 4).background(PerformancePalette.panel).simultaneousGesture(libraryHeaderSwipe)
+            .onReceive(model.browserLoadDismissals) { searchFocused = false }
             .onChange(of: model.browserVisible) { _, visible in if !visible { searchFocused = false } }
+            .onDisappear { searchFocused = false }
     }
 
     fileprivate var listTabs: some View {

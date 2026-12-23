@@ -6,12 +6,19 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 144.83,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "reportedUTC": "2026-12-23T11:56:05+00:00",
+      "request": "R1477-search (local)",
+      "report": "Loading after search leaves keyboard open; manual dismissal leaves the browser in the lower third. Dismiss both on load.",
+      "status": "open"
+    }
+  ],
   "log": "TestBuilds/ipad/build-425.log",
   "build": 425,
   "app": "TestBuilds/ipad/425/GenErikDJ.app",
   "appSHA256": "9be457d6f020ead897f1e5988a246260c12c515d5a126cf3d47d544998f702a5",
-  "state": "ready",
+  "state": "testing",
   "createdUTC": "2026-12-23T10:05:39.794427+00:00",
   "debugSymbols": {
     "path": "TestBuilds/ipad/425/GenErikDJ.app.dSYM",
@@ -19,5 +26,7 @@
     "uuids": {
       "arm64": "DBF2960F-8D83-348E-8CA3-A9A3CCA696C2"
     }
-  }
+  },
+  "installedUTC": "2026-12-23T11:54:00+00:00",
+  "launchVerification": "Device readback confirmed 2.0.0 (425); launch accepted by iPadOS."
 }

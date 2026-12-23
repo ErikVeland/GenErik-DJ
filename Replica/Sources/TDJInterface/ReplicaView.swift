@@ -520,9 +520,6 @@ private let surface = PerformancePalette.panel
                                 browserPresentationID = request
                                 library.panel.present(fullyExpanded: model.browserPresentationExpands)
                                 model.browserVisible = library.panel.extent > 0
-                            }.onReceive(model.browserLoadDismissals) {
-                                // Close in the same update that publishes the pending deck.
-                                if skipLivePanelAnimation, !model.browserVisible { library.panel.setPresented(false) }
                             }.onChange(of: model.browserVisible) { _, visible in
                                 if visible || library.panel.extent > 0 || library.panel.isDragging {
                                     library.panel.setPresented(visible)

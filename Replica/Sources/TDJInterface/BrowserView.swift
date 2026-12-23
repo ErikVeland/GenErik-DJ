@@ -677,8 +677,6 @@ extension BrowserView {
                 HStack(spacing: 4) {
                     LibraryDeckBadge(model: model, deck: rowLoadTargets.upper, showsPlayback: model.browserVisible)
                     LibraryDeckBadge(model: model, deck: rowLoadTargets.lower, showsPlayback: model.browserVisible)
-                }.onChange(of: model.browserVisible) { _, visible in
-                    if !visible { searchFocused = false }
                 }
             }
             Button(selecting ? "Done" : "Edit") {
@@ -696,8 +694,15 @@ extension BrowserView {
                 LinearGradient(
                     colors: [PerformancePalette.frame, PerformancePalette.panel], startPoint: .top, endPoint: .bottom)
             ).contentShape(Rectangle()).simultaneousGesture(libraryHeaderSwipe)
+            .onReceive(model.browserLoadDismissals) { searchFocused = false }
+            .onChange(of: model.browserVisible) { _, visible in
+                if !visible { searchFocused = false }
+            }
             .onChange(of: headerTouched) { _, touched in if !touched { cancelHeaderPull() } }
-            .onDisappear(perform: cancelHeaderPull)
+            .onDisappear {
+                searchFocused = false
+                cancelHeaderPull()
+            }
             .accessibilityAction(named: "Close songs") { model.browserVisible = false }
     }
 

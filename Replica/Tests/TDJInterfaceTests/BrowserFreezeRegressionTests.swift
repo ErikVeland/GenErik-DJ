@@ -526,3 +526,40 @@ func browserDragPublishesOnlyHeightChanges(towardClosed: Bool) throws {
     #expect(panel.extent == panel.maximumExtent)
     await model.finishForShutdown()
 }
+
+
+@Test @MainActor func searchLoadClosesRetainedPanelBeforeKeyboardViewportChanges() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = WorkspaceLibrary()
+    model.activeLibraryWorkspace = library
+    // Search keyboard consumes the lower part of the tablet workspace.
+    library.panel.updateViewport(width: 1112, height: 430, presented: false)
+    model.showLibrary(fullyExpanded: true)
+    library.panel.present(fullyExpanded: true)
+    let selected = try #require(model.library.tracks.last)
+    model.selectedTrackID = selected.id
+    let dismissals = BrowserFreezeCounter()
+    let subscription = model.browserLoadDismissals.sink {
+        MainActor.assumeIsolated {
+            dismissals.increment()
+            #expect(!model.browserVisible)
+            #expect(library.isAtClosedStop)
+            // Simulate the resize callback during release of search focus.
+            library.panel.updateViewport(width: 1112, height: 774, presented: model.browserVisible)
+            model.browserVisible = library.panel.extent > 0
+        }
+    }
+    defer { subscription.cancel() }
+    model.loadLibraryEntry(.init(track: selected), deck: .b, revealImmediately: true)
+    #expect(dismissals.value == 1)
+    #expect(library.panel.extent == 0)
+    #expect(!model.browserVisible)
+    #expect(model.browserLoadDestination == .b)
+    #expect(model.selectedTrackID == nil)
+    // A deliberate reopen after the load must still work.
+    model.showLibrary(fullyExpanded: true)
+    library.panel.present(fullyExpanded: true)
+    #expect(model.browserVisible && library.panel.extent == library.panel.maximumExtent)
+    await model.finishForShutdown()
+}
