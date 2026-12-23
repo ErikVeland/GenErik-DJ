@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, playing waveform after browser dismissal.** The mounted slider restored four original closed-height strips. The worst repeat display gap fell in three of four pairs. All 32 timed loads kept the peer audio exact. The early cue deadline and physical A10X response remain open. [R1460](r1460-exact-height-waveform-reuse.md)
+
 **23 December, browser height at slider release.** The fully expanded start shortened the worst repeat display gap by 11 to 14 ms. It also showed the first full waveform sooner in both run orders. All 16 timed loads kept peer audio exact. [R1459](r1459-slider-layout-profile.md)
 
 **23 December, mounted Load slider replay.** The private mix now loads through the browser slider in the Mac replay. The gesture reached model selection within 0.82 ms on build 421 source. All 18 loads kept peer audio exact. [R1458](r1458-browser-slider-replay.md)

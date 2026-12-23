@@ -166,6 +166,7 @@ private struct WaveformTileOffset: ViewModifier {
         ZStack {
             ScrollingWaveformArtwork(track: track, grid: tileGrid, map: tileGrid == nil ? nil : map,
                                      band: band, sections: showsSectionColours ? sections : [], tile: tile, loopStart: loop?.start,
+                                     keepsPreviousHeight: position.playingGeneration != nil,
                                      size: CGSize(width: tileWidth, height: size.height))
                 .equatable().frame(width: tileWidth, height: size.height)
                 .environment(\.waveformCenter, center)
@@ -231,6 +232,7 @@ private struct WaveformTileOffset: ViewModifier {
     let sections: [ArrangementSection]
     let tile: ScrollingWaveformTile
     let loopStart: Double?
+    let keepsPreviousHeight: Bool
     let size: CGSize
     @Environment(\.displayScale) private var displayScale
     @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
@@ -241,7 +243,8 @@ private struct WaveformTileOffset: ViewModifier {
             && lhs.track.analysis.waveformDecodedFrames == rhs.track.analysis.waveformDecodedFrames
             && lhs.band?.maximum == rhs.band?.maximum && lhs.band?.frameCount == rhs.band?.frameCount
             && lhs.sections == rhs.sections && lhs.grid == rhs.grid && lhs.map == rhs.map && lhs.size == rhs.size
-            && lhs.loopStart == rhs.loopStart && lhs.tile.index == rhs.tile.index && lhs.tile.span == rhs.tile.span
+            && lhs.loopStart == rhs.loopStart && lhs.keepsPreviousHeight == rhs.keepsPreviousHeight
+            && lhs.tile.index == rhs.tile.index && lhs.tile.span == rhs.tile.span
     }
 
     var body: some View {
@@ -250,7 +253,8 @@ private struct WaveformTileOffset: ViewModifier {
         let configuration = WaveformRasterWindow.Configuration(
             analysis: WaveformIndexKey(track), decodedFrames: analysis.waveformDecodedFrames,
             bandMaximum: usableBand?.maximum, sections: sections, size: size, scale: max(1, displayScale), span: tile.span)
-        let request = WaveformRasterWindow.Request(configuration: configuration, index: tile.index, loopStart: loopStart)
+        let request = WaveformRasterWindow.Request(configuration: configuration, index: tile.index, loopStart: loopStart,
+                                                   keepsPreviousHeight: keepsPreviousHeight)
         let strip = WaveformRasterStripLayout(tile: tile, tileSize: size, scale: configuration.scale)
         ZStack {
             if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: configuration) {
@@ -271,10 +275,15 @@ private struct WaveformTileOffset: ViewModifier {
                     .equatable().modifier(WaveformTileOffset(tile: tile, width: size.width))
             }
         }.allowsHitTesting(false).accessibilityHidden(true)
+            #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                cache.discardPreviousHeight()
+            }
+            #endif
             .task(id: request, priority: .utility) {
                 guard snapshotIndexes.isEmpty else { return }
                 let window = tile.preparationWindow(loopStart: loopStart)
-                cache.retain(window, configuration: configuration)
+                cache.retain(window, configuration: configuration, keepsPreviousHeight: keepsPreviousHeight)
                 let source = await WaveformRasterSource.prepare(track: track, band: usableBand, sections: sections)
                 for candidate in window {
                     guard !Task.isCancelled else { return }

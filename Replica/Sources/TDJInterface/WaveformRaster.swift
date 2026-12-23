@@ -193,36 +193,71 @@ struct WaveformRasterWindow {
         let decodedFrames: Int64?
         let bandMaximum: BandWaveform.Bin?
         let sections: [ArrangementSection]
-        let size: CGSize
+        var size: CGSize
         let scale: Double
         let span: Double
+
+        func matchesExceptHeight(_ other: Self) -> Bool {
+            var resized = other
+            resized.size.height = size.height
+            return resized == self
+        }
     }
 
     struct Request: Equatable {
         let configuration: Configuration
         let index: Double
         let loopStart: Double?
+        let keepsPreviousHeight: Bool
     }
 
+    private static let previousHeightBudget = 8 * 1024 * 1024
     private var configuration: Configuration?
     private var images: [Double: CGImage] = [:]
     private var retainedIndices: Set<Double> = []
+    private var previousHeight: (configuration: Configuration, images: [Double: CGImage])?
 
     func image(for tile: ScrollingWaveformTile, configuration: Configuration) -> CGImage? {
-        guard configuration == self.configuration else { return nil }
-        return images[tile.index]
+        if configuration == self.configuration { return images[tile.index] }
+        guard let previousHeight, previousHeight.configuration == configuration else { return nil }
+        return previousHeight.images[tile.index]
     }
 
     func coversViewport(of tile: ScrollingWaveformTile, configuration: Configuration) -> Bool {
-        configuration == self.configuration && tile.visibleStrips.allSatisfy { images[$0.index] != nil }
+        tile.visibleStrips.allSatisfy { image(for: $0, configuration: configuration) != nil }
     }
 
-    mutating func retain(_ tiles: [ScrollingWaveformTile], configuration: Configuration) {
-        if self.configuration != configuration { images.removeAll(keepingCapacity: true) }
+    mutating func retain(_ tiles: [ScrollingWaveformTile], configuration: Configuration, keepsPreviousHeight: Bool = false) {
+        if !keepsPreviousHeight { discardPreviousHeight() }
+        if self.configuration != configuration {
+            let saved = previousHeight
+            let restored = saved.flatMap { $0.configuration == configuration ? $0.images : nil }
+            previousHeight = nil
+            if keepsPreviousHeight, let previous = self.configuration, previous.matchesExceptHeight(configuration) {
+                // Keep the visible strips first and use any remaining space for lookahead.
+                var retained: [Double: CGImage] = [:]
+                var remainingBytes = Self.previousHeightBudget
+                for tile in tiles {
+                    guard let image = images[tile.index] else { continue }
+                    let bytes = image.bytesPerRow * image.height
+                    guard bytes <= remainingBytes else { break }
+                    retained[tile.index] = image
+                    remainingBytes -= bytes
+                }
+                if !retained.isEmpty {
+                    previousHeight = (previous, retained)
+                } else if let saved, saved.configuration != configuration {
+                    previousHeight = saved
+                }
+            }
+            images = restored ?? [:]
+        }
         self.configuration = configuration
         retainedIndices = Set(tiles.map(\.index))
         images = images.filter { retainedIndices.contains($0.key) }
     }
+
+    mutating func discardPreviousHeight() { previousHeight = nil }
 
     mutating func store(_ image: CGImage, for tile: ScrollingWaveformTile, configuration: Configuration) {
         guard self.configuration == configuration, retainedIndices.contains(tile.index) else { return }
