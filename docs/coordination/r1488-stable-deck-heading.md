@@ -46,3 +46,11 @@ Six Release tests passed for raster reuse, browser dismissal, load ownership and
 Keep the current heading. The trial covered the source before the native loader-direction change that went into build 429. That build awaits physical confirmation of the Deck A fix. The resize cost, cue deadline and reported freeze remain open. [Build 429](../testing/builds/429.json)
 
 `TestBuilds/r1488` contains the rejected patch, executable digests, captures, profiles and replay logs. The repository check reports the same ten historical archive links as the baseline.
+
+## Build 429 Mac baseline
+
+The next baseline uses `3004a4f5`, which has the same application and test source as signed build 429. Six focused Release tests passed across 13 cases. They cover off-centre travel in both directions, keyboard resize, stale selection, leaving cover recommendations for the ordinary library and protection of an active deck. [Build 429](../testing/builds/429.json)
+
+Deck A accepted the mounted Load gesture on all eight offline private mix attempts. Each load restored all 388,443 waveform bins, 168 sections and eight cues. The Deck B loop matched 2,128,384 stereo frames with zero streaming faults. The slowest cue reached the headphone signal in 45.04 ms with the Music reply held and 57.13 ms with the immediate reply. All eight exceeded 16.67 ms.
+
+The AppKit gesture and native-contact tests establish a fresh Mac baseline. Physical Deck A load acceptance remains open. The frozen executable, source reference, settings and raw logs are in `TestBuilds/r1488/build-429`.
