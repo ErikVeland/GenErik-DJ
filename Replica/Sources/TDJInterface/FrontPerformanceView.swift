@@ -55,7 +55,8 @@ import TDJCore
                 FrontBrowserView(
                     model: model, importAudio: importAudio, linkCollection: linkCollection, requestedTab: requestedTab,
                     navigationID: browserRequest, destinationDeck: activeDeck, fourDecks: fourDecks
-                ).environment(\.touchSurfaceInterruption, browser.contactID).frame(
+                ).environment(\.browserArtworkModel, model)
+                    .environment(\.touchSurfaceInterruption, browser.contactID).frame(
                     width: layout.library.width, height: layout.library.height, alignment: .top
                 ).clipped().allowsHitTesting(browser.acceptsContentInput).disabled(!browser.acceptsContentInput)
                     .accessibilityHidden(!browser.acceptsContentInput)

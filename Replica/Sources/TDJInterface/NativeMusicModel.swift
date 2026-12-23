@@ -888,6 +888,7 @@ extension ReplicaModel {
             return nil
         }
         if !recalling { interruptDeckRecall(replacing: deck) }
+        pauseBrowserArtwork()
         cancelNativeMusicAnalysis()
         cancelNativeMusicLoad(deck: deck)
         cancelDeckLoadIntent(deck: deck)

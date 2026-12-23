@@ -100,7 +100,7 @@ private let surface = PerformancePalette.panel
                     model.browserVisible = false
                 }
             }
-        )
+        ).environment(\.browserArtworkModel, model)
     }
 }
 

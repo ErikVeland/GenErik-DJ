@@ -961,6 +961,9 @@ extension BrowserView {
                             if let projection, projection.entries.indices.contains(index) {
                                 let entry = projection.entries[index]
                                 projectedSongRow(entry, version: projection.version).padding(.bottom, 1).id(entry.id)
+                                    .onAppear {
+                                        if index % 8 == 0 { model.warmBrowserArtwork(entries: projection.entries, around: index) }
+                                    }
                             } else {
                                 Color.clear.frame(height: LibraryBrowserRowWindow.rowHeight)
                             }
@@ -1019,6 +1022,9 @@ extension BrowserView {
             count: projection.entries.count, rowHeight: LibraryBrowserRowWindow.rowHeight,
             projection: projection.version, revision: options, reset: projectionToken, restoredRow: restore,
             revealRow: reveal, onTop: { index in
+                if self.projection?.version == projection.version {
+                    model.warmBrowserArtwork(entries: projection.entries, around: index)
+                }
                 guard displayedRequest == request, let playlist, playlist == displayedRequest?.playlistScrollID,
                       self.projection?.version == projection.version,
                       projection.entries.indices.contains(index) else { return }

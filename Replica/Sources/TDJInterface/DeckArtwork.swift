@@ -46,6 +46,7 @@ struct DeckArtwork: View {
         self.placeholderSize = placeholderSize
     }
     @State private var thumbnail: ArtworkThumbnail?
+    @Environment(\.browserArtworkModel) private var browserModel
     var body: some View {
         Group {
             if let thumbnail, thumbnail.source == source {
@@ -57,9 +58,30 @@ struct DeckArtwork: View {
         }.task(id: source) {
             thumbnail = nil
             guard let source else { return }
-            let loaded = await ArtworkThumbnails.shared.load(source)
+            let cache = ArtworkThumbnails.shared
+            let loaded = await cache.load(source)
             guard !Task.isCancelled else { return }
             thumbnail = loaded
+            guard loaded == nil, let browserModel else { return }
+            // A visible placeholder can recover without requiring the user to leave this row.
+            for delay in [3, 20] {
+                do {
+                    try await Task.sleep(for: .seconds(delay))
+                    while !browserModel.canWarmBrowserArtwork {
+                        guard browserModel.browserVisible else { return }
+                        if let cached = await cache.cached(source) {
+                            thumbnail = cached
+                            return
+                        }
+                        try await Task.sleep(for: .milliseconds(500))
+                    }
+                    try Task.checkCancellation()
+                    guard let gate = browserModel.browserArtworkReadPermission() else { continue }
+                    let result = await cache.warm(source, whenIdle: gate)
+                    try Task.checkCancellation()
+                    if let result { thumbnail = result; return }
+                } catch { return }
+            }
         }
     }
 }
@@ -91,6 +113,7 @@ actor ArtworkThumbnails {
     private struct Read {
         let demand: ReadDemand
         let task: Task<ArtworkThumbnail?, Never>
+        let optional: Bool
     }
     private var pending: [ArtworkSource: Read] = [:]
     var pendingCount: Int { pending.count }
@@ -102,41 +125,60 @@ actor ArtworkThumbnails {
         private struct State {
             var readers = 1
             var started = false
+            var foreground: Bool
         }
-        private let state = OSAllocatedUnfairLock(initialState: State())
+        private let state: OSAllocatedUnfairLock<State>
+        init(foreground: Bool) { state = .init(initialState: .init(foreground: foreground)) }
 
-        func join() -> Bool {
+        func join(foreground: Bool) -> Bool {
             state.withLock {
                 guard $0.readers > 0 else { return false }
                 $0.readers += 1
+                $0.foreground = $0.foreground || foreground
                 return true
             }
         }
 
         func leave() {
             state.withLock {
-                if !$0.started { $0.readers -= 1 }
+                if !$0.started || !$0.foreground { $0.readers -= 1 }
             }
         }
 
-        func start() -> Bool {
+        func start(allowed: Bool) -> Bool {
             state.withLock {
-                guard $0.readers > 0 else { return false }
+                guard $0.readers > 0, $0.foreground || allowed else { return false }
                 $0.started = true
                 return true
             }
         }
+
+        func mayContinue(allowed: Bool) -> Bool {
+            state.withLock { $0.foreground || ($0.readers > 0 && allowed) }
+        }
     }
 
+    func cached(_ source: ArtworkSource) -> ArtworkThumbnail? { cache[source] }
     func load(_ url: URL) async -> ArtworkThumbnail? { await load(ArtworkSource(file: url)) }
     func load(_ source: ArtworkSource) async -> ArtworkThumbnail? {
+        await read(source, gate: nil)
+    }
+
+    /// A speculative read never displaces a queued visible read or starts under transport load.
+    func warm(_ source: ArtworkSource, whenIdle: @escaping @Sendable () -> Bool) async -> ArtworkThumbnail? {
+        if let cached = cache[source] { return cached }
+        guard whenIdle(), pending[source] == nil else { return nil }
+        return await read(source, gate: whenIdle)
+    }
+
+    private func read(_ source: ArtworkSource, gate: (@Sendable () -> Bool)?) async -> ArtworkThumbnail? {
         if let cached = cache[source] { return cached }
         guard !Task.isCancelled else { return nil }
         let read: Read
-        if let existing = pending[source], existing.demand.join() {
+        if let existing = pending[source], existing.demand.join(foreground: gate == nil) {
             read = existing
         } else {
-            read = startRead(source)
+            read = startRead(source, gate: gate)
             pending[source] = read
         }
         let result = await withTaskCancellationHandler {
@@ -144,24 +186,29 @@ actor ArtworkThumbnails {
         } onCancel: {
             read.demand.leave()
         }
-        guard pending[source]?.demand === read.demand else { return result }
-        pending[source] = nil
-        if let result {
-            cache[source] = result
-            order.append(source)
-            if order.count > capacity { cache[order.removeFirst()] = nil }
+        if pending[source]?.demand === read.demand {
+            pending[source] = nil
+            if let result {
+                cache[source] = result
+                order.append(source)
+                if order.count > capacity { cache[order.removeFirst()] = nil }
+            }
+        }
+        if result == nil, read.optional, gate == nil, !Task.isCancelled {
+            return await self.read(source, gate: nil)
         }
         return result
     }
 
-    private func startRead(_ source: ArtworkSource) -> Read {
-        let demand = ReadDemand()
+    private func startRead(_ source: ArtworkSource, gate: (@Sendable () -> Bool)?) -> Read {
+        let demand = ReadDemand(foreground: gate == nil)
         let worker = self.worker
         let decode = self.decode
         let task = Task.detached(priority: .background) { () -> ArtworkThumbnail? in
             let initial: (image: CGImage?, assets: [URL])? = await worker.run {
-                guard demand.start() else { return nil }
+                guard demand.start(allowed: gate?() ?? true) else { return nil }
                 if let file = source.file, let decoded = decode(file) { return (decoded.image, []) }
+                guard demand.mayContinue(allowed: gate?() ?? true) else { return nil }
                 let native = Self.nativeArtwork(source.native)
                 let matchesOpenedFile = source.openedRecording == nil || native.asset == nil
                     || native.asset == source.asset
@@ -176,13 +223,17 @@ actor ArtworkThumbnails {
             guard let initial else { return nil }
             if let image = initial.image { return .init(source: source, image: image) }
             for url in initial.assets {
-                if let data = await Self.embeddedArtwork(url), let image = await worker.run({ Self.thumbnail(data) }) {
+                guard demand.mayContinue(allowed: gate?() ?? true) else { return nil }
+                if let data = await Self.embeddedArtwork(url),
+                   let image = await worker.run({
+                       demand.mayContinue(allowed: gate?() ?? true) ? Self.thumbnail(data) : nil
+                   }) {
                     return .init(source: source, image: image)
                 }
             }
             return nil
         }
-        return Read(demand: demand, task: task)
+        return Read(demand: demand, task: task, optional: gate != nil)
     }
 
     /**
@@ -252,5 +303,83 @@ actor ArtworkThumbnails {
         #else
             return (nil, nil)
         #endif
+    }
+}
+
+private struct BrowserArtworkModelKey: EnvironmentKey {
+    static let defaultValue: ReplicaModel? = nil
+}
+extension EnvironmentValues {
+    var browserArtworkModel: ReplicaModel? {
+        get { self[BrowserArtworkModelKey.self] }
+        set { self[BrowserArtworkModelKey.self] = newValue }
+    }
+}
+
+/// Prefetch only a bounded window around the current rows, without publishing catalogue state.
+@MainActor final class BrowserArtworkWarmup {
+    static let windowSize = 24
+    private var task: Task<Void, Never>?
+    private var requested: [ArtworkSource] = []
+    private var token = UUID()
+
+    func request(_ sources: [ArtworkSource], model: ReplicaModel) {
+        var seen = Set<ArtworkSource>()
+        let unique = Array(sources.filter { seen.insert($0).inserted }.prefix(Self.windowSize))
+        guard !unique.isEmpty, task == nil || unique != requested else { return }
+        cancel()
+        requested = unique
+        let owner = UUID()
+        token = owner
+        task = Task(priority: .background) { [weak self, weak model] in
+            defer { if self?.token == owner { self?.task = nil } }
+            do {
+                try await Task.sleep(for: .milliseconds(220))
+                for source in unique {
+                    guard let model, model.browserVisible else { return }
+                    while !model.canWarmBrowserArtwork {
+                        guard model.browserVisible else { return }
+                        try await Task.sleep(for: .milliseconds(500))
+                    }
+                    try Task.checkCancellation()
+                    guard let gate = model.browserArtworkReadPermission() else { continue }
+                    _ = await ArtworkThumbnails.shared.warm(source, whenIdle: gate)
+                    try await Task.sleep(for: .milliseconds(30))
+                }
+            } catch { return }
+        }
+    }
+
+    func cancel() {
+        token = UUID()
+        task?.cancel()
+        task = nil
+        requested = []
+    }
+}
+
+extension ReplicaModel {
+    var canWarmBrowserArtwork: Bool {
+        browserVisible && !importing && preparingPlayback.isEmpty && nativeMusic.loadOwners.isEmpty
+            && !playback.isRecording && !playback.recordingFinishing
+            && !WaveformWork.isPaused(playback.core, scope: .stoppedDecks)
+    }
+
+    // The worker rechecks the gate just before each optional disk or metadata read.
+    func browserArtworkReadPermission() -> (@Sendable () -> Bool)? {
+        guard canWarmBrowserArtwork else { return nil }
+        let core = playback.core, gate = browserArtworkGate
+        gate.setProtected(false)
+        return { !gate.isProtected && !WaveformWork.isPaused(core, scope: .stoppedDecks) }
+    }
+
+    func warmBrowserArtwork(entries: [LibraryBrowserEntry], around index: Int) {
+        guard browserVisible, entries.indices.contains(index) else { return }
+        let end = min(entries.count, index + BrowserArtworkWarmup.windowSize)
+        let media = store.mediaDirectory
+        let sources = entries[index..<end].compactMap {
+            ArtworkSource.track($0.track, item: $0.nativeItem, media: media)
+        }
+        browserArtworkWarmup.request(sources, model: self)
     }
 }

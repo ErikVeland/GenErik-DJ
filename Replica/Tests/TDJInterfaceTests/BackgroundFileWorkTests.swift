@@ -417,3 +417,37 @@ private func artworkFixture() throws -> URL {
     #expect(observations.values == [1, 3])
     #expect(observations.allBackground && !gate.timedOut)
 }
+
+@Test @MainActor func artworkIdleWarmupYieldsQueuedWorkAndReusesPreparedCover() async throws {
+    let observations = WorkObservations()
+    let blocker = WorkGate()
+    let idle = PerformanceWorkGate()
+    let fixture = try artworkFixture()
+    defer { try? FileManager.default.removeItem(at: fixture) }
+    let later = URL(fileURLWithPath: "/synthetic/idle-warmup.png")
+    let source = ArtworkSource(file: later)
+    let cache = ArtworkThumbnails { url in
+        observations.record(url == fixture ? 1 : 2)
+        if url == fixture { blocker.pause() }
+        return ArtworkThumbnails.decodeThumbnail(fixture)
+    }
+    let foreground = Task { await cache.load(fixture) }
+    defer { blocker.release() }
+    await blocker.waitUntilPaused()
+    let queued = Task { await cache.warm(source) { !idle.isProtected } }
+    for _ in 0..<100 where await cache.pendingCount < 2 {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(await cache.pendingCount == 2)
+    idle.setProtected(true)
+    blocker.release()
+    #expect(await foreground.value != nil)
+    #expect(await queued.value == nil)
+    #expect(observations.values == [1])
+    idle.setProtected(false)
+    let warmed = try #require(await cache.warm(source) { !idle.isProtected })
+    idle.setProtected(true)
+    #expect(await cache.load(source)?.image === warmed.image)
+    #expect(observations.values == [1, 2])
+    #expect(observations.allBackground && !blocker.timedOut)
+}

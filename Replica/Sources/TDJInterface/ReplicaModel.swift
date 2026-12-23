@@ -331,8 +331,15 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if oldValue != browserVisible {
                 browserVisibilityID = UUID()
                 if browserVisible { dismissedLibrarySelectionID = nil }
+                else { pauseBrowserArtwork() }
             }
         }
+    }
+    @ObservationIgnored let browserArtworkWarmup = BrowserArtworkWarmup()
+    @ObservationIgnored let browserArtworkGate = PerformanceWorkGate()
+    func pauseBrowserArtwork() {
+        browserArtworkGate.setProtected(true)
+        browserArtworkWarmup.cancel()
     }
     @ObservationIgnored private var browserVisibilityID = UUID()
     @ObservationIgnored weak var activeLibraryWorkspace: WorkspaceLibrary?
@@ -455,6 +462,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             return
         }
         let presentation = currentLibraryLoadPresentation()
+        pauseBrowserArtwork()
         importing = true
         defer { importing = false }
         do {
@@ -2126,6 +2134,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false,
         revealImmediately: Bool = false, onFailure: (@MainActor (Error) -> Void)? = nil
     ) -> Task<Void, Never>? {
+        pauseBrowserArtwork()
         if let nativeLoadOwner { performanceHealth.markLoad(nativeLoadOwner, "loadPreflightStarted") }
         cancelCloudSyncForPlayback()
         refreshPlayback()

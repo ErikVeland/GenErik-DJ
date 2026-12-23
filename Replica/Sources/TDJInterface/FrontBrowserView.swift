@@ -708,6 +708,11 @@ extension FrontBrowserView {
                         ForEach(LibraryBrowserRows(count: entryCount).indices, id: \.self) { index in
                             if let entry = visibleEntries(in: index..<(index + 1)).first {
                                 songRow(entry).padding(.bottom, 1).id(entry.id)
+                                    .onAppear {
+                                        if index % 8 == 0, let projection {
+                                            model.warmBrowserArtwork(entries: projection.entries, around: index)
+                                        }
+                                    }
                             } else {
                                 Color.clear.frame(height: LibraryBrowserRowWindow.rowHeight)
                             }

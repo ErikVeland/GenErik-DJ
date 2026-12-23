@@ -168,7 +168,7 @@
         #expect(changes == [first])
         model.selectedTrackID = second
         #expect(try highlighted() == [false, true])
-        model.revealDeck(for: model.currentLibraryLoadPresentation())
+        model.revealDeck(for: model.currentLibraryLoadPresentation(), deck: .a)
         #expect(try highlighted() == [false, false])
         #expect(changes == [first, second, nil])
         #expect(unrelated.withLock { $0 } == 0)
@@ -272,7 +272,7 @@
         model.showLibrary(fullyExpanded: true)
         let presentation = try #require(model.currentLibraryLoadPresentation())
         #expect(try titleRows(dockVisible: false) != closed)
-        model.revealDeck(for: presentation)
+        model.revealDeck(for: presentation, deck: .a)
         let restored = try titleRows(dockVisible: true)
         #expect(!model.browserVisible)
         #expect(restored.count == 2)
