@@ -1,0 +1,26 @@
+{
+  "notes": "Immediate expanded browser return; pending deck and saved opening stay visible; overview touch interrupts waveform throw; consolidated R1464.",
+  "sourceCommit": "c1868d8a4f25e22f27e5e9259d21a24dc8ce258d",
+  "sourceSHA256": "b248102f39406d05eee77b3fa293e640e0ab517c51dfc17e247da0e241f8ed51",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 101.9,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-424.log",
+  "build": 424,
+  "app": "TestBuilds/ipad/424/GenErikDJ.app",
+  "appSHA256": "34f7bbbfac377e4b58329e399717e23d389a68e78440fc5ce57806eb85d438a0",
+  "state": "testing",
+  "createdUTC": "2026-12-23T08:30:26.775126+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/424/GenErikDJ.app.dSYM",
+    "sha256": "e35da7ac8059c8cd4fba7e81fd8b5158b0749e27bb573466d996065c816f0f0b",
+    "uuids": {
+      "arm64": "FEAE3D5F-DF52-3FF5-A50F-69590937D907"
+    }
+  },
+  "installedUTC": "2026-12-23T08:30:48.141484+00:00",
+  "launchedUTC": "2026-12-23T08:30:48.441403+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
