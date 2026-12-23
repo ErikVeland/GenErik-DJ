@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, catalogue timing.** The shared clock separated a CPU-heavy layout step from an 88 ms queue gap that used 0.16 ms of main-thread CPU. The follow-up recorded a 126.89 ms display gap during scrolling. The peer audio stayed sample-exact across all 52 mix loads. [R1447](r1447-catalogue-clock-timeline.md)
+
 **23 December, waveform touch during load.** The detail waveform and overview now wait for the incoming audio load before accepting a new contact. Both private replays kept the outgoing playhead in place. The focused tests verified the exact seek on a fresh touch after acceptance. [R1446](r1446-waveform-input-handoff.md)
 
 **23 December, waveform strip publication.** Publishing groups of strips shortened both first headphone buffers after selection with the browser partly open. The longest peer display interval rose from 66.16 to 90.08 ms. Keep the current renderer. [R1445](r1445-waveform-strip-publication.md)

@@ -452,6 +452,7 @@ private final class ReplayRead: @unchecked Sendable {
     // Compare elapsed time with CPU time on the main thread and across the test process.
     @MainActor private struct ReplayLayoutSample {
         let uptime = DispatchTime.now().uptimeNanoseconds
+        let uptimeSeconds = ProcessInfo.processInfo.systemUptime
         let thread = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let process = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
 
@@ -467,6 +468,26 @@ private final class ReplayRead: @unchecked Sendable {
                 + interval(since: returned, name: "layout") + " "
                 + "processCPU=\(Double(process - selection.process) / 1e6)")
         }
+    }
+
+    private struct ReplayCadenceGap: Equatable {
+        let start: Double
+        let end: Double
+        var seconds: Double { end - start }
+
+        static func longest(in ticks: [Double], overlapping window: Range<Double>) -> Self? {
+            zip(ticks, ticks.dropFirst()).lazy
+                .filter { start, end in start < window.upperBound && window.lowerBound < end }
+                .map { start, end in Self(start: start, end: end) }
+                .max { $0.seconds < $1.seconds }
+        }
+    }
+
+    @Test func catalogueCadenceKeepsTheCompleteIntervalAcrossAPhaseBoundary() {
+        let ticks = [1.0, 4, 5, 11, 12, 20]
+        #expect(ReplayCadenceGap.longest(in: ticks, overlapping: 4.5..<10) == .init(start: 5, end: 11))
+        #expect(ReplayCadenceGap.longest(in: ticks, overlapping: 4..<5) == .init(start: 4, end: 5))
+        #expect(ReplayCadenceGap.longest(in: ticks, overlapping: 20..<21) == nil)
     }
 
     private enum ReplaySelectionLayout: String {
@@ -719,6 +740,9 @@ private final class ReplayRead: @unchecked Sendable {
             var dropped = 0
             var matchedFrames: UInt64 = 0
             var longestGap = 0.0
+            var longestGapStart = 0.0
+            var lastRenderStart: Double?
+            var catalogueTicks: [Double]?
             var maxTrialRenderCPU: UInt64 = 0
             var failureFrame: UInt64?
         }
@@ -762,6 +786,18 @@ private final class ReplayRead: @unchecked Sendable {
             finished.wait()
         }
 
+        func beginCatalogue() {
+            state.withLock { $0.catalogueTicks = $0.lastRenderStart.map { [$0] } ?? [] }
+        }
+
+        func finishCatalogue() -> [Double] {
+            state.withLock {
+                let ticks = $0.catalogueTicks ?? []
+                $0.catalogueTicks = nil
+                return ticks
+            }
+        }
+
         func report() throws {
             let result = state.withLock { $0 }
             try #require(result.failureFrame == nil, "The peer master changed during clocked rendering.")
@@ -769,6 +805,7 @@ private final class ReplayRead: @unchecked Sendable {
             print("Clocked peer matchedFrames=\(result.matchedFrames) longestRenderGapMS=\(result.longestGap * 1000)")
             if measuresCadence {
                 print("Clocked peer cadence frames=\(buffer.rawValue) maxTrialRenderCPUNS=\(result.maxTrialRenderCPU)")
+                print("Clocked peer longest gap start=\(result.longestGapStart) end=\(result.longestGapStart + result.longestGap)")
             }
         }
 
@@ -812,7 +849,12 @@ private final class ReplayRead: @unchecked Sendable {
                         deadline = max(deadline + period, start + period / 2)
                         let capture = state.withLock {
                             $0.matchedFrames += UInt64(frames)
-                            $0.longestGap = max($0.longestGap, gap)
+                            if gap > $0.longestGap {
+                                $0.longestGap = gap
+                                $0.longestGapStart = start - gap
+                            }
+                            $0.lastRenderStart = start
+                            $0.catalogueTicks?.append(start)
                             if measuresCadence { $0.maxTrialRenderCPU = max($0.maxTrialRenderCPU, cpuTime) }
                             return $0.capture
                         }
@@ -1153,11 +1195,13 @@ private final class ReplayRead: @unchecked Sendable {
             timer.setEventHandler { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.ticks.append(ProcessInfo.processInfo.systemUptime)
                     if self.firstTick == nil || measureRefreshes {
                         let sample = ReplayLayoutSample()
+                        self.ticks.append(sample.uptimeSeconds)
                         if self.firstTick == nil { self.firstTick = sample }
                         if measureRefreshes { self.callbacks.append(sample) }
+                    } else {
+                        self.ticks.append(ProcessInfo.processInfo.systemUptime)
                     }
                 }
             }
@@ -1275,10 +1319,21 @@ private final class ReplayRead: @unchecked Sendable {
             }
         }
 
-        func finishBrowsing(from start: Double, end: Double) {
+        func finishBrowsing(
+            from start: Double, end: Double, samples: (start: ReplayLayoutSample, end: ReplayLayoutSample)?
+        ) -> Range<Double> {
             timer.cancel()
             let worst = Self.longestInterval(ticks: ticks, start: start, end: end, endingAfter: start)
             print("Mac catalogue queue ms=\((end - start) * 1000) callbacks=\(worst.count) gapMS=\(worst.gap * 1000)")
+            if let samples {
+                let first = worst.firstTick.map { callbacks[$0] } ?? samples.start
+                let last = worst.lastTick.map { callbacks[$0] } ?? samples.end
+                print("Mac catalogue queue interval start=\(first.uptimeSeconds) end=\(last.uptimeSeconds) "
+                    + last.interval(since: first, name: "sample")
+                    + " processCPU=\(Double(last.process - first.process) / 1e6)")
+                return first.uptimeSeconds..<last.uptimeSeconds
+            }
+            return worst.from..<(worst.from + worst.gap)
         }
     }
 
@@ -1349,10 +1404,19 @@ private final class ReplayRead: @unchecked Sendable {
         enum Mode: String { case stationary, scroll }
         enum RowRendering: String { case inline, retained }
 
+        private struct Step {
+            let page: Int
+            let before: ReplayLayoutSample
+            let scrolled: ReplayLayoutSample
+            let laidOut: ReplayLayoutSample
+        }
+
         private let mode: Mode
         private let pages: Int
         private let stepIntervalMS: Int?
         private let rowRendering: RowRendering?
+        private let tracesCadence: Bool
+        private var phases: [(name: String, load: Int?, stamp: Double)] = []
         #if DEBUG
             private var rows: Set<String> = []
             private var reads = 0
@@ -1374,9 +1438,22 @@ private final class ReplayRead: @unchecked Sendable {
             rowRendering = try environment["TDJ_MIX_REPLAY_ROW_RENDERING"].map {
                 try #require(RowRendering(rawValue: $0))
             }
+            tracesCadence = environment["TDJ_MIX_REPLAY_CATALOGUE_TIMELINE"] == "1"
             #if !DEBUG
                 try #require(rowRendering != .inline, "Use a debug build to replay inline song rows.")
             #endif
+        }
+
+        func markTimeline(_ name: String, load: Int? = nil, at stamp: Double? = nil) {
+            guard tracesCadence else { return }
+            phases.append((name, load, stamp ?? ProcessInfo.processInfo.systemUptime))
+        }
+
+        func reportTimeline() {
+            for phase in phases {
+                let load = phase.load.map(String.init) ?? "none"
+                print("Mac replay timeline phase=\(phase.name) load=\(load) at=\(phase.stamp)")
+            }
         }
 
         #if DEBUG
@@ -1412,7 +1489,10 @@ private final class ReplayRead: @unchecked Sendable {
             }
         #endif
 
-        func run(window: NSWindow, playback: PlaybackController, rendersOnMainActor: Bool = true) async throws {
+        func run(
+            window: NSWindow, playback: PlaybackController, rendersOnMainActor: Bool,
+            audio: ClockedPeerReplay?, waveform: ReplayWaveformFrames?
+        ) async throws {
             let host = try #require(window.contentView)
             let scroll = try await catalogueScroll(in: host)
             let clip = scroll.contentView
@@ -1422,19 +1502,32 @@ private final class ReplayRead: @unchecked Sendable {
             let end = max(original.y, height - clip.bounds.height)
             let first = try #require(playback.core.snapshot()?.b)
             let footprint = try Self.footprint()
-            let monitor = ReplayMainQueue(measureRefreshes: false)
-            let started = ProcessInfo.processInfo.systemUptime
+            let monitor = ReplayMainQueue(measureRefreshes: tracesCadence)
+            if tracesCadence {
+                try #require(audio != nil && waveform?.mode == .scrolling)
+                audio?.beginCatalogue()
+                waveform?.beginCatalogue()
+            }
+            var steps: [Step] = []
+            if tracesCadence { steps.reserveCapacity(pages) }
+            let firstSample = tracesCadence ? ReplayLayoutSample() : nil
+            let started = firstSample?.uptimeSeconds ?? ProcessInfo.processInfo.systemUptime
             let stepStart = ContinuousClock.now
             #if DEBUG
                 let initialRows = rows.count
             #endif
             for index in 1...pages {
+                let before = tracesCadence ? ReplayLayoutSample() : nil
                 if mode == .scroll {
                     let y = min(end, original.y + Double(index) * page)
                     clip.scroll(to: CGPoint(x: original.x, y: y))
                     scroll.reflectScrolledClipView(clip)
                 }
+                let scrolled = tracesCadence ? ReplayLayoutSample() : nil
                 host.layoutSubtreeIfNeeded()
+                if let before, let scrolled {
+                    steps.append(.init(page: index, before: before, scrolled: scrolled, laidOut: .init()))
+                }
                 if rendersOnMainActor { _ = playback.core.renderOffline(frames: 512) }
                 if let stepIntervalMS {
                     try await ContinuousClock().sleep(until: stepStart + .milliseconds(index * stepIntervalMS))
@@ -1442,8 +1535,16 @@ private final class ReplayRead: @unchecked Sendable {
                     try await Task.sleep(for: .milliseconds(16))
                 }
             }
-            monitor.finishBrowsing(from: started, end: ProcessInfo.processInfo.systemUptime)
+            let lastSample = tracesCadence ? ReplayLayoutSample() : nil
+            let endOfWalk = lastSample?.uptimeSeconds ?? ProcessInfo.processInfo.systemUptime
+            let queueGap: Range<Double>
+            if let firstSample, let lastSample {
+                queueGap = monitor.finishBrowsing(from: started, end: endOfWalk, samples: (firstSample, lastSample))
+            } else {
+                queueGap = monitor.finishBrowsing(from: started, end: endOfWalk, samples: nil)
+            }
             let reached = clip.bounds.minY
+            markTimeline("returnStarted")
             if mode == .scroll {
                 #expect(reached > original.y)
                 #if DEBUG
@@ -1453,7 +1554,15 @@ private final class ReplayRead: @unchecked Sendable {
                 scroll.reflectScrolledClipView(clip)
                 host.layoutSubtreeIfNeeded()
             }
+            markTimeline("returnLaidOut")
             try await Task.sleep(for: .milliseconds(350))
+            markTimeline("returnSettled")
+            if tracesCadence {
+                let renderTicks = try #require(audio?.finishCatalogue())
+                let displayTicks = try #require(waveform?.finishCatalogue())
+                try reportCadence(browse: started..<endOfWalk, queueGap: queueGap, steps: steps,
+                                  render: renderTicks, display: displayTicks)
+            }
             let last = try #require(playback.core.snapshot()?.b)
             #expect(last.generation == first.generation && last.phase == .playing && last.loopEnabled)
             #expect(abs(clip.bounds.minY - original.y) < 1)
@@ -1463,6 +1572,34 @@ private final class ReplayRead: @unchecked Sendable {
             #if DEBUG
                 report("browse")
             #endif
+        }
+
+        private func reportCadence(
+            browse: Range<Double>, queueGap: Range<Double>, steps: [Step], render: [Double], display: [Double]
+        ) throws {
+            print("Mac catalogue timeline start=\(browse.lowerBound) end=\(browse.upperBound)")
+            for (clock, ticks) in [("render", render), ("display", display)] {
+                let worst = try #require(ReplayCadenceGap.longest(in: ticks, overlapping: browse))
+                let overlap = ReplayCadenceGap.longest(in: ticks, overlapping: queueGap)
+                let count = zip(ticks, ticks.dropFirst()).filter { start, end in
+                    start < browse.upperBound && browse.lowerBound < end
+                }.count
+                print("Mac catalogue cadence clock=\(clock) intervals=\(count) "
+                    + "start=\(worst.start) end=\(worst.end) gapMS=\(worst.seconds * 1000) "
+                    + "overlappingQueueGapMS=\((overlap?.seconds ?? 0) * 1000)")
+            }
+            let overlapping = steps.filter {
+                $0.before.uptimeSeconds < queueGap.upperBound && queueGap.lowerBound < $0.laidOut.uptimeSeconds
+            }
+            for (window, candidates) in [("all", steps), ("queue", overlapping)] {
+                print("Mac catalogue step window=\(window) count=\(candidates.count)")
+                guard let worst = candidates.max(by: {
+                    $0.laidOut.uptime - $0.before.uptime < $1.laidOut.uptime - $1.before.uptime
+                }) else { continue }
+                print("Mac catalogue step window=\(window) page=\(worst.page) start=\(worst.before.uptimeSeconds) "
+                    + "end=\(worst.laidOut.uptimeSeconds) " + worst.scrolled.interval(since: worst.before, name: "scroll")
+                    + " " + worst.laidOut.interval(since: worst.scrolled, name: "layout"))
+            }
         }
 
         private func catalogueScroll(in host: NSView) async throws -> NSScrollView {
@@ -1526,21 +1663,35 @@ private final class ReplayRead: @unchecked Sendable {
 
         let mode: Mode
         let frames = PerformanceDisplayFrames()
+        private let tracesCadence: Bool
         private var timer: Timer?
+        private var catalogueTicks: [Double]?
+        private var previousTick: Double?
+        private var longestGap: ReplayCadenceGap?
 
         init?(environment: [String: String]) throws {
             guard let value = environment["TDJ_MIX_REPLAY_WAVEFORM_RENDERER"] else { return nil }
             mode = try #require(Mode(rawValue: value))
+            tracesCadence = environment["TDJ_MIX_REPLAY_CATALOGUE_TIMELINE"] == "1"
         }
 
         func start(model: ReplicaModel, playback: PlaybackSnapshot) {
             model.performanceDisplayFrames = frames
             frames.observePlayback(playback)
             let interval = 1.0 / 120
-            let timer = Timer(timeInterval: interval, repeats: true) { [weak frames] _ in
+            let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    guard let self else { return }
                     let now = CACurrentMediaTime()
-                    frames?.deliverFrame(at: now + interval, deliveredAt: now)
+                    if self.tracesCadence {
+                        let stamp = ProcessInfo.processInfo.systemUptime
+                        if let previous = self.previousTick, stamp - previous > (self.longestGap?.seconds ?? 0) {
+                            self.longestGap = .init(start: previous, end: stamp)
+                        }
+                        self.previousTick = stamp
+                        self.catalogueTicks?.append(stamp)
+                    }
+                    self.frames.deliverFrame(at: now + interval, deliveredAt: now)
                 }
             }
             self.timer = timer
@@ -1549,8 +1700,19 @@ private final class ReplayRead: @unchecked Sendable {
         }
 
         func stop() {
+            guard timer != nil else { return }
             timer?.invalidate()
             timer = nil
+            if let longestGap {
+                print("Mac display clock longest gap start=\(longestGap.start) end=\(longestGap.end) gapMS=\(longestGap.seconds * 1000)")
+            }
+        }
+
+        func beginCatalogue() { catalogueTicks = previousTick.map { [$0] } ?? [] }
+
+        func finishCatalogue() -> [Double] {
+            defer { catalogueTicks = nil }
+            return catalogueTicks ?? []
         }
 
         func preparedRasterCount(in view: NSView) -> Int {
@@ -2539,6 +2701,7 @@ private enum ReplayBrowserStart: String {
                 defer { closedCatalogue?.end() }
             #endif
             let catalogueBrowse = try ReplayCatalogueBrowse(environment: ProcessInfo.processInfo.environment)
+            defer { catalogueBrowse?.reportTimeline() }
             if let catalogueBrowse {
                 // The replay opens the browser for the catalogue walk before it sets the selection state.
                 try #require(windowed && registered != nil && browserStart != nil)
@@ -2696,7 +2859,9 @@ private enum ReplayBrowserStart: String {
             let detail = useDetail ? row : nil
             #if os(macOS)
                 if ordinal == 0, let catalogueBrowse, let window {
-                    try await catalogueBrowse.run(window: window, playback: playback, rendersOnMainActor: rendersOnMainActor)
+                    try await catalogueBrowse.run(
+                        window: window, playback: playback, rendersOnMainActor: rendersOnMainActor,
+                        audio: clockedAudio, waveform: waveformFrames)
                 }
             #endif
             #if os(macOS)
@@ -2713,8 +2878,10 @@ private enum ReplayBrowserStart: String {
                         // Start from the same expanded browser before moving to the tested position.
                         try await settleWindow(milliseconds: 350)
                         try #require(model.browserVisible)
+                        catalogueBrowse?.markTimeline("browserPositionStarted", load: ordinal)
                         try browserStart.setPosition(model: model, library: library)
                         window.contentView?.layoutSubtreeIfNeeded()
+                        catalogueBrowse?.markTimeline("browserPositionLaidOut", load: ordinal)
                     }
                     if let highlightLeadMS {
                         try #require(highlight && model.selectedTrackID == nil)
@@ -2794,6 +2961,9 @@ private enum ReplayBrowserStart: String {
                 #endif
                 let selection = windowed ? ReplayLayoutSample() : nil
                 monitor?.selection = selection
+                if let selection {
+                    catalogueBrowse?.markTimeline("selection", load: ordinal, at: selection.uptimeSeconds)
+                }
             #endif
             if let detail { model.loadLibraryEntry(detail, deck: .a) }
             else if let savedID { model.load(trackID: savedID, deck: .a) }
@@ -2890,6 +3060,8 @@ private enum ReplayBrowserStart: String {
             }
             let finish = try #require(report.stages.first { $0.name == "transportCommitted" }?.uptimeSeconds)
             #if os(macOS)
+                catalogueBrowse?.markTimeline("transportCommitted", load: ordinal, at: finish)
+                catalogueBrowse?.markTimeline("writesFinished", load: ordinal, at: writesFinished)
                 monitor?.finish(from: start, commit: finish, writesFinished: writesFinished, load: ordinal)
                 if let sourceWaitMS {
                     try monitor?.reportSourceWait(load: ordinal, start: start, stages: report.stages, delayMS: sourceWaitMS)
