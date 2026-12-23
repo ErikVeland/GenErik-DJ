@@ -467,6 +467,70 @@ func nativeWaveformPublicationKeepsTheCurrentRecording(replaceSource: Bool) asyn
     #expect(try store.load(includeWaveforms: false) == saved)
 }
 
+@Test(.timeLimit(.minutes(1))) func playbackHistoryEncodingLetsARegistrationReachTheLibrary() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    _ = try store.save(.init())
+    let service = try LibraryService(store: store)
+    let source = MusicLibrarySource(platform: .iosMusic, persistentID: "while-encoding")
+    let url = openingFixture()
+    let item = MusicLibraryItem(source: source, title: "New track", artist: "", assetURL: url, availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
+    let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: "peer")
+    let attempts = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    let writer = Task {
+        defer { attempts.continuation.finish() }
+        return try await service.record(event, prepareHistory: { encode in
+            let data = try encode()
+            attempts.continuation.yield(())
+            var gate = release.stream.makeAsyncIterator()
+            _ = await gate.next()
+            return data
+        })
+    }
+    defer { release.continuation.finish() }
+    var encoded = attempts.stream.makeAsyncIterator()
+    try #require(await encoded.next() != nil)
+    let registered = try await service.registerNativeSelection(
+        analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+    #expect(registered.snapshot.revision == 1)
+    #expect(registered.snapshot.track(for: source) != nil && registered.snapshot.events.isEmpty)
+    #expect(try store.load(includeWaveforms: false).revision == 0)
+    release.continuation.finish()
+
+    let saved = try await writer.value
+    try #require(await encoded.next() != nil)
+    #expect(await encoded.next() == nil)
+    #expect(saved.revision == 2 && saved.events == [event])
+    #expect(try store.load(includeWaveforms: false) == saved)
+    #expect(try store.load().track(for: source)?.analysis.waveform == opening.analysis.waveform)
+}
+
+@Test(.timeLimit(.minutes(1))) func playbackHistoryDoesNotReplaceAnotherWorkspaceSave() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    _ = try store.save(.init())
+    let service = try LibraryService(store: store)
+    let session = UUID()
+    let pending = PerformanceEvent(sessionID: session, kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: "pending")
+    let replacement = PerformanceEvent(sessionID: session, kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: "saved")
+    await #expect(throws: CoreError.staleContext) {
+        try await service.record(pending, prepareHistory: { encode in
+            let data = try encode()
+            var snapshot = LibrarySnapshot()
+            snapshot.revision = 1
+            snapshot.events = [replacement]
+            try store.save(snapshot)
+            return data
+        })
+    }
+    #expect(try store.load(includeWaveforms: false).events == [replacement])
+    #expect(await service.snapshot().events.isEmpty)
+}
+
 @Test func mixHintJournalPreservesStagedTracksAndRetriesBeforeHistory() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
