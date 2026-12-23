@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, tablet browser placement.** The direct placement trial matched all eight workspace captures. Cue timing varied with run order. All 32 loads kept the peer audio exact and missed the headphone deadline. Keep the current layout. [R1469](r1469-browser-viewport-placement.md)
+
 **23 December, saved waveform after a track swap.** The private mix showed all 1,024 overview ranges with the Music source held. All 32 mounted loads kept the peer audio exact. Expanded handoff and early cue timing remain open. [R1468](r1468-saved-waveform-reload.md)
 
 **23 December, dock scroll policy.** The trial matched the dock pixels at both heights. The first headphone buffer took longer in all six pairs. All 48 loads kept the peer audio exact. Keep the current policy. [R1467](r1467-dock-scroll-policy.md)
