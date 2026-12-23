@@ -12,10 +12,10 @@ The two unresolved identities matched none of the 93,624 keys in the original pl
 
 The verified workspace and its evidence are local under `TestBuilds/r1456`. The evidence includes `consolidated.json`, `workspace-inventory.json`, the archive reply digests and the source commit.
 
-## Offline arrangement checkpoint
+## Completed offline arrangement readback
 
-The app reopened 16 of the 17 recovered recordings through its usual deck arrangement reader. The Mac used a temporary copy and disabled network access. The deck opened no audio. All 16 full waveforms and saved grids reopened. The deck loaded 1,379 sections and 128 eligible cues.
+The app reopened all 17 recovered recordings through its usual deck arrangement reader. The Mac used a temporary copy and disabled network access. The deck opened no audio. All 17 full waveforms and saved grids reopened. The deck loaded 1,593 sections and 136 eligible cues.
 
 The first probe checked the field for accepted rhythm. These recordings store their recovered profile in the saved rhythm field. The recheck used that field and also passed the production arrangement checks.
 
-The original batch kept all 1,896 existing arrangements and 167 waveforms byte for byte. Its library and performance files also matched. The last arrangement was still processing at this checkpoint. The local results are in `TestBuilds/r1469`.
+The completed batch kept the library, all 1,896 existing arrangements and 167 waveforms byte for byte. Shutdown encoded the performance file again. Every parsed performance value matched the original. The final readback and both file checks are in `TestBuilds/r1470`.
