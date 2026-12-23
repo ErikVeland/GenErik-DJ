@@ -59,7 +59,11 @@ struct DeckArtwork: View {
             thumbnail = nil
             guard let source else { return }
             let cache = ArtworkThumbnails.shared
-            let loaded = await cache.load(source)
+            let loaded = if let browserModel {
+                await browserModel.browserArtworkVisibility.load(source, using: cache)
+            } else {
+                await cache.load(source)
+            }
             guard !Task.isCancelled else { return }
             thumbnail = loaded
             guard loaded == nil, let browserModel else { return }
@@ -110,105 +114,108 @@ actor ArtworkThumbnails {
     }
     private var cache: [ArtworkSource: ArtworkThumbnail] = [:]
     private var order: [ArtworkSource] = []
+    private enum ReadResult: Sendable {
+        case completed(ArtworkThumbnail?)
+        case interrupted
+    }
+
     private struct Read {
         let demand: ReadDemand
-        let task: Task<ArtworkThumbnail?, Never>
-        let optional: Bool
+        let task: Task<ReadResult, Never>
     }
     private var pending: [ArtworkSource: Read] = [:]
     var pendingCount: Int { pending.count }
 
-    /**
-     * Shares one queued read until its last caller leaves or the worker starts it.
-     */
+    /// Shares a read while any caller still needs the image.
     private final class ReadDemand: Sendable {
         private struct State {
-            var readers = 1
+            var readers: [UUID: @Sendable () -> Bool]
             var started = false
-            var foreground: Bool
         }
         private let state: OSAllocatedUnfairLock<State>
-        init(foreground: Bool) { state = .init(initialState: .init(foreground: foreground)) }
+        init(_ id: UUID, allowed: @escaping @Sendable () -> Bool) {
+            state = .init(initialState: .init(readers: [id: allowed]))
+        }
 
-        func join(foreground: Bool) -> Bool {
+        func join(_ id: UUID, allowed: @escaping @Sendable () -> Bool) -> Bool {
             state.withLock {
-                guard $0.readers > 0 else { return false }
-                $0.readers += 1
-                $0.foreground = $0.foreground || foreground
+                guard $0.started || !$0.readers.isEmpty else { return false }
+                $0.readers[id] = allowed
                 return true
             }
         }
 
-        func leave() {
-            state.withLock {
-                if !$0.started || !$0.foreground { $0.readers -= 1 }
-            }
+        func leave(_ id: UUID) {
+            state.withLock { $0.readers[id] = nil }
         }
 
-        func start(allowed: Bool) -> Bool {
-            state.withLock {
-                guard $0.readers > 0, $0.foreground || allowed else { return false }
-                $0.started = true
-                return true
-            }
-        }
-
-        func mayContinue(allowed: Bool) -> Bool {
-            state.withLock { $0.foreground || ($0.readers > 0 && allowed) }
+        func mayRead(starting: Bool = false) -> Bool {
+            let readers = state.withLock { $0.readers }
+            guard readers.values.contains(where: { $0() }) else { return false }
+            if starting { state.withLock { $0.started = true } }
+            return true
         }
     }
 
     func cached(_ source: ArtworkSource) -> ArtworkThumbnail? { cache[source] }
     func load(_ url: URL) async -> ArtworkThumbnail? { await load(ArtworkSource(file: url)) }
     func load(_ source: ArtworkSource) async -> ArtworkThumbnail? {
-        await read(source, gate: nil)
+        await load(source, allowed: { true })
+    }
+
+    func load(_ source: ArtworkSource, whileVisible permission: PerformanceWorkGate) async -> ArtworkThumbnail? {
+        await load(source, allowed: { !permission.isProtected })
+    }
+
+    private func load(_ source: ArtworkSource, allowed: @escaping @Sendable () -> Bool) async -> ArtworkThumbnail? {
+        while !Task.isCancelled, allowed() {
+            if case .completed(let thumbnail) = await read(source, allowed: allowed) { return thumbnail }
+        }
+        return nil
     }
 
     /// A speculative read never displaces a queued visible read or starts under transport load.
     func warm(_ source: ArtworkSource, whenIdle: @escaping @Sendable () -> Bool) async -> ArtworkThumbnail? {
         if let cached = cache[source] { return cached }
-        guard whenIdle(), pending[source] == nil else { return nil }
-        return await read(source, gate: whenIdle)
+        guard !Task.isCancelled, whenIdle(), pending[source] == nil else { return nil }
+        if case .completed(let thumbnail) = await read(source, allowed: whenIdle) { return thumbnail }
+        return nil
     }
 
-    private func read(_ source: ArtworkSource, gate: (@Sendable () -> Bool)?) async -> ArtworkThumbnail? {
-        if let cached = cache[source] { return cached }
-        guard !Task.isCancelled else { return nil }
+    private func read(_ source: ArtworkSource, allowed: @escaping @Sendable () -> Bool) async -> ReadResult {
+        if let cached = cache[source] { return .completed(cached) }
+        let id = UUID()
         let read: Read
-        if let existing = pending[source], existing.demand.join(foreground: gate == nil) {
+        if let existing = pending[source], existing.demand.join(id, allowed: allowed) {
             read = existing
         } else {
-            read = startRead(source, gate: gate)
+            read = startRead(source, demand: ReadDemand(id, allowed: allowed))
             pending[source] = read
         }
         let result = await withTaskCancellationHandler {
             await read.task.value
         } onCancel: {
-            read.demand.leave()
+            read.demand.leave(id)
         }
         if pending[source]?.demand === read.demand {
             pending[source] = nil
-            if let result {
-                cache[source] = result
+            if case .completed(let thumbnail?) = result {
+                cache[source] = thumbnail
                 order.append(source)
                 if order.count > capacity { cache[order.removeFirst()] = nil }
             }
         }
-        if result == nil, read.optional, gate == nil, !Task.isCancelled {
-            return await self.read(source, gate: nil)
-        }
         return result
     }
 
-    private func startRead(_ source: ArtworkSource, gate: (@Sendable () -> Bool)?) -> Read {
-        let demand = ReadDemand(foreground: gate == nil)
+    private func startRead(_ source: ArtworkSource, demand: ReadDemand) -> Read {
         let worker = self.worker
         let decode = self.decode
-        let task = Task.detached(priority: .background) { () -> ArtworkThumbnail? in
+        let task = Task.detached(priority: .background) { () -> ReadResult in
             let initial: (image: CGImage?, assets: [URL])? = await worker.run {
-                guard demand.start(allowed: gate?() ?? true) else { return nil }
+                guard demand.mayRead(starting: true) else { return nil }
                 if let file = source.file, let decoded = decode(file) { return (decoded.image, []) }
-                guard demand.mayContinue(allowed: gate?() ?? true) else { return nil }
+                guard demand.mayRead() else { return nil }
                 let native = Self.nativeArtwork(source.native)
                 let matchesOpenedFile = source.openedRecording == nil || native.asset == nil
                     || native.asset == source.asset
@@ -220,20 +227,22 @@ actor ArtworkThumbnails {
                 }
                 return (nil, assets)
             }
-            guard let initial else { return nil }
-            if let image = initial.image { return .init(source: source, image: image) }
+            guard let initial else { return .interrupted }
+            if let image = initial.image { return .completed(.init(source: source, image: image)) }
             for url in initial.assets {
-                guard demand.mayContinue(allowed: gate?() ?? true) else { return nil }
-                if let data = await Self.embeddedArtwork(url),
-                   let image = await worker.run({
-                       demand.mayContinue(allowed: gate?() ?? true) ? Self.thumbnail(data) : nil
-                   }) {
-                    return .init(source: source, image: image)
+                guard demand.mayRead() else { return .interrupted }
+                if let data = await Self.embeddedArtwork(url) {
+                    let result: ReadResult = await worker.run {
+                        guard demand.mayRead() else { return .interrupted }
+                        return .completed(Self.thumbnail(data).map { .init(source: source, image: $0) })
+                    }
+                    if case .completed(nil) = result { continue }
+                    return result
                 }
             }
-            return nil
+            return .completed(nil)
         }
-        return Read(demand: demand, task: task, optional: gate != nil)
+        return Read(demand: demand, task: task)
     }
 
     /**
@@ -313,6 +322,55 @@ extension EnvironmentValues {
     var browserArtworkModel: ReplicaModel? {
         get { self[BrowserArtworkModelKey.self] }
         set { self[BrowserArtworkModelKey.self] = newValue }
+    }
+}
+
+/// Gives each browser opening its own permission to read covers.
+@MainActor final class BrowserArtworkVisibility {
+    private var permission: PerformanceWorkGate?
+    private var openings: [UUID: AsyncStream<PerformanceWorkGate>.Continuation] = [:]
+    private var finished = false
+
+    func setVisible(_ visible: Bool) {
+        if visible {
+            guard !finished, permission == nil else { return }
+            let permission = PerformanceWorkGate()
+            self.permission = permission
+            for opening in openings.values {
+                opening.yield(permission)
+                opening.finish()
+            }
+            openings.removeAll()
+        } else {
+            permission?.setProtected(true)
+            permission = nil
+        }
+    }
+
+    func load(_ source: ArtworkSource, using cache: ArtworkThumbnails) async -> ArtworkThumbnail? {
+        while !Task.isCancelled, let permission = await nextOpening() {
+            let result = await cache.load(source, whileVisible: permission)
+            if !permission.isProtected { return result }
+        }
+        return nil
+    }
+
+    private func nextOpening() async -> PerformanceWorkGate? {
+        if let permission { return permission }
+        guard !finished, !Task.isCancelled else { return nil }
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<PerformanceWorkGate>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        openings[id] = continuation
+        defer { openings[id] = nil }
+        for await permission in stream { return permission }
+        return nil
+    }
+
+    func finish() {
+        finished = true
+        setVisible(false)
+        for opening in openings.values { opening.finish() }
+        openings.removeAll()
     }
 }
 

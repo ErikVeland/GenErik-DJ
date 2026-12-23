@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, artwork on dismissal.** Closing the browser stops queued reads for retained rows. The held queue kept the shared deck cover, and reopening restored the browser row. All 32 real mix loads kept peer audio exact. [R1473](r1473-browser-artwork-read-lifetime.md)
+
 **23 December, artwork prefetch.** Active playback now skips new speculative cover requests. All 32 paired loads kept peer audio exact. First Songs cues arrived sooner, and repeat cues still need work. [R1472](r1472-browser-artwork-idle.md)
 
 **23 December, playlist dismissal.** The real mix replay now loads from its saved Music playlist. All 32 paired loads kept peer audio exact. The layout trial shortened repeat display gaps and gave mixed cue results. Keep the current layout. [R1471](r1471-playlist-dismissal.md)

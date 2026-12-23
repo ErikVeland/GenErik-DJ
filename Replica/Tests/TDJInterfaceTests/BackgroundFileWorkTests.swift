@@ -451,3 +451,68 @@ private func artworkFixture() throws -> URL {
     #expect(observations.values == [1, 2])
     #expect(observations.allBackground && !blocker.timedOut)
 }
+
+@Test @MainActor func browserDismissalSkipsQueuedCoversUntilReopening() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
+    let observations = WorkObservations()
+    let blocker = WorkGate()
+    let fixture: URL
+    if let path = ProcessInfo.processInfo.environment["TDJ_ARTWORK_CANCEL_SOURCE"] {
+        let cover = try #require(await ArtworkThumbnails.embeddedArtwork(URL(fileURLWithPath: path)))
+        fixture = root.appendingPathComponent("replay-cover")
+        try cover.write(to: fixture)
+        print("Browser artwork replay embedded bytes=\(cover.count)")
+    } else {
+        fixture = try artworkFixture()
+    }
+    defer { try? FileManager.default.removeItem(at: fixture) }
+    let hidden = ArtworkSource(file: URL(fileURLWithPath: "/artwork/hidden.png"))
+    let shared = ArtworkSource(file: URL(fileURLWithPath: "/artwork/shared.png"))
+    let cache = ArtworkThumbnails { url in
+        if url == fixture {
+            observations.record(1)
+            blocker.pause()
+        } else {
+            observations.record(url == hidden.file ? 2 : 3)
+        }
+        return ArtworkThumbnails.decodeThumbnail(fixture)
+    }
+    let active = Task { await cache.load(fixture) }
+    defer { blocker.release() }
+    await blocker.waitUntilPaused()
+    model.browserVisible = true
+    var hiddenImage: CGImage?
+    let hiddenRow = Task { @MainActor in
+        hiddenImage = await model.browserArtworkVisibility.load(hidden, using: cache)?.image
+    }
+    let sharedRow = Task { await model.browserArtworkVisibility.load(shared, using: cache) }
+    defer {
+        hiddenRow.cancel()
+        sharedRow.cancel()
+    }
+    for _ in 0..<100 where await cache.pendingCount < 3 {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(await cache.pendingCount == 3)
+    let deck = Task { await cache.load(shared) }
+    model.browserVisible = false
+    blocker.release()
+    let deckImage = try #require(await deck.value?.image)
+    #expect(await active.value != nil)
+    #expect(await cache.cached(hidden) == nil)
+    #expect(hiddenImage == nil)
+    #expect(observations.values == [1, 3])
+
+    model.browserVisible = true
+    let deadline = ContinuousClock.now + .seconds(2)
+    while hiddenImage == nil && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(hiddenImage != nil)
+    #expect(await sharedRow.value?.image === deckImage)
+    #expect(observations.values == [1, 3, 2])
+    #expect(observations.allBackground && !blocker.timedOut)
+    await model.finishForShutdown()
+}

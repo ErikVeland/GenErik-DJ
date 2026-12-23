@@ -330,12 +330,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         didSet {
             if oldValue != browserVisible {
                 browserVisibilityID = UUID()
+                browserArtworkVisibility.setVisible(browserVisible)
                 if browserVisible { dismissedLibrarySelectionID = nil }
                 else { pauseBrowserArtwork() }
             }
         }
     }
     @ObservationIgnored let browserArtworkWarmup = BrowserArtworkWarmup()
+    @ObservationIgnored let browserArtworkVisibility = BrowserArtworkVisibility()
     @ObservationIgnored let browserArtworkGate = PerformanceWorkGate()
     func pauseBrowserArtwork() {
         browserArtworkGate.setProtected(true)
@@ -803,6 +805,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         for writer in Array(arrangementWriters.values) { await writer.flush() }
     }
     public func finishForShutdown() async {
+        browserArtworkVisibility.finish()
         pauseBrowserArtwork()
         await liveStems.finish(playback: playback)
         waveformShutdown = true
