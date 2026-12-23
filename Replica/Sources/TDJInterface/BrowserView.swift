@@ -1111,7 +1111,7 @@ extension BrowserView {
                 tall: layout.tallLoader, trackLoaderFeedback: true, selectionID: entry?.id,
                 currentSelectionRevision: { model.libraryTrackSelection.revision },
                 phase: { model.controlDisplay[$0].phase },
-                pulse: { model.libraryLoadBeatPulse($0) },
+                pulse: { model.libraryLoadBeatPulse($0, in: retainedLibrary) },
                 canLoadDeck: { model.libraryDeckCanLoad($0) },
                 diagnostic: { model.logAnalysis($0) }
             ) { deck in

@@ -48,7 +48,11 @@ enum LibraryDeckBeat {
 }
 
 extension ReplicaModel {
-    func libraryLoadBeatPulse(_ deck: DeckID) -> Double {
+    /**
+     * Reads the playhead only while the retained browser can show the pulse.
+     */
+    func libraryLoadBeatPulse(_ deck: DeckID, in retainedLibrary: WorkspaceLibrary? = nil) -> Double {
+        guard retainedLibrary?.isAtClosedStop != true else { return 1 }
         guard let state = playbackSnapshot?[deck], state.timing != nil else { return 1 }
         return LibraryDeckBeat.pulse(phase: state.phase, sourceFrame: state.sourceFrame, timing: state.timing)
     }

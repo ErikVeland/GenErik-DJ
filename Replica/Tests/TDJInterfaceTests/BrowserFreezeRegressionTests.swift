@@ -564,6 +564,33 @@ func browserDragPublishesOnlyHeightChanges(towardClosed: Bool) throws {
     await model.finishForShutdown()
 }
 
+@Test @MainActor func closedRetainedLoaderStopsObservingThePlayheadUntilReopen() async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = WorkspaceLibrary()
+    library.panel.updateViewport(width: 1112, height: 774, presented: false)
+    let snapshot = try #require(model.playbackSnapshot)
+    let closedUpdates = BrowserFreezeCounter()
+
+    withObservationTracking {
+        #expect(model.libraryLoadBeatPulse(.a, in: library) == 1)
+    } onChange: { closedUpdates.increment() }
+    model.playbackSnapshot = nil
+    #expect(closedUpdates.value == 0)
+    library.panel.setPresented(true)
+    #expect(closedUpdates.value == 1)
+
+    let openUpdates = BrowserFreezeCounter()
+    model.playbackSnapshot = snapshot
+    let visiblePulse = model.libraryLoadBeatPulse(.a)
+    withObservationTracking {
+        #expect(model.libraryLoadBeatPulse(.a, in: library) == visiblePulse)
+    } onChange: { openUpdates.increment() }
+    model.playbackSnapshot = nil
+    #expect(openUpdates.value == 1)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [true, false], [
     (expanded: true, playlist: false), (expanded: true, playlist: true),
     (expanded: false, playlist: false), (expanded: false, playlist: true),
