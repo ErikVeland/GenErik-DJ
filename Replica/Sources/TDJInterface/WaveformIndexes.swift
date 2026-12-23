@@ -27,7 +27,7 @@ struct WaveformIndexKey: Hashable, Sendable {
         self.init(track.analysis, nativeFingerprint: track.nativeAudioFingerprint)
     }
 
-    init(_ analysis: AudioAnalysis, nativeFingerprint: String? = nil) {
+    init(_ analysis: AudioAnalysis, nativeFingerprint: String? = nil, binCount: Int? = nil) {
         if let nativeFingerprint, analysis.configurationID.hasPrefix("native-") {
             content = analysis.contentSHA256 + ":" + nativeFingerprint
         } else {
@@ -38,7 +38,7 @@ struct WaveformIndexKey: Hashable, Sendable {
         binFrames = analysis.waveformFramesPerBin
         frameCount = analysis.frameCount
         sampleRate = analysis.sampleRate
-        count = analysis.waveform.count
+        count = binCount ?? analysis.waveform.count
     }
     func hasSameSource(as other: Self) -> Bool {
         content == other.content && binFrames == other.binFrames
@@ -99,16 +99,30 @@ actor WaveformIndexes {
         return previous ?? WaveformRangeIndex(window: analysis.waveform.prefix(openingBins))
     }
     private let worker: DispatchQueue
+    private struct SavedSource: Equatable {
+        let reference: String
+        let channels: Int
+
+        init?(_ analysis: AudioAnalysis) {
+            guard let reference = analysis.waveformReference, analysis.waveformDecodedFrames == nil else { return nil }
+            self.reference = reference
+            channels = analysis.channelCount
+        }
+    }
     private struct Cache {
         var indexes: [WaveformIndexKey: WaveformRangeIndex] = [:]
+        var savedSources: [WaveformIndexKey: SavedSource] = [:]
         var order: [WaveformIndexKey] = []
         var bytes = 0
 
-        mutating func insert(_ index: WaveformRangeIndex, for key: WaveformIndexKey, budget: Int) {
+        mutating func insert(_ index: WaveformRangeIndex, for key: WaveformIndexKey, saved: SavedSource?, budget: Int) {
             while bytes + index.storageBytes > budget || order.count >= 8 {
-                bytes -= indexes.removeValue(forKey: order.removeFirst())?.storageBytes ?? 0
+                let evicted = order.removeFirst()
+                bytes -= indexes.removeValue(forKey: evicted)?.storageBytes ?? 0
+                savedSources[evicted] = nil
             }
             indexes[key] = index
+            savedSources[key] = saved
             order.append(key)
             bytes += index.storageBytes
         }
@@ -130,6 +144,26 @@ actor WaveformIndexes {
     /// Reads a matching index without waiting for the cache.
     nonisolated func readyIndex(for key: WaveformIndexKey) -> WaveformRangeIndex? {
         cache.withLockIfAvailable { $0.indexes[key] } ?? nil
+    }
+
+    /**
+     * Reuses complete saved bins while the exact drawing index is in memory.
+     */
+    nonisolated func savedPreview(for track: Track) -> Track? {
+        let analysis = track.analysis
+        guard analysis.waveform.isEmpty, let saved = SavedSource(analysis),
+            analysis.frameCount > 0, analysis.waveformFramesPerBin > 0,
+            !analysis.configurationID.hasPrefix("native-") || track.nativeAudioFingerprint != nil,
+            let count = Int(exactly: (analysis.frameCount - 1) / Int64(analysis.waveformFramesPerBin) + 1)
+        else { return nil }
+        let key = WaveformIndexKey(analysis, nativeFingerprint: track.nativeAudioFingerprint, binCount: count)
+        let ready = cache.withLockIfAvailable { cache in
+            cache.savedSources[key] == saved ? cache.indexes[key] : nil
+        }
+        guard let index = ready ?? nil else { return nil }
+        var preview = track
+        preview.analysis = analysis.replacingWaveform(index.bins)
+        return preview
     }
 
     /**
@@ -173,7 +207,7 @@ actor WaveformIndexes {
         let result = await task.value
         pending[key] = nil
         if generation == cacheGeneration, result.storageBytes <= budget {
-            cache.withLock { [budget] in $0.insert(result, for: key, budget: budget) }
+            cache.withLock { [budget] in $0.insert(result, for: key, saved: SavedSource(analysis), budget: budget) }
         }
         return result
     }
