@@ -1,0 +1,23 @@
+{
+  "notes": "Consolidated post-gig fixes through R1455: responsive browser and waveform handoff, complete saved overview, offline playback recovery, cue and loop correctness, idle-deck recommendations. Native catalogue experiment excluded.",
+  "sourceCommit": "5f921f143959fa7f4a5036256c597631194e4305",
+  "sourceSHA256": "7f2019b739d0467fe5b7aab34d9951debb1b56745654fe41d0246a815b1e91a8",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 153.38,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-419.log",
+  "build": 419,
+  "app": "TestBuilds/ipad/419/GenErikDJ.app",
+  "appSHA256": "f320697ee152ba786d773b3f19202e7d1196b9c5aa163cf1e36b9383e8221f34",
+  "state": "ready",
+  "createdUTC": "2026-12-23T06:15:41.255601+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/419/GenErikDJ.app.dSYM",
+    "sha256": "0f0d03cf6ca8e685b9e3d2aaf56c694d4597dc9759100f77f0aa34c201582725",
+    "uuids": {
+      "arm64": "2072D08E-7B60-3536-922B-B1BEE49B313F"
+    }
+  }
+}

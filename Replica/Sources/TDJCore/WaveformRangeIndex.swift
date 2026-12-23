@@ -33,7 +33,11 @@ public struct WaveformRangeIndex: Sendable {
 
     /// Charges the retained bins even when the track shares their storage.
     public var storageBytes: Int {
-        bins.count * MemoryLayout<WaveformBin>.stride + nodes.count * MemoryLayout<Extent>.stride
+        Self.storageBytes(forBinCount: count)
+    }
+
+    package static func storageBytes(forBinCount count: Int) -> Int {
+        count * MemoryLayout<WaveformBin>.stride + 2 * groupCount(for: count) * MemoryLayout<Extent>.stride
     }
 
     public init(_ bins: [WaveformBin]) {
@@ -47,7 +51,7 @@ public struct WaveformRangeIndex: Sendable {
     private init(_ bins: [WaveformBin], startIndex: Int) {
         self.bins = bins
         self.startIndex = startIndex
-        let size = (bins.count + 3) / 4
+        let size = Self.groupCount(for: bins.count)
         groups = size
         var tree = [Extent](repeating: Extent(), count: 2 * size)
         for i in 0..<size {
@@ -62,6 +66,9 @@ public struct WaveformRangeIndex: Sendable {
         }
         nodes = tree
     }
+
+    private static func groupCount(for count: Int) -> Int { (count + 3) / 4 }
+
     public func extent(from lower: Int, to upper: Int) -> Extent {
         var low = max(startIndex, min(endIndex, lower)) - startIndex
         var high = max(startIndex, min(endIndex, upper)) - startIndex

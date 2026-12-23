@@ -115,6 +115,19 @@ actor WaveformIndexes {
     nonisolated func readyIndex(for key: WaveformIndexKey) -> WaveformRangeIndex? {
         cache.withLockIfAvailable { $0.indexes[key] } ?? nil
     }
+
+    /**
+     * Prepares a full overview before the app publishes a saved Music waveform.
+     */
+    nonisolated func prepareSavedOverview(for track: Track) async {
+        let analysis = track.analysis
+        let count = analysis.waveform.count
+        guard analysis.waveformDecodedFrames == nil, count > Self.maximumViewportBins,
+            WaveformRangeIndex.storageBytes(forBinCount: count) <= budget, !Task.isCancelled
+        else { return }
+        _ = await load(analysis, nativeFingerprint: track.nativeAudioFingerprint)
+    }
+
     func load(_ analysis: AudioAnalysis, nativeFingerprint: String? = nil) async -> WaveformRangeIndex {
         let key = WaveformIndexKey(analysis, nativeFingerprint: nativeFingerprint)
         if let result = cache.withLock({ $0.indexes[key] }) {
