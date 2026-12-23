@@ -367,6 +367,82 @@ private func displayAnalysis(
     #expect(cache.image(for: distant, configuration: configuration) == nil)
 }
 
+@Test func waveformRasterReusesTheExactHeightAfterBrowserDismissal() throws {
+    let tile = ScrollingWaveformTile(playhead: 48_000, viewportSpan: 96_000)
+    let analysis = displayAnalysis(count: 240)
+    let closed = WaveformRasterWindow.Configuration(
+        analysis: WaveformIndexKey(analysis), decodedFrames: nil, bandMaximum: nil,
+        sections: [], size: CGSize(width: 128, height: 80), scale: 2, span: tile.span)
+    var open = closed
+    open.size.height = 40
+    var intermediate = closed
+    intermediate.size.height = 60
+    var differentWidth = closed
+    differentWidth.size.width = 130
+    let source = WaveformRasterSource(signal: .peaks(WaveformRangeIndex(analysis.waveform), framesPerBin: 480),
+                                      decodedFrames: nil, sections: [])
+    var cache = WaveformRasterWindow()
+
+    func prepare(_ configuration: WaveformRasterWindow.Configuration) throws -> CGImage {
+        let strip = WaveformRasterStripLayout(tile: tile, tileSize: configuration.size, scale: configuration.scale)
+        cache.retain(tile.preparationWindow, configuration: configuration, keepsPreviousHeight: true)
+        for candidate in tile.visibleStrips {
+            let image = try #require(source.rasterise(left: strip.left(of: candidate), span: strip.bitmapSpan,
+                                                     size: strip.bitmapSize, scale: configuration.scale,
+                                                     pixelWidth: strip.bitmapPixels))
+            cache.store(image, for: candidate, configuration: configuration)
+        }
+        return try #require(cache.image(for: tile, configuration: configuration))
+    }
+
+    let closedImage = try prepare(closed)
+    cache.retain(tile.preparationWindow, configuration: intermediate, keepsPreviousHeight: true)
+    #expect(!cache.coversViewport(of: tile, configuration: intermediate))
+    let openImage = try prepare(open)
+    #expect(openImage.height < closedImage.height)
+    #expect(cache.coversViewport(of: tile, configuration: closed))
+    #expect(cache.image(for: tile, configuration: closed) === closedImage)
+    #expect(!cache.coversViewport(of: tile, configuration: differentWidth))
+
+    cache.retain(tile.preparationWindow, configuration: closed, keepsPreviousHeight: true)
+    #expect(cache.coversViewport(of: tile, configuration: closed))
+    #expect(cache.image(for: tile, configuration: open) === openImage)
+    cache.discardPreviousHeight()
+    #expect(cache.image(for: tile, configuration: closed) === closedImage)
+    #expect(cache.image(for: tile, configuration: open) == nil)
+
+    cache.retain(tile.preparationWindow, configuration: open, keepsPreviousHeight: true)
+    #expect(cache.image(for: tile, configuration: closed) === closedImage)
+    var widthChanged = cache
+    widthChanged.retain(tile.preparationWindow, configuration: differentWidth, keepsPreviousHeight: true)
+    #expect(widthChanged.image(for: tile, configuration: closed) == nil)
+    cache.retain(tile.preparationWindow, configuration: open)
+    #expect(cache.image(for: tile, configuration: closed) == nil)
+}
+
+@Test func waveformRasterKeepsPreviousHeightWithinItsByteBudget() throws {
+    let tile = ScrollingWaveformTile(playhead: 48_000, viewportSpan: 96_000)
+    let window = tile.preparationWindow
+    let closed = WaveformRasterWindow.Configuration(
+        analysis: WaveformIndexKey(displayAnalysis(count: 240)), decodedFrames: nil, bandMaximum: nil,
+        sections: [], size: CGSize(width: 3072, height: 1024), scale: 1, span: tile.span)
+    var open = closed
+    open.size.height /= 2
+    let context = try #require(CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8,
+                                         bytesPerRow: 4096, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let bitmap = try #require(context.makeImage())
+    var cache = WaveformRasterWindow()
+    cache.retain(window, configuration: closed, keepsPreviousHeight: true)
+    for strip in window {
+        cache.store(bitmap, for: strip, configuration: closed)
+    }
+    cache.retain(window, configuration: open, keepsPreviousHeight: true)
+    #expect(window.prefix(2).allSatisfy { cache.image(for: $0, configuration: closed) === bitmap })
+    #expect(window.dropFirst(2).allSatisfy { cache.image(for: $0, configuration: closed) == nil })
+    #expect(!cache.coversViewport(of: tile, configuration: closed))
+}
+
 @Test func waveformStripsKeepTheirPositionAndPixelSpacingAcrossAWindowChange() throws {
     let width = 1064.5
     let span = 120_000.0
