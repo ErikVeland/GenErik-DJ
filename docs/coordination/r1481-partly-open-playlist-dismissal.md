@@ -35,4 +35,20 @@ The separate Mac probe opened the real playlist at 346 points. An old slider rel
 
 A separate mounted replay applied detail and overview contacts before transport accepted the new track. The outgoing playhead stayed in place. The four loads matched another 1,057,792 peer stereo frames with zero streaming faults.
 
+## Check after the build 427 source update
+
+The combined source at `b4e370f9` includes build 427's native loader and keyboard changes. Eight focused Release tests passed across 21 cases. They include native contact coordinates, stale selection, keyboard resize and loading onto an ended deck.
+
+The same executable ran at 346 points with each selection policy. Each cell gives the cleared value followed by the retained value in milliseconds.
+
+| Music reply and order | First display gap | Worst repeat display gap | First cue signal | Worst repeat cue signal | First full loaded waveform |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Immediate, cleared first | 63.67 → 44.82 | 54.73 → 43.21 | 65.64 → 47.31 | 56.43 → 51.74 | 111.02 → 100.05 |
+| Immediate, retained first | 62.73 → 49.50 | 57.04 → 47.87 | 64.74 → 53.24 | 58.07 → 51.19 | 104.58 → 97.26 |
+| Held, cleared first | 59.32 → 55.40 | 60.80 → 50.15 | 61.62 → 61.20 | 58.62 → 51.62 | 120.39 → 120.59 |
+
+Both immediate pairs reduced the first display gap, cue wait and time to the full waveform. The held pair reduced the slowest repeat cue signal by 7.00 ms. All 24 timed loads kept the peer loop exact across 6,384,640 stereo frames. All 24 early cues missed the 16.67 ms deadline.
+
+The mounted slider probe passed again on the combined source. The detail and overview touches also preserved the outgoing playhead before acceptance. Those four handoff loads matched another 1,054,720 peer stereo frames.
+
 Keep the clipped playlist selection during partly open live dismissal. The next check on A10X needs first-load timing and repeat touch response under the same two-deck workload. The reported freeze, cue deadline and physical acceptance remain open. `TestBuilds/r1481` holds the source patch, executable digests, replay settings and logs.
