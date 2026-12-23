@@ -523,6 +523,13 @@ private final class ReplayRead: @unchecked Sendable {
         case command, gesture
     }
 
+    @MainActor private func sendReplayMouseEvent(_ type: NSEvent.EventType, window: NSWindow, point: CGPoint) throws {
+        let event = try #require(NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        NSApplication.shared.sendEvent(event)
+    }
+
     @MainActor private struct ReplayLoadSlider {
         let window: NSWindow
         let centre: CGPoint
@@ -543,11 +550,7 @@ private final class ReplayRead: @unchecked Sendable {
          * Sends the event to the replay window without posting it to the system event stream.
          */
         func send(_ type: NSEvent.EventType, upward: Double = 0) throws {
-            let event = try #require(NSEvent.mouseEvent(
-                with: type, location: CGPoint(x: centre.x, y: centre.y + upward), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            NSApplication.shared.sendEvent(event)
+            try sendReplayMouseEvent(type, window: window, point: CGPoint(x: centre.x, y: centre.y + upward))
         }
     }
 
@@ -759,6 +762,19 @@ private final class ReplayRead: @unchecked Sendable {
         case main, worker, runLoop
     }
 
+    private enum ReplayCueRoute: String {
+        case command, button
+
+        /**
+         * Uses the lower utility strip in the fixed landscape replay window after dismissal.
+         */
+        @MainActor static func click(window: NSWindow, x: CGFloat) throws {
+            let point = CGPoint(x: x, y: 74)
+            try sendReplayMouseEvent(.leftMouseDown, window: window, point: point)
+            try sendReplayMouseEvent(.leftMouseUp, window: window, point: point)
+        }
+    }
+
     private enum ReplayClockedBuffer: Int, Sendable {
         case short = 256
         case recorded = 512
@@ -966,6 +982,8 @@ private final class ReplayRead: @unchecked Sendable {
         private let dispatch: ReplayCueDispatch?
         private let worker: DispatchQueue?
         private let audio: ClockedPeerReplay?
+        let route: ReplayCueRoute?
+        weak var window: NSWindow?
         private var due = 0.0
         private var expected = false
         private var handled: Double?
@@ -979,7 +997,7 @@ private final class ReplayRead: @unchecked Sendable {
 
         init(
             timing: ReplayCueTiming, sourceDelayMS: Int, firstCommitDeadlineMS: Int?, fixedSelectionMS: Int,
-            dispatch: ReplayCueDispatch?,
+            dispatch: ReplayCueDispatch?, route: ReplayCueRoute? = nil,
             audio: ClockedPeerReplay? = nil
         ) {
             self.timing = timing
@@ -988,6 +1006,7 @@ private final class ReplayRead: @unchecked Sendable {
             self.fixedSelectionMS = fixedSelectionMS
             self.dispatch = dispatch
             self.audio = audio
+            self.route = route
             worker = dispatch.map { _ in DispatchQueue(label: "local.generikdj.replay.cue", qos: .userInitiated) }
         }
 
@@ -1069,7 +1088,18 @@ private final class ReplayRead: @unchecked Sendable {
                 let handler = NativeLoadStage("cueHandler")
                 let started = mach_absolute_time()
                 handled = handler.uptimeSeconds
-                if let native = model.playback.core.captureFirstControlSubmission({ model.toggleHeadphoneCue(deck: .b) }) {
+                let native = model.playback.core.captureFirstControlSubmission {
+                    if route == .button {
+                        do {
+                            try ReplayCueRoute.click(window: #require(window), x: 486)
+                        } catch {
+                            Issue.record(error)
+                        }
+                    } else {
+                        model.toggleHeadphoneCue(deck: .b)
+                    }
+                }
+                if let native {
                     submission = Submission(handler: handler, started: started, native: native)
                 }
             }
@@ -1864,9 +1894,16 @@ private final class ReplayRead: @unchecked Sendable {
         }
         let host: NSView
         if let cue {
-            host = makeHost(content(root.overlay {
+            let observed = content(root.overlay {
                 ReplayCueReadback(mixer: model.controlDisplay[.b].mixer, probe: cue)
-            }))
+            })
+            if cue.route != nil {
+                let settings = try #require(UserDefaults(suiteName: "local.generikdj.replay.\(UUID().uuidString)"))
+                settings.register(defaults: [DeckToolSettings.headphoneButton: true])
+                host = makeHost(observed.defaultAppStorage(settings))
+            } else {
+                host = makeHost(observed)
+            }
         } else {
             host = makeHost(content(root))
         }
@@ -2835,11 +2872,15 @@ private enum ReplayBrowserStart: String {
                 try #require(cueAfterCommitMS != nil || cueAfterDeckRequestMS != nil || clockedSelectionCue)
                 return try #require(ReplayCueDispatch(rawValue: value))
             }
+            let cueRoute = try environment["TDJ_MIX_REPLAY_CUE_ROUTE"].map { value in
+                try #require(clockedSelectionCue && cueDispatch == .main)
+                return try #require(ReplayCueRoute(rawValue: value))
+            }
             try #require(clockedAudio == nil || cueDispatch != nil)
             let cue = timing.map {
                 ReplayCueProbe(
                     timing: $0, sourceDelayMS: sourceWaitMS ?? 0, firstCommitDeadlineMS: firstCommitDeadlineMS,
-                    fixedSelectionMS: fixedSelectionMS ?? 4, dispatch: cueDispatch, audio: clockedAudio)
+                    fixedSelectionMS: fixedSelectionMS ?? 4, dispatch: cueDispatch, route: cueRoute, audio: clockedAudio)
             }
             try #require(cue == nil || windowed)
             try #require(timing?.refreshNumber == nil || refreshDuringLoad)
@@ -2860,6 +2901,9 @@ private enum ReplayBrowserStart: String {
             let layoutProbe = selectionLayout.map { _ in ReplayHostLayoutProbe() }
             let sliderRoute = try environment["TDJ_MIX_REPLAY_SLIDER_ROUTE"].map { value in
                 try #require(ReplaySliderRoute(rawValue: value))
+            }
+            if cueRoute != nil {
+                try #require(sliderRoute == .gesture && !withPeerPads && environment["TDJ_MIX_REPLAY_TABLET"] == "1")
             }
             if sliderRoute != nil {
                 try #require(windowed && detailCommand && selection != false)
@@ -2920,6 +2964,13 @@ private enum ReplayBrowserStart: String {
             if let window {
                 try await settleWindow(milliseconds: 700)
                 window.contentView?.layoutSubtreeIfNeeded()
+                if let cueRoute {
+                    try #require(library.panel.isAtClosedStop)
+                    cue?.window = window
+                    try ReplayCueRoute.click(window: window, x: 32)
+                    try await settleWindow(milliseconds: 350)
+                    print("Mac replay headphone route=\(cueRoute.rawValue) with peer utility strip open")
+                }
                 if let waveformFrames, let host = window.contentView {
                     let prepared = waveformFrames.preparedRasterCount(in: host)
                     let delivered = waveformFrames.frames.waveformTiming.single.intervals
