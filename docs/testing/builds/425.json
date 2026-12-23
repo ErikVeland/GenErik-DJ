@@ -1,0 +1,23 @@
+{
+  "notes": "Restore live library analysis progress and Resume with explicit End Performance confirmation. Include reviewed Flex Grid Q with smooth next-bar transition, playlist and browser handoff parity, protected deck indicators, idle artwork and saved waveform reuse from both Macs.",
+  "sourceCommit": "181e140e332f3cecbad88745a1b0d0a199d62bb4",
+  "sourceSHA256": "4bec1496df081fa4ad9b4090fe30ca697addaefd41893f2818aca1004599b9b9",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 144.83,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-425.log",
+  "build": 425,
+  "app": "TestBuilds/ipad/425/GenErikDJ.app",
+  "appSHA256": "9be457d6f020ead897f1e5988a246260c12c515d5a126cf3d47d544998f702a5",
+  "state": "ready",
+  "createdUTC": "2026-12-23T10:05:39.794427+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/425/GenErikDJ.app.dSYM",
+    "sha256": "10307466c8c8b6e0370cee939507c4dab0c1417c872d4e1c0f3d70c9a1e60afb",
+    "uuids": {
+      "arm64": "DBF2960F-8D83-348E-8CA3-A9A3CCA696C2"
+    }
+  }
+}
