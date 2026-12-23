@@ -346,7 +346,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if oldValue != browserVisible {
                 browserVisibilityID = UUID()
                 browserArtworkVisibility.setVisible(browserVisible)
-                if browserVisible { dismissedLibrarySelectionID = nil }
+                if browserVisible {
+                    dismissedLibrarySelectionID = nil
+                    libraryTrackSelection.restoreDisplay()
+                }
                 else { pauseBrowserArtwork() }
             }
         }
@@ -376,10 +379,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     func revealDeck(for presentation: LibraryLoadPresentation?, deck: DeckID) {
         guard let presentation, presentation == currentLibraryLoadPresentation() else { return }
+        let workspace = activeLibraryWorkspace
+        let keepsDrawnSelection = workspace?.retainsClippedSelection == true
+            && workspace?.panel.selectedShortcut == .expand && controlDisplay.hasActiveDeck
         dismissedLibrarySelectionID = selectedTrackID
         browserLoadDestination = deck
         browserVisible = false
-        selectedTrackID = nil
+        if keepsDrawnSelection {
+            libraryTrackSelection.dismissKeepingDisplay()
+        } else {
+            selectedTrackID = nil
+        }
         browserLoadDismissals.send()
     }
     @ObservationIgnored let browserLoadDismissals = PassthroughSubject<Void, Never>()

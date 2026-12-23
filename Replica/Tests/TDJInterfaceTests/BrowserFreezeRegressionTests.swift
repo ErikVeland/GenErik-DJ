@@ -526,3 +526,48 @@ func browserDragPublishesOnlyHeightChanges(towardClosed: Bool) throws {
     #expect(panel.extent == panel.maximumExtent)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [true, false], [true, false]) @MainActor
+func browserClearsTheLoadTargetWhileItClipsThePlayingLayout(playing: Bool, expanded: Bool) async throws {
+    let (model, root) = try await browserFreezeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspace = WorkspaceLibrary()
+    workspace.retainsClippedSelection = true
+    workspace.panel.updateViewport(width: 1112, height: 774, presented: false)
+    workspace.panel.present(fullyExpanded: true)
+    if !expanded { workspace.panel.adjust(by: -workspace.panel.extent / 2) }
+    model.activeLibraryWorkspace = workspace
+    if playing {
+        model.pressPlay(deck: .a)
+        _ = model.playback.core.renderOffline(frames: 512)
+        model.refreshPlayback()
+        try #require(model.controlDisplay.hasActiveDeck)
+    }
+    model.showLibrary()
+    let track = try #require(model.library.tracks.last)
+    model.selectedTrackID = track.id
+    let selection = model.libraryTrackSelection
+    let revision = selection.revision
+    let logicalChanges = BrowserFreezeCounter()
+    let drawnChanges = BrowserFreezeCounter()
+    let rowChanges = BrowserFreezeCounter()
+    withObservationTracking { _ = selection.id } onChange: { logicalChanges.increment() }
+    withObservationTracking { _ = selection.displayedID } onChange: { drawnChanges.increment() }
+    withObservationTracking { _ = selection[track.id] } onChange: { rowChanges.increment() }
+
+    model.revealDeck(for: model.currentLibraryLoadPresentation(), deck: .b)
+    #expect(!model.browserVisible && model.selectedTrackID == nil && selection.revision != revision)
+    #expect(logicalChanges.value == 1)
+    let keepsDrawnSelection = playing && expanded
+    #expect(selection.displayedID == (keepsDrawnSelection ? track.id : nil))
+    #expect(selection[track.id] == keepsDrawnSelection)
+    #expect(drawnChanges.value == (keepsDrawnSelection ? 0 : 1))
+    #expect(rowChanges.value == (keepsDrawnSelection ? 0 : 1))
+
+    model.showLibrary()
+    #expect(model.browserVisible && model.selectedTrackID == nil && selection.displayedID == nil)
+    #expect(!selection[track.id] && rowChanges.value == 1 && drawnChanges.value == 1)
+    model.selectedTrackID = track.id
+    #expect(selection[track.id] && selection.revision != revision)
+    await model.finishForShutdown()
+}

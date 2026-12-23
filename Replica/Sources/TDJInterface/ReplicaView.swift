@@ -39,6 +39,7 @@ private let surface = PerformancePalette.panel
     }
     @ObservationIgnored private var dragOwner: DragOwner?
     @ObservationIgnored private(set) var layoutRevision = UUID()
+    @ObservationIgnored var retainsClippedSelection = false
     private(set) var isAtClosedStop = true
 
     func beginDrag(from owner: DragOwner) -> Bool {
@@ -454,7 +455,11 @@ private let surface = PerformancePalette.panel
                                             library.panel.setPresented(library.panel.extent == 0)
                                             model.browserVisible = library.panel.extent > 0
                                         }
-                                    }, begin: { library.beginDrag(from: .handle) },
+                                    }, begin: {
+                                        guard library.beginDrag(from: .handle) else { return false }
+                                        model.libraryTrackSelection.restoreDisplay()
+                                        return true
+                                    },
                                     update: { library.updateDrag(translation: $0, from: .handle) },
                                     end: { velocity in
                                         guard let reachedStop = library.endDrag(velocity: velocity, from: .handle)
@@ -495,6 +500,7 @@ private let surface = PerformancePalette.panel
                                 value: library.panel.extent
                             ).onAppear {
                                 model.activeLibraryWorkspace = library
+                                library.retainsClippedSelection = keepsBrowserLayout
                                 library.panel.updateViewport(
                                     width: space.size.width, height: workspaceSize.height, presented: model.browserVisible,
                                     handleExtent: workspaceHandle)
@@ -502,6 +508,9 @@ private let surface = PerformancePalette.panel
                                     width: space.size.width, height: workspaceSize.height, innerPortrait: innerPortrait)
                             }.onDisappear {
                                 if model.activeLibraryWorkspace === library { model.activeLibraryWorkspace = nil }
+                            }.onChange(of: keepsBrowserLayout) { _, retainsSelection in
+                                library.retainsClippedSelection = retainsSelection
+                                if !retainsSelection { model.libraryTrackSelection.restoreDisplay() }
                             }.onChange(of: workspaceSize) { _, size in
                                 library.panel.updateViewport(
                                     width: size.width, height: size.height, presented: model.browserVisible,
@@ -1431,14 +1440,15 @@ extension EnvironmentValues {
     var tall = false
     var trackLoaderFeedback = false
     var selectionID: String? = nil
+    var currentSelectionRevision: (() -> UInt64)? = nil
     var phase: (DeckID) -> PlaybackPhase = { _ in .empty }
     var pulse: (DeckID) -> Double = { _ in 0 }
     let load: (DeckID) -> Void
     @State private var gesture = LoadSliderGestureSession()
     @State private var detent = LoadSliderDetent()
-    @State private var contactTargets: LoadDeckTargets?
+    @State private var contact: (targets: LoadDeckTargets, selectionRevision: UInt64?)?
     @Environment(\.loadDeckTargets) private var targets
-    private var displayedTargets: LoadDeckTargets { contactTargets ?? targets }
+    private var displayedTargets: LoadDeckTargets { contact?.targets ?? targets }
     @State private var contactGeometry = LoadSliderContactGeometry()
     @State private var ignoreUntilRelease = false
     @GestureState private var dragging = false
@@ -1485,19 +1495,21 @@ extension EnvironmentValues {
                             active = true
                         }.onChanged { value in
                             guard isEnabled, !ignoreUntilRelease else { return }
-                            if contactTargets == nil {
+                            if contact == nil {
                                 guard panelPresented, acceptsNewContacts,
                                     contactGeometry.begin(frame: geometry.frame(in: .global))
                                 else {
                                     ignoreUntilRelease = true
                                     return
                                 }
-                                contactTargets = targets
+                                contact = (targets, currentSelectionRevision?())
                                 handle(.began, at: value.startLocation)
                             }
                             handle(.moved, at: value.location)
                         }.onEnded { value in
-                            let deck = isEnabled && !ignoreUntilRelease && panelPresented ? handle(.ended, at: value.location) : nil
+                            let ownsSelection = contact?.selectionRevision == currentSelectionRevision?()
+                            let deck = isEnabled && !ignoreUntilRelease && panelPresented && ownsSelection
+                                ? handle(.ended, at: value.location) : nil
                             cancelContact(untilRelease: false, animated: usesSpringTravel && gesture.offset != 0)
                             if let deck, !phase(deck).active { load(deck) }
                         })
@@ -1540,8 +1552,8 @@ extension EnvironmentValues {
 
     private func cancelContact(untilRelease: Bool = true, animated: Bool = false) {
         ignoreUntilRelease = untilRelease && dragging
-        guard contactTargets != nil else { return }
-        contactTargets = nil
+        guard contact != nil else { return }
+        contact = nil
         contactGeometry.cancel()
         detent = LoadSliderDetent()
         withAnimation(animated ? .spring(response: 0.20, dampingFraction: 0.86) : nil) {
@@ -1550,7 +1562,7 @@ extension EnvironmentValues {
     }
     @discardableResult
     private func handle(_ phase: SurfaceEvent.Phase, at point: CGPoint) -> DeckID? {
-        guard let contactTargets, let mapped = contactGeometry.point(at: point) else { return nil }
+        guard let contact, let mapped = contactGeometry.point(at: point) else { return nil }
         let event = SurfaceEvent(phase: phase, points: [mapped], ending: phase == .ended ? [1] : [])
         var nextGesture = gesture
         let deck = nextGesture.handle(
@@ -1563,7 +1575,7 @@ extension EnvironmentValues {
                 TactileFeedback.playLoaderClick()
             }
         }
-        return deck.map { contactTargets.deck(for: $0) }
+        return deck.map { contact.targets.deck(for: $0) }
     }
 
 }

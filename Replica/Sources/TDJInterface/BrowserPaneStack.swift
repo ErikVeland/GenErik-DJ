@@ -8,6 +8,7 @@ import TDJCore
 @MainActor final class LibraryTrackSelection: Observable {
     private let observation = ObservationRegistrar()
     private var selectedID: String?
+    private var displayedSelectionID: String?
     private(set) var revision: UInt64 = 0
 
     var id: String? {
@@ -16,23 +17,43 @@ import TDJCore
             return selectedID
         }
         set {
-            guard selectedID != newValue else { return }
-            let previous = selectedID.map { id in \LibraryTrackSelection.[id] }
-            let next = newValue.map { id in \LibraryTrackSelection.[id] }
-            if let previous { observation.willSet(self, keyPath: previous) }
-            if let next { observation.willSet(self, keyPath: next) }
-            observation.withMutation(of: self, keyPath: \.id) {
-                selectedID = newValue
-                revision &+= 1
-            }
-            if let next { observation.didSet(self, keyPath: next) }
-            if let previous { observation.didSet(self, keyPath: previous) }
+            setSelection(newValue)
+            restoreDisplay()
+        }
+    }
+
+    var displayedID: String? {
+        observation.access(self, keyPath: \.displayedID)
+        return displayedSelectionID
+    }
+
+    /**
+     * Clears the load target while the closed browser clips its previous selection.
+     */
+    func dismissKeepingDisplay() { setSelection(nil) }
+
+    func restoreDisplay() {
+        guard displayedSelectionID != selectedID else { return }
+        let previous = displayedSelectionID.map { id in \LibraryTrackSelection.[id] }
+        let next = selectedID.map { id in \LibraryTrackSelection.[id] }
+        if let previous { observation.willSet(self, keyPath: previous) }
+        if let next { observation.willSet(self, keyPath: next) }
+        observation.withMutation(of: self, keyPath: \.displayedID) { displayedSelectionID = selectedID }
+        if let next { observation.didSet(self, keyPath: next) }
+        if let previous { observation.didSet(self, keyPath: previous) }
+    }
+
+    private func setSelection(_ id: String?) {
+        guard selectedID != id else { return }
+        observation.withMutation(of: self, keyPath: \.id) {
+            selectedID = id
+            revision &+= 1
         }
     }
 
     subscript(_ trackID: String) -> Bool {
         observation.access(self, keyPath: \LibraryTrackSelection.[trackID])
-        return selectedID == trackID
+        return displayedSelectionID == trackID
     }
 }
 
