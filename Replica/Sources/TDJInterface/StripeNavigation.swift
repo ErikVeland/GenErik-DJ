@@ -58,10 +58,11 @@ import TDJCore
             ignoring = !event.remaining.isEmpty && event.phase != .cancelled
             return
         }
-        if event.phase == .cancelled || model.pendingNativeSelection[deck] != nil
-            || model.pendingNativeWaveforms[deck] != nil || (active && selection != model.nativeMusic.lastSelection[deck])
+        if event.phase == .cancelled || model.waveformInputAwaitsLoad(deck)
+            || (active && selection != model.nativeMusic.lastSelection[deck])
         {
             if active { cancel(model: model, deck: deck, onZoom: onZoom) }
+            ignoring = !event.remaining.isEmpty && event.phase != .cancelled
             return
         }
         guard let track = model.track(deck), track.analysis.frameCount > 0,

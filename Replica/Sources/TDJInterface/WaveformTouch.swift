@@ -549,7 +549,7 @@ enum GridWaveformTap {
         // A cancelled Music selection can leave the original track and load ID in place.
         let selection = model.nativeMusic.lastSelection[deck]
         if initial.isEmpty {
-            if model.pendingNativeSelection[deck] != nil || model.pendingNativeWaveforms[deck] != nil {
+            if model.waveformInputAwaitsLoad(deck) {
                 ignoringContacts = !event.remaining.isEmpty
                 return
             }

@@ -262,6 +262,87 @@ func delayedMusicLoadPreservesBrowserResize(resize: PendingMusicBrowserResize) a
     await model.finishForShutdown()
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
+func incomingWaveformDoesNotTakeTouchesBeforeAudioAcceptsTheLoad(overview: Bool) async throws {
+    let (model, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let playback = model.playback
+    model.loadNativeMusic(provider.item, deck: .a)
+    await model.flushWrites()
+    model.loadNativeMusic(provider.item, deck: .b)
+    await model.flushWrites()
+    let track = try #require(model.track(.a))
+    let rate = track.analysis.sampleRate
+    model.setLoop(start: 0, end: 4 * rate, deck: .b)
+    await playback.flushSourcePreparations()
+    model.pressPlay(deck: .b)
+    await model.flushTransportRequests()
+    _ = playback.core.renderOffline(frames: 512)
+    let before = try #require(playback.core.snapshot())
+    try #require(before.a.phase == .ready && before.a.sourceFrame == 0)
+    try #require(before.b.phase == .playing && before.b.loopEnabled)
+    let outgoing = try #require(model.loadIdentity(.a))
+
+    let reached = AsyncStream<Void>.makeStream()
+    let released = AsyncStream<Void>.makeStream()
+    defer { released.continuation.finish() }
+    playback.loadCheckpoint = { checkpoint in
+        if case .decoded = checkpoint {
+            reached.continuation.finish()
+            for await _ in released.stream {}
+        }
+    }
+    model.showLibrary()
+    model.loadNativeMusic(provider.item, deck: .a)
+    for await _ in reached.stream {}
+    let incoming = try #require(model.loadIdentity(.a))
+    try #require(incoming != outgoing && model.unacceptedLoadFrame(.a) == 0)
+    try #require(model.pendingNativeSelection[.a] == nil && model.pendingNativeWaveforms[.a] == nil)
+    try #require(playback.core.snapshot()?.a.generation == before.a.generation)
+    #expect(!model.browserVisible)
+
+    let stripe = StripeGestureSession()
+    let detail = WaveformGestureSession()
+    let first = SurfacePoint(id: 1, x: 0.75, y: 0.5)
+    let second = SurfacePoint(id: 2, x: 0.9, y: 0.5)
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        let event = SurfaceEvent(phase: phase, points: points, ending: ending)
+        if overview {
+            stripe.handle(event, model: model, deck: .a, visibleSeconds: 4, width: 400, height: 40) { _ in }
+        } else {
+            detail.handle(event, model: model, deck: .a, span: 4 * rate)
+        }
+    }
+    send(.began, [first])
+    #expect(!model.previewing.contains(.a) && model.viewport[.a] == 0)
+    send(.ended, [first], ending: [1])
+    await playback.flushSourcePreparations()
+    #expect(playback.core.snapshot()?.a.sourceFrame == before.a.sourceFrame)
+
+    send(.began, [first])
+    playback.loadCheckpoint = nil
+    released.continuation.finish()
+    await model.flushWrites()
+    let committed = try #require(playback.core.snapshot()?.a)
+    try #require(committed.generation != before.a.generation && committed.phase == .ready)
+    send(.began, [first, second])
+    send(.ended, [first, second], ending: [1, 2])
+    await playback.flushSourcePreparations()
+    #expect(!model.previewing.contains(.a) && model.viewport[.a] == 0)
+    #expect(playback.core.snapshot()?.a.sourceFrame == 0)
+
+    send(.began, [first])
+    send(.ended, [first], ending: [1])
+    await playback.flushSourcePreparations()
+    let after = try #require(playback.core.snapshot())
+    let target = overview ? Double(track.analysis.frameCount) * first.x : rate
+    #expect(after.a.generation == committed.generation && after.a.sourceFrame == target)
+    #expect(after.b.generation == before.b.generation && after.b.phase == .playing)
+    #expect(after.b.sourceFrame == before.b.sourceFrame && after.b.loopEnabled)
+    #expect(after.b.loopStart == before.b.loopStart && after.b.loopEnd == before.b.loopEnd)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func nativePreviewStaysVisibleUntilThePlaybackTaskStarts() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }

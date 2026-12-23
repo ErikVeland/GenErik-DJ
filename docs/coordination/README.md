@@ -2,6 +2,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, waveform touch during load.** The detail waveform and overview now wait for the incoming audio load before accepting a new contact. Both private replays kept the outgoing playhead in place. The focused tests verified the exact seek on a fresh touch after acceptance. [R1446](r1446-waveform-input-handoff.md)
+
 **23 December, waveform strip publication.** Publishing groups of strips shortened both first headphone buffers after selection with the browser partly open. The longest peer display interval rose from 66.16 to 90.08 ms. Keep the current renderer. [R1445](r1445-waveform-strip-publication.md)
 
 **23 December, Music deck recall.** The private 64-minute mix reopened with its full waveform and one source read. A cold grid cache requests audio when the editor opens. Eight browser handoffs kept the peer loop exact. All eight early headphone cues missed the limit. [R1444](r1444-native-recall-grid-preparation.md)

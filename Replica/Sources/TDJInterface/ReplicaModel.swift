@@ -1532,6 +1532,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         return request.sourceFrame
     }
 
+    /**
+     * Keeps waveform contacts off the outgoing audio while the incoming waveform is visible.
+     */
+    func waveformInputAwaitsLoad(_ deck: DeckID) -> Bool {
+        pendingNativeSelection[deck] != nil || pendingNativeWaveforms[deck] != nil || unacceptedLoadFrame(deck) != nil
+    }
+
     func waveformPlayback(_ deck: DeckID) -> DeckPlaybackSnapshot? {
         guard !isPreparingTrack(deck),
             let generation = loadPreparations[deck]?.generation,

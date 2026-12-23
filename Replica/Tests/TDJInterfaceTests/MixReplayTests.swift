@@ -1561,6 +1561,29 @@ private final class ReplayRead: @unchecked Sendable {
         }
     }
 
+    @MainActor private func checkReplayContactsBeforeWaveformAcceptance(
+        model: ReplicaModel, outgoing: DeckPlaybackSnapshot
+    ) async throws {
+        let playback = model.playback
+        let before = try #require(playback.core.snapshot()?.a)
+        try #require(before.generation == outgoing.generation && before.phase == .ready)
+        try #require(model.unacceptedLoadFrame(.a) == 0)
+        try #require(model.pendingNativeSelection[.a] == nil && model.pendingNativeWaveforms[.a] == nil)
+        let track = try #require(model.waveformTrack(.a))
+        let detail = WaveformGestureSession()
+        let overview = StripeGestureSession()
+        let point = SurfacePoint(id: 1, x: 0.75, y: 0.5)
+        for event in [SurfaceEvent(phase: .began, points: [point], ending: []),
+                      SurfaceEvent(phase: .ended, points: [point], ending: [1])] {
+            detail.handle(event, model: model, deck: .a, span: track.analysis.sampleRate * 4)
+            overview.handle(event, model: model, deck: .a, visibleSeconds: 4, width: 400, height: 40) { _ in }
+            try #require(model.viewport[.a] == 0 && !model.previewing.contains(.a))
+        }
+        await playback.flushSourcePreparations()
+        try #require(playback.core.snapshot()?.a.sourceFrame == outgoing.sourceFrame)
+        print("Mac waveform handoff contacts detail=true overview=true outgoingFramePreserved=true")
+    }
+
     @MainActor private func makeReplayWindow(
         model: ReplicaModel, library: WorkspaceLibrary, cue: ReplayCueProbe?, layoutProbe: ReplayHostLayoutProbe?,
         waveform: ReplayWaveformFrames.Mode? = nil
@@ -2589,6 +2612,8 @@ private enum ReplayBrowserStart: String {
             }
             let library = WorkspaceLibrary()
             let waveformFrames = try ReplayWaveformFrames(environment: environment)
+            let checkWaveformContacts = environment["TDJ_MIX_REPLAY_HANDOFF_CONTACTS"] == "1"
+            try #require(!checkWaveformContacts || (windowed && registered != nil && repetitions >= 2))
             defer { waveformFrames?.stop() }
             if let waveformFrames {
                 try #require(windowed && clockedAudio != nil && environment["TDJ_MIX_REPLAY_TABLET"] == "1")
@@ -2724,6 +2749,17 @@ private enum ReplayBrowserStart: String {
                     libraryHold = nil
                 }
                 defer { libraryRelease?.signal() }
+                let checkContactsThisLoad = checkWaveformContacts && ordinal == 1
+                var checkedContacts = false
+                if checkContactsThisLoad {
+                    let outgoing = try #require(playback.core.snapshot()?.a)
+                    playback.loadCheckpoint = { [weak model] checkpoint in
+                        guard case .decoded = checkpoint, let model else { return }
+                        try await checkReplayContactsBeforeWaveformAcceptance(model: model, outgoing: outgoing)
+                        checkedContacts = true
+                    }
+                }
+                defer { if checkContactsThisLoad { playback.loadCheckpoint = nil } }
                 let monitor = windowed ? ReplayMainQueue(measureRefreshes: refreshDuringLoad) : nil
                 // Follow the playback monitor cadence while the other deck advances offline.
                 var refreshes: [ReplayRefresh] = []
@@ -2820,6 +2856,7 @@ private enum ReplayBrowserStart: String {
             let report = try #require(model.performanceHealth.report.nativeLoads.last)
             try #require(state.a.phase == .ready && report.deck == .a)
             #if os(macOS)
+                if checkContactsThisLoad { try #require(checkedContacts) }
                 if withPads { #expect(model.hotcuePadsVisible.contains(.a)) }
                 if withPeerPads { #expect(model.hotcuePadsVisible.contains(.b)) }
             #endif
