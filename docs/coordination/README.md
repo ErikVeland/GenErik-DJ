@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, dismissal layer activity.** The expanded browser brought the slowest repeat cue forward by 6.13 to 6.86 ms in both run orders. Both heights used the same playlist. The partly open repeats marked 16 hidden pad labels for display. Keeping their previous height left those marks in place. All 48 private loads kept the playing deck sample-exact. [R1516](r1516-dismissal-layer-activity.md)
+
 **24 December, deck height during browser dismissal.** The drawer used its measured frame at both tested heights. The immediate control-first recheck delayed the first full waveform by 17.32 ms. We archived the trial. All 64 private loads kept the playing deck sample-exact. [R1515](r1515-measured-deck-height.md)
 
 **24 December, waveform strip cache reads.** The trial used one cache read per drawing update. The held recheck delayed the slowest repeat cue by 6.67 ms. Its worst repeat display gap grew by 10.80 ms. We archived the trial. All 56 private loads kept the playing deck sample-exact. [R1514](r1514-waveform-strip-cache-read.md)
