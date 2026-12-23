@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, waveform strip ownership.** A persistent cache owner delayed the slowest repeat full waveform in all four ordinary Mac pairs. With held replies, the main thread recorded opening return up to 11 ms after the preview was ready. We archived the trial. All 40 private loads kept the playing deck sample-exact. [R1520](r1520-waveform-strip-owner.md)
+
 **24 December, waveform strip retention.** Skipping the filter when every strip fits shortened the worst repeat display gap in five of six ordinary Mac pairs. Strip dictionary cleanup remained in the profile, and the slowest profiled repeat cue took 13.75 ms longer. We archived the trial. All 56 private loads kept the playing deck sample-exact. [R1519](r1519-waveform-strip-retention.md)
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
