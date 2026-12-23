@@ -580,15 +580,16 @@ private final class ReplayRead: @unchecked Sendable {
     @MainActor private struct ReplayLoadSlider {
         let window: NSWindow
         let centre: CGPoint
+        let tall: Bool
 
-        init(window: NSWindow, browserHeight: Double) throws {
+        init(window: NSWindow, browserHeight: Double) {
             let width = window.contentLayoutRect.width
-            // Match the search bar and padded tall slider in the tablet song details.
+            // Match the search bar and slider in the tablet song details.
             let searchBarHeight = 56.0
-            let sliderWidth = 104.0
             let header = BrowserDetailHeaderLayout(width: (width - 64) / 2, height: browserHeight - searchBarHeight)
-            try #require(header.tallLoader)
+            let sliderWidth = header.tallLoader ? 104.0 : 64.0
             self.window = window
+            tall = header.tallLoader
             centre = CGPoint(x: width - BrowserDetailHeaderLayout.trailingInset - sliderWidth / 2,
                              y: browserHeight - searchBarHeight - header.height / 2)
         }
@@ -1995,18 +1996,22 @@ private enum ReplayBrowserStart: String {
     case expanded, partial, closed
 
     #if os(macOS)
-        @MainActor func setPosition(model: ReplicaModel, library: WorkspaceLibrary) throws {
+        @MainActor func setPosition(model: ReplicaModel, library: WorkspaceLibrary, partialHeight: Double? = nil) throws {
             switch self {
             case .expanded: break
             case .partial:
                 let panel = library.panel
                 try #require(panel.maximumExtent > 0 && panel.extent == panel.maximumExtent)
-                library.panel.adjust(by: -panel.extent / 2)
+                let target = partialHeight ?? panel.maximumExtent / 2
+                try #require(target > 0 && target < panel.maximumExtent)
+                library.panel.adjust(by: target - panel.extent)
             case .closed: model.browserVisible = false
             }
         }
 
-        @MainActor func checkPosition(model: ReplicaModel, library: WorkspaceLibrary, load: Int) throws {
+        @MainActor func checkPosition(
+            model: ReplicaModel, library: WorkspaceLibrary, load: Int, partialHeight: Double? = nil
+        ) throws {
             let panel = library.panel
             let extent = panel.extent
             let available = panel.maximumExtent
@@ -2014,7 +2019,7 @@ private enum ReplayBrowserStart: String {
             try #require(model.browserVisible == (self != .closed))
             switch self {
             case .expanded: try #require(extent == available && panel.acceptsContentInput)
-            case .partial: try #require(extent == available / 2 && panel.acceptsContentInput)
+            case .partial: try #require(extent == (partialHeight ?? available / 2) && panel.acceptsContentInput)
             case .closed: try #require(panel.isAtClosedStop)
             }
             print("Replay browser load=\(load) state=\(rawValue)")
@@ -2976,6 +2981,11 @@ private enum ReplayBrowserStart: String {
                 NSApplication.shared.setActivationPolicy(.accessory)
                 NSApplication.shared.finishLaunching()
             }
+            let partialHeight = try environment["TDJ_MIX_REPLAY_PARTIAL_HEIGHT"].map { value in
+                let height = try #require(Double(value))
+                try #require(browserStart == .partial && height.isFinite && height > 0)
+                return height
+            }
             let loadsFromPlaylist = environment["TDJ_MIX_REPLAY_PLAYLIST"] == "1"
             try #require(!loadsFromPlaylist || (sliderRoute == .gesture && registered != nil))
             let expectsClippedSelection = try environment["TDJ_MIX_REPLAY_CLIPPED_SELECTION"].map { mode in
@@ -3124,7 +3134,7 @@ private enum ReplayBrowserStart: String {
                         try await settleWindow(milliseconds: 350)
                         try #require(model.browserVisible)
                         catalogueBrowse?.markTimeline("browserPositionStarted", load: ordinal)
-                        try browserStart.setPosition(model: model, library: library)
+                        try browserStart.setPosition(model: model, library: library, partialHeight: partialHeight)
                         window.contentView?.layoutSubtreeIfNeeded()
                         catalogueBrowse?.markTimeline("browserPositionLaidOut", load: ordinal)
                     }
@@ -3139,7 +3149,8 @@ private enum ReplayBrowserStart: String {
                         try await settleWindow(milliseconds: 350)
                     }
                     window.contentView?.layoutSubtreeIfNeeded()
-                    try browserStart?.checkPosition(model: model, library: library, load: ordinal)
+                    try browserStart?.checkPosition(model: model, library: library, load: ordinal,
+                                                    partialHeight: partialHeight)
                     if useDetail || useSavedIDs || highlight {
                         try #require(model.selectedTrackID == (highlight ? highlightID : nil))
                     }
@@ -3174,8 +3185,11 @@ private enum ReplayBrowserStart: String {
                 }
                 defer { if checkContactsThisLoad { playback.loadCheckpoint = nil } }
                 let slider: ReplayLoadSlider? = if sliderRoute == .gesture, let window {
-                    try ReplayLoadSlider(window: window, browserHeight: library.panel.extent)
+                    ReplayLoadSlider(window: window, browserHeight: library.panel.extent)
                 } else { nil }
+                if let slider, partialHeight != nil {
+                    print("Mac replay slider load=\(ordinal) tall=\(slider.tall)")
+                }
                 if sliderRoute != nil {
                     try slider?.send(.leftMouseDown)
                     try await settleWindow(milliseconds: 40)
