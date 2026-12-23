@@ -152,6 +152,7 @@ final class WaveformRasterPresentation {
     private let slots = (0..<ScrollingWaveformTile.presentationSlotCount).map { _ in CALayer() }
     private var images = [CGImage?](repeating: nil, count: ScrollingWaveformTile.presentationSlotCount)
     private var current: WaveformRasterPresentation?
+    private var horizontalTranslation = 0.0
 
     init() {
         // Keep strip changes in the display transaction. Do not animate a loop jump.
@@ -166,10 +167,15 @@ final class WaveformRasterPresentation {
     func update(_ next: WaveformRasterPresentation, center: Double) {
         let layout = next.layout
         let translation = next.tile.offset(at: center, width: layout.width * 2)
-        root.sublayerTransform = CATransform3DMakeTranslation(translation, 0, 0)
+        if horizontalTranslation != translation {
+            horizontalTranslation = translation
+            root.sublayerTransform = CATransform3DMakeTranslation(translation, 0, 0)
+        }
         guard current !== next else { return }
+        if current?.size != next.size {
+            root.bounds = CGRect(origin: .zero, size: next.size)
+        }
         current = next
-        root.bounds = CGRect(origin: .zero, size: next.size)
         let crop = layout.contentsRect
         let origin = (next.size.width - layout.width) / 2
         for (candidate, image) in next.strips {
