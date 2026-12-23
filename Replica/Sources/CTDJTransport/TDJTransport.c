@@ -44,7 +44,6 @@ typedef struct {
     uint64_t generation, first, capacity;
     unsigned deck;
     _Atomic uint64_t published;
-    _Atomic int mode;
     float samples[];
 } live_vocal;
 
@@ -410,7 +409,10 @@ struct tdj_engine {
     _Atomic bool master_meter_enabled;
     _Atomic double master_peak[2];
     _Atomic uint32_t master_clip[2];
-    _Atomic(live_vocal *) vocal;
+    _Atomic(live_vocal *) vocals[TDJ_DECK_COUNT];
+    _Atomic int vocal_modes[TDJ_DECK_COUNT];
+    _Atomic uint64_t vocal_render_epoch;
+    atomic_flag vocal_writer;
 };
 
 static bool deck_active(const deck *d) { return d->state == TDJ_PLAYING || d->state == TDJ_QUEUED; }
@@ -5836,7 +5838,12 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         e->patterns[i].noise = i + 1;
     }
     atomic_init(&e->master_meter_enabled, false);
-    atomic_init(&e->vocal, NULL);
+    atomic_init(&e->vocal_render_epoch, 0);
+    atomic_flag_clear(&e->vocal_writer);
+    for (unsigned i = 0; i < TDJ_DECK_COUNT; ++i) {
+        atomic_init(&e->vocals[i], NULL);
+        atomic_init(&e->vocal_modes[i], 0);
+    }
     for (unsigned i = 0; i < 2; ++i) {
         atomic_init(&e->master_peak[i], 0);
         atomic_init(&e->master_clip[i], 0);
@@ -5961,7 +5968,8 @@ void tdj_engine_destroy(tdj_engine *e) {
     for (unsigned i = 0; i < PATTERN_KITS; ++i)
         free(atomic_load_explicit(&e->pattern_kits[i], memory_order_relaxed));
     free(atomic_load_explicit(&e->loop_recorder_buffer, memory_order_acquire));
-    free(atomic_load_explicit(&e->vocal, memory_order_relaxed));
+    for (unsigned i = 0; i < TDJ_DECK_COUNT; ++i)
+        free(atomic_load_explicit(&e->vocals[i], memory_order_relaxed));
     pthread_mutex_destroy(&e->saved_loop_worker_lock);
     free(e);
 }
@@ -9001,6 +9009,29 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         }
         return false;
     }
+    // Retire a replaced window only after a callback that could have borrowed it ends.
+    // Refresh borrowed pointers before any control can read the prior deck state.
+    atomic_fetch_add_explicit(&e->vocal_render_epoch, 1, memory_order_seq_cst);
+    const live_vocal *vocals[TDJ_DECK_COUNT] = {0};
+    for (int i = 0; i < e->deck_count; ++i) {
+        deck *d = &e->decks[i];
+        const live_vocal *vocal = atomic_load_explicit(&e->vocals[i], memory_order_seq_cst);
+        vocals[i] = vocal;
+        d->vocal = vocal;
+        int mode = 0;
+        d->vocal_end = 0;
+        if (vocal && d->asset && d->generation == vocal->generation) {
+            d->vocal_end = vocal->first + atomic_load_explicit(&vocal->published, memory_order_acquire);
+            if (d->position >= vocal->first && d->position + 4096 < d->vocal_end)
+                mode = atomic_load_explicit(&e->vocal_modes[i], memory_order_relaxed);
+        }
+        if (mode != d->vocal_mode) {
+            d->vocal_mode = mode;
+            d->brake_primed = false;
+            reset_deck_keylock(e, i);
+            transition_request(e, i, 0);
+        }
+    }
     for (int i = 0; i < e->deck_count; i++) {
         if (e->decks[i].asset && !asset_is_used(e, e->decks[i].asset, 0, i, -1))
             tdj_stream_render_begin(e->decks[i].asset, e->frame);
@@ -9053,6 +9084,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 memset(cue_right, 0, count * sizeof(float));
             }
         }
+        atomic_fetch_add_explicit(&e->vocal_render_epoch, 1, memory_order_seq_cst);
         atomic_flag_clear_explicit(&e->render_busy, memory_order_release);
         return false;
     }
@@ -9062,23 +9094,22 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     uint64_t missing[TDJ_DECK_COUNT] = {0};
     uint64_t recorded_generations[TDJ_DECK_COUNT] = {0};
     uint32_t recorded_offsets[TDJ_DECK_COUNT] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
-    const live_vocal *vocal = atomic_load_explicit(&e->vocal, memory_order_acquire);
     for (int index = 0; index < e->deck_count; index++) {
         deck *d = &e->decks[index];
-        if (vocal && vocal->deck == (unsigned)index) {
-            int mode = 0;
-            if (d->asset && d->generation == vocal->generation) {
-                d->vocal_end = vocal->first + atomic_load_explicit(&vocal->published, memory_order_acquire);
-                if (d->position >= vocal->first && d->position + 4096 < d->vocal_end)
-                    mode = atomic_load_explicit(&vocal->mode, memory_order_relaxed);
-            }
-            if (mode != d->vocal_mode) {
-                d->vocal = vocal;
-                d->vocal_mode = mode;
-                d->brake_primed = false;
-                reset_deck_keylock(e, index);
-                transition_request(e, index, 0);
-            }
+        const live_vocal *vocal = vocals[index];
+        int mode = 0;
+        d->vocal = vocal;
+        d->vocal_end = 0;
+        if (vocal && d->asset && d->generation == vocal->generation) {
+            d->vocal_end = vocal->first + atomic_load_explicit(&vocal->published, memory_order_acquire);
+            if (d->position >= vocal->first && d->position + 4096 < d->vocal_end)
+                mode = atomic_load_explicit(&e->vocal_modes[index], memory_order_relaxed);
+        }
+        if (mode != d->vocal_mode) {
+            d->vocal_mode = mode;
+            d->brake_primed = false;
+            reset_deck_keylock(e, index);
+            transition_request(e, index, 0);
         }
         if (d->asset && d->asset->stems[0]) {
             uint64_t mix = atomic_load_explicit(&e->stem_settings[index], memory_order_relaxed);
@@ -10465,6 +10496,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         }
         tdj_main_compressor_process(&e->main_compressor, left, right, count, enabled);
     }
+    atomic_fetch_add_explicit(&e->vocal_render_epoch, 1, memory_order_seq_cst);
     atomic_flag_clear_explicit(&e->render_busy, memory_order_release);
     return true;
 }
@@ -10760,9 +10792,20 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
     return left && right && speed && timecode_speed(left, right, 1, 1, count, sample_rate, speed);
 }
 
-bool tdj_live_vocal_begin(tdj_engine *e, unsigned deck, uint64_t generation, uint64_t first, uint64_t capacity) {
-    if (!e || deck > 1 || !generation || !capacity || capacity > 90 * 44100 || first > UINT64_MAX - capacity ||
-        atomic_load_explicit(&e->vocal, memory_order_acquire))
+// Only preparation workers acquire the writer lock. The renderer never waits for them.
+static void live_vocal_lock(tdj_engine *e) {
+    while (atomic_flag_test_and_set_explicit(&e->vocal_writer, memory_order_acquire))
+        usleep(1000);
+}
+
+static void live_vocal_unlock(tdj_engine *e) {
+    atomic_flag_clear_explicit(&e->vocal_writer, memory_order_release);
+}
+
+bool tdj_live_vocal_publish(tdj_engine *e, unsigned deck, uint64_t generation, uint64_t first,
+                            uint64_t capacity, const float *samples, uint64_t frames) {
+    if (!e || deck >= TDJ_DECK_COUNT || !generation || !capacity ||
+        capacity > 90 * 44100 || first > UINT64_MAX - capacity || frames > capacity || (frames && !samples))
         return false;
     live_vocal *vocal = malloc(sizeof(*vocal) + capacity * 2 * sizeof(float));
     if (!vocal)
@@ -10771,31 +10814,45 @@ bool tdj_live_vocal_begin(tdj_engine *e, unsigned deck, uint64_t generation, uin
     vocal->deck = deck;
     vocal->first = first;
     vocal->capacity = capacity;
-    atomic_init(&vocal->published, 0);
-    atomic_init(&vocal->mode, 1);
-    live_vocal *empty = NULL;
-    if (atomic_compare_exchange_strong_explicit(&e->vocal, &empty, vocal, memory_order_release, memory_order_relaxed))
-        return true;
-    free(vocal);
-    return false;
-}
-
-bool tdj_live_vocal_append(tdj_engine *e, const float *samples, uint64_t frames) {
-    live_vocal *vocal = atomic_load_explicit(&e->vocal, memory_order_acquire);
-    if (!vocal || !samples)
-        return false;
-    uint64_t published = atomic_load_explicit(&vocal->published, memory_order_relaxed);
-    if (frames > vocal->capacity - published)
-        return false;
-    memcpy(vocal->samples + 2 * published, samples, frames * 2 * sizeof(float));
-    atomic_store_explicit(&vocal->published, published + frames, memory_order_release);
+    if (frames)
+        memcpy(vocal->samples, samples, frames * 2 * sizeof(float));
+    atomic_init(&vocal->published, frames);
+    live_vocal_lock(e);
+    live_vocal *old = atomic_exchange_explicit(&e->vocals[deck], vocal, memory_order_seq_cst);
+    // A callback that started before the exchange may still read the old window.
+    // An even epoch means none is active; an odd epoch must change before reclaiming.
+    uint64_t epoch = atomic_load_explicit(&e->vocal_render_epoch, memory_order_seq_cst);
+    if (old && (epoch & 1)) {
+        while (atomic_load_explicit(&e->vocal_render_epoch, memory_order_seq_cst) == epoch)
+            usleep(1000);
+    }
+    free(old);
+    live_vocal_unlock(e);
     return true;
 }
 
-void tdj_live_vocal_mode(tdj_engine *e, int mode) {
-    live_vocal *vocal = atomic_load_explicit(&e->vocal, memory_order_acquire);
-    if (vocal)
-        atomic_store_explicit(&vocal->mode, mode >= 0 && mode <= 2 ? mode : 0, memory_order_relaxed);
+bool tdj_live_vocal_append(tdj_engine *e, unsigned deck, uint64_t generation, uint64_t first,
+                           const float *samples, uint64_t frames) {
+    if (!e || deck >= TDJ_DECK_COUNT || !samples)
+        return false;
+    live_vocal_lock(e);
+    live_vocal *vocal = atomic_load_explicit(&e->vocals[deck], memory_order_acquire);
+    bool valid = vocal && vocal->generation == generation && vocal->first == first;
+    if (valid) {
+        uint64_t published = atomic_load_explicit(&vocal->published, memory_order_relaxed);
+        valid = frames <= vocal->capacity - published;
+        if (valid) {
+            memcpy(vocal->samples + 2 * published, samples, frames * 2 * sizeof(float));
+            atomic_store_explicit(&vocal->published, published + frames, memory_order_release);
+        }
+    }
+    live_vocal_unlock(e);
+    return valid;
+}
+
+void tdj_live_vocal_mode(tdj_engine *e, unsigned deck, int mode) {
+    if (e && deck < TDJ_DECK_COUNT)
+        atomic_store_explicit(&e->vocal_modes[deck], mode >= 0 && mode <= 2 ? mode : 0, memory_order_relaxed);
 }
 
 bool tdj_asset_read_resident(const tdj_asset *asset, uint64_t first, uint32_t frames, float *stereo) {

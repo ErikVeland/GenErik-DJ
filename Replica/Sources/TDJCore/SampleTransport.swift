@@ -710,15 +710,23 @@ public final class SampleTransport: @unchecked Sendable {
             throw error
         }
     }
-    package func beginLiveVocal(deck: DeckID, generation: UInt64, first: UInt64, capacity: UInt64) -> Bool {
-        tdj_live_vocal_begin(pointer, UInt32(deck.transportIndex), generation, first, capacity)
+    package func publishLiveVocal(
+        deck: DeckID, generation: UInt64, first: UInt64, capacity: UInt64,
+        samples: UnsafeBufferPointer<Float>
+    ) -> Bool {
+        tdj_live_vocal_publish(pointer, UInt32(deck.transportIndex), generation, first, capacity,
+                               samples.baseAddress, UInt64(samples.count / 2))
     }
 
-    package func appendLiveVocal(_ samples: UnsafeBufferPointer<Float>) -> Bool {
-        tdj_live_vocal_append(pointer, samples.baseAddress, UInt64(samples.count / 2))
+    package func appendLiveVocal(deck: DeckID, generation: UInt64, first: UInt64,
+                                 samples: UnsafeBufferPointer<Float>) -> Bool {
+        tdj_live_vocal_append(pointer, UInt32(deck.transportIndex), generation, first,
+                              samples.baseAddress, UInt64(samples.count / 2))
     }
 
-    package func setLiveVocalMode(_ mode: Int32) { tdj_live_vocal_mode(pointer, mode) }
+    package func setLiveVocalMode(_ mode: Int32, deck: DeckID) {
+        tdj_live_vocal_mode(pointer, UInt32(deck.transportIndex), mode)
+    }
 
     public func asset(generation: UInt64) -> PCMAsset? { assets[generation] }
     public func setOptionalWarming(generation: UInt64, preparation: SourcePreparation?) {

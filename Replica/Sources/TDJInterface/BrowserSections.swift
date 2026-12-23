@@ -346,7 +346,7 @@ struct SettingsBrowser: View {
             if LiveStemTrial.isAvailable {
                 SettingsGroup("Stems") {
                     Toggle("Live stem separation", isOn: $liveStems)
-                    Text("Prepare stems from the selected deck, even while paused. The current trial retains one 90-second window per app launch.")
+                    Text("Prepare vocals and instrumentals on either deck, even while paused. Separation follows the playhead and retains the original mix until the prepared audio is available.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

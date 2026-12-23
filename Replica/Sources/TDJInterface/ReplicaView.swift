@@ -906,7 +906,7 @@ private struct DeckPanelHorizontalBounds: Shape {
                                 DeckID.primary.contains(deck),
                                 track != nil, !editing, layout.waveformHeight >= 96
                             {
-                                LiveStemPane(experiment: model.liveStems, deck: deck, playback: model.playback)
+                                LiveStemPane(experiment: model.liveStems[deck], deck: deck, playback: model.playback)
                             }
                         #endif
                     }
@@ -2092,10 +2092,9 @@ enum RecordingOutputIndicator {
                 Text("Deck \(owner.rawValue.uppercased()) in use")
             } else if activeDeck && experiment.mode != .mix {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    Text(
-                        experiment.isCovered(in: playback.core.snapshot())
+                    Text(experiment.isCovered(in: playback.core.snapshot())
                             ? (experiment.isSeparating ? "Live" : "Prepared")
-                            : (experiment.isSeparating ? "Waiting" : "Original mix"))
+                            : (experiment.isSeparating ? "Preparing" : "Original mix"))
                 }
             } else {
                 Text(experiment.status.isEmpty ? "Original mix" : experiment.status)

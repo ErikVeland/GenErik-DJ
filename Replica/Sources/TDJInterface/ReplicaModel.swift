@@ -762,6 +762,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         for writer in Array(arrangementWriters.values) { await writer.flush() }
     }
     public func finishForShutdown() async {
+        await liveStems.finish(playback: playback)
         waveformShutdown = true
         beginNativeMusicShutdown()
         let sectionTasks = Array(arrangementTasks.values)
@@ -1046,7 +1047,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         } catch { status = error.localizedDescription }
     }
     public let playback: PlaybackController
-    let liveStems = LiveStemExperiment()
+    let liveStems = LiveStemSessions()
     public private(set) var calibration: SuggestionCalibration?
     public let store: WorkspaceStore
     let headerArtwork: HeaderArtwork
@@ -3093,6 +3094,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if let error = playback.recordingError { status = error }
         }
         let (snapshot, messages) = playback.snapshotAndMessages()
+        liveStems.reconcile(snapshot, playback: playback)
         if let snapshot {
             performanceDisplayFrames?.observePlayback(snapshot)
             performanceHealth.observeZ1Cue(snapshot.b)
