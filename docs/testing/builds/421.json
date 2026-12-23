@@ -1,0 +1,26 @@
+{
+  "notes": "Consolidated native catalogue trial, R1457 repeat Music overview/browser-to-deck handoff, and restored deliberate waveform throws with exact slow drops and passing focused peer-audio checks.",
+  "sourceCommit": "1e30972309643215fa933cda60456f4b8f836044",
+  "sourceSHA256": "1771d5ac84ae3af74ca752eb5cd78c3da9c274a4ea87a3293b255ff91e85bc05",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 99.42,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-421.log",
+  "build": 421,
+  "app": "TestBuilds/ipad/421/GenErikDJ.app",
+  "appSHA256": "ea68d8a13edb38a1c4005323130cb7646460b43a3a7a25bf4769d16cfe964fac",
+  "state": "testing",
+  "createdUTC": "2026-12-23T06:40:09.627607+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/421/GenErikDJ.app.dSYM",
+    "sha256": "aa10a3f731ef16ed8f6ad22ffa95878148e3e27dd6c69cf1202feb9590ad6c9d",
+    "uuids": {
+      "arm64": "36E43CF8-A8CF-3A9E-9061-E0ED7A6B9B10"
+    }
+  },
+  "installedUTC": "2026-12-23T06:42:43.022074+00:00",
+  "launchedUTC": "2026-12-23T06:42:43.371339+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
