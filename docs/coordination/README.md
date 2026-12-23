@@ -1,5 +1,7 @@
 # Current work
 
+**23 December, artwork prefetch.** Active playback now skips new speculative cover requests. All 32 paired loads kept peer audio exact. First Songs cues arrived sooner, and repeat cues still need work. [R1472](r1472-browser-artwork-idle.md)
+
 **23 December, playlist dismissal.** The real mix replay now loads from its saved Music playlist. All 32 paired loads kept peer audio exact. The layout trial shortened repeat display gaps and gave mixed cue results. Keep the current layout. [R1471](r1471-playlist-dismissal.md)
 
 **23 December, held Music reply.** The private mix replay kept the playing deck sample-exact during a 13.25-second source wait. The early headphone cue still missed its deadline. The reported freeze and physical acceptance remain open. [R1470](r1470-long-music-source-wait.md)

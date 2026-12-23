@@ -47,6 +47,27 @@ import Testing
     #expect(paths > 0)
 }
 
+@Test @MainActor func browserArtworkQueuesNewPrefetchOnlyWhenIdle() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
+    let item = MusicLibraryItem(
+        source: .init(platform: .macMusic, persistentID: "artwork-test"), title: "Song", artist: "",
+        assetURL: root.appendingPathComponent("song.m4a"), availability: .available)
+    let entries = [LibraryBrowserEntry(nativeItem: item, track: nil)]
+    model.browserVisible = true
+    model.importing = true
+    model.warmBrowserArtwork(entries: entries, around: 0)
+    #expect(!model.browserArtworkWarmup.hasPendingRequest)
+
+    model.importing = false
+    model.warmBrowserArtwork(entries: entries, around: 0)
+    #expect(model.browserArtworkWarmup.hasPendingRequest)
+    model.browserVisible = false
+    #expect(!model.browserArtworkWarmup.hasPendingRequest)
+    await model.finishForShutdown()
+}
+
 @Test func artworkIsDownsampledAndConcurrentRequestsReuseDecodedThumbnail() async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: url) }

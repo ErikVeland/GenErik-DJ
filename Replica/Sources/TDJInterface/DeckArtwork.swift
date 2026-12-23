@@ -322,6 +322,7 @@ extension EnvironmentValues {
     private var task: Task<Void, Never>?
     private var requested: [ArtworkSource] = []
     private var token = UUID()
+    var hasPendingRequest: Bool { task != nil }
 
     func request(_ sources: [ArtworkSource], model: ReplicaModel) {
         var seen = Set<ArtworkSource>()
@@ -374,7 +375,7 @@ extension ReplicaModel {
     }
 
     func warmBrowserArtwork(entries: [LibraryBrowserEntry], around index: Int) {
-        guard browserVisible, entries.indices.contains(index) else { return }
+        guard !controlDisplay.hasActiveDeck, canWarmBrowserArtwork, entries.indices.contains(index) else { return }
         let end = min(entries.count, index + BrowserArtworkWarmup.windowSize)
         let media = store.mediaDirectory
         let sources = entries[index..<end].compactMap {
