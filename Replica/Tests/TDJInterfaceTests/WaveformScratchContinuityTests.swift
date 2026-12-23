@@ -445,3 +445,64 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     #expect(playback.sourcePreparationFailures == 0 && !core.streamingSummary().continuityFailed)
     await model.finishForShutdown()
 }
+
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func overviewContactInterruptsAThrowWithoutOldLanding(playing: Bool, streaming: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true, outputRate: 44_100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.loadPreparedTrack(trackID: track.id, deck: .a, sourceURL: nil, nativeMetadata: nil,
+                            nativeLoadOwner: nil, sourceFrame: 3 * track.analysis.sampleRate)
+    await model.playbackLoads?.value
+    if playing { try model.playback.play(.a) }
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    let wave = WaveformGestureSession()
+    let rate = track.analysis.sampleRate
+    let time = ProcessInfo.processInfo.systemUptime
+    func detail(_ phase: SurfaceEvent.Phase, x: Double, t: Double) {
+        wave.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
+                          ending: phase == .ended ? [1] : [], timestamp: time + t),
+                    model: model, deck: .a, span: rate * 2)
+    }
+    detail(.began, x: 0.5, t: 0)
+    for (i, x) in [0.52, 0.545, 0.575].enumerated() {
+        detail(.moved, x: x, t: Double(i + 1) * 0.012)
+        _ = model.playback.core.renderOffline(frames: 256)
+    }
+    detail(.ended, x: 0.59, t: 0.048)
+    let released = ProcessInfo.processInfo.systemUptime
+    wave.displayFrame(at: released + 0.020)
+    try #require(model.waveformThrowCancellations[.a] != nil)
+    let stripe = StripeGestureSession()
+    let frames = Double(track.analysis.frameCount)
+    func overview(_ phase: SurfaceEvent.Phase, x: Double) {
+        let point = SurfacePoint(id: 2, x: x, y: 0.5)
+        stripe.handle(.init(phase: phase, points: [point], ending: phase == .ended ? [point.id] : []),
+                      model: model, deck: .a, visibleSeconds: 2, width: 400, height: 40) { _ in }
+    }
+    overview(.began, x: 0.7)
+    overview(.moved, x: 0.8)
+    let selected = try #require(model.viewport[.a])
+    #expect(abs(selected - 0.8 * frames) < 0.001)
+    #expect(model.waveformThrowCancellations[.a] == nil && model.waveformDragOwners[.a] == nil)
+    wave.displayFrame(at: released + 0.1)
+    #expect(model.viewport[.a] == selected)
+    overview(.ended, x: 0.8)
+    wave.displayFrame(at: released + 10)
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    #expect(abs(try #require(model.viewport[.a]) - selected) < 0.001)
+    let state = try #require(model.playback.core.snapshot()?.a)
+    #expect(!state.touchActive)
+    if playing {
+        #expect(state.phase == .playing)
+        #expect(model.releasedStripePreviews.contains(.a))
+    } else {
+        #expect(state.phase == .paused || state.phase == .ready)
+        #expect(abs(state.sourceFrame - selected) < 0.001)
+    }
+    await model.finishForShutdown()
+}

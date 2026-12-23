@@ -411,6 +411,9 @@ enum GridWaveformTap {
             model.gridWaveformContacts[deck] = nil
             model.gridGestureDraft[deck] = nil
         }
+        if model.waveformThrowCancellations[deck]?.owner == ObjectIdentifier(self) {
+            model.waveformThrowCancellations[deck] = nil
+        }
         motionTask?.cancel()
         motionTask = nil
         throwClock?.remove(self)
@@ -423,7 +426,9 @@ enum GridWaveformTap {
         guard directActive else { return }
         directActive = false
         audition = false
-        if model.waveformDragOwners[deck] == ObjectIdentifier(self) { model.waveformDragOwners[deck] = nil }
+        // Do not let a stale display client release or land a newer gesture.
+        guard model.waveformDragOwners[deck] == ObjectIdentifier(self) else { return }
+        model.waveformDragOwners[deck] = nil
         if activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
             model.previewing.remove(deck)
             if let frame {
@@ -461,6 +466,7 @@ enum GridWaveformTap {
             && activeSelection == model.nativeMusic.lastSelection[deck]
             && !model.editing.contains(deck) && !model.frozen.contains(deck) && inputGate?.isEnabled != false
             && model.previewing.contains(deck)
+            && model.waveformDragOwners[deck] == ObjectIdentifier(self)
             && (beganStopped || model.playback.hasPendingTouch(deck)
                 || model.playback.core.snapshot()?[deck].touchActive == true)
     }
@@ -494,6 +500,10 @@ enum GridWaveformTap {
         motionTask?.cancel()
         motionTask = nil
         self.coast = coast
+        model.waveformThrowCancellations[deck] = (ObjectIdentifier(self), { [weak self, weak model] in
+            guard let self, let model else { return }
+            self.stopMotion(model: model, deck: deck)
+        })
         throwModel = model
         throwDeck = deck
         lastThrowFrameTime = now

@@ -32,6 +32,7 @@ import TDJCore
     private var frozenGrid: BeatGrid?
     private var stopped: (owner: UUID, generation: UInt64)?
     private var movedPlayhead = false
+    private var interruptedThrow = false
 
     func handle(
         _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, visibleSeconds: Double,
@@ -75,6 +76,9 @@ import TDJCore
         let frames = Double(track.analysis.frameCount)
         if !active {
             guard event.phase == .began else { return }
+            // An overview contact takes precedence over the previous inertial release.
+            // Cancel before sampling its position or assigning the stripe preview.
+            interruptedThrow = model.interruptWaveformThrow(deck: deck)
             model.stopGridInspectionMotion(deck: deck)
             active = true
             load = model.loadIdentity(deck)
@@ -85,7 +89,9 @@ import TDJCore
             wasEditing = model.editing.contains(deck)
             wasFrozen = model.frozen.contains(deck)
             frozenGrid = fixedFreezeGrid
-            if let generation = model.stoppedStripeGeneration(deck) { stopped = (UUID(), generation) }
+            if let generation = model.stoppedStripeGeneration(deck, acceptingReleasedThrow: interruptedThrow) {
+                stopped = (UUID(), generation)
+            }
             let layout = StripeMarkerLayout(
                 width: width, frameCount: frames, visibleFraction: visibleSeconds / track.analysis.duration)
             let halfWindow = layout.windowWidth / max(1, layout.width) / 2
@@ -165,7 +171,8 @@ import TDJCore
             } else if let stopped, !didPinch {
                 if movedPlayhead, let target = model.stoppedStripePlayheads[deck], target.owner == stopped.owner {
                     model.commitStoppedStripePlayhead(
-                        deck, owner: stopped.owner, generation: stopped.generation, frame: target.frame)
+                        deck, owner: stopped.owner, generation: stopped.generation, frame: target.frame,
+                        interruptedThrow: interruptedThrow)
                 } else {
                     restorePreview(model: model, deck: deck)
                 }
@@ -215,6 +222,7 @@ import TDJCore
         stopped = nil
         frozenGrid = nil
         movedPlayhead = false
+        interruptedThrow = false
     }
 }
 

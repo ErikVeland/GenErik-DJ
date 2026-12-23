@@ -298,6 +298,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
     }
     var waveformDragOwners: [DeckID: ObjectIdentifier] = [:]
+    @ObservationIgnored var waveformThrowCancellations: [DeckID: (owner: ObjectIdentifier, cancel: () -> Void)] = [:]
+
+    @discardableResult func interruptWaveformThrow(deck: DeckID) -> Bool {
+        guard let cancellation = waveformThrowCancellations.removeValue(forKey: deck),
+            waveformDragOwners[deck] == cancellation.owner else { return false }
+        cancellation.cancel()
+        return true
+    }
     public private(set) var applyingGrids: Set<DeckID> = []
     var adaptiveUndo: [String: [Preparation]] = [:]
     @ObservationIgnored private var gridInspectionMaps: [DeckID: (
@@ -647,11 +655,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     var stoppedStripePlayheads: [DeckID: StoppedStripePlayhead] = [:]
 
-    func stoppedStripeGeneration(_ deck: DeckID) -> UInt64? {
+    func stoppedStripeGeneration(_ deck: DeckID, acceptingReleasedThrow: Bool = false) -> UInt64? {
         guard !editing.contains(deck), !frozen.contains(deck), !isPreparingTrack(deck),
               pendingNativeSelection[deck] == nil, let generation = waveformPlayback(deck)?.generation,
               let state = playback.core.snapshot()?[deck], state.generation == generation,
-              state.phase == .ready || state.phase == .paused, !state.touchActive else { return nil }
+              state.phase == .ready || state.phase == .paused,
+              !state.touchActive || acceptingReleasedThrow else { return nil }
         return generation
     }
 
@@ -671,21 +680,30 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     @discardableResult func commitStoppedStripePlayhead(
-        _ deck: DeckID, owner: UUID, generation: UInt64, frame: Double, beforeFreeze: Bool = false
+        _ deck: DeckID, owner: UUID, generation: UInt64, frame: Double, beforeFreeze: Bool = false,
+        interruptedThrow: Bool = false
     ) -> Bool {
-        guard stoppedStripeGeneration(deck) == generation else {
+        guard stoppedStripeGeneration(deck, acceptingReleasedThrow: interruptedThrow) == generation else {
             clearStoppedStripePlayhead(deck, owner: owner)
             returnToPlayhead(deck: deck)
             return false
         }
         let accepted: Bool
         do {
-            try playback.seekStoppedPreview(
-                to: frame, deck: deck, generation: generation, beforeFreeze: beforeFreeze
-            ) { [weak self] in
-                self?.clearStoppedStripePlayhead(deck, owner: owner)
+            if interruptedThrow, playback.core.snapshot()?[deck].touchActive == true || playback.hasPendingTouchRelease(deck) {
+                // A streamed throw release can still be pending. The new exact drop
+                // supersedes that release rather than letting it seek back afterward.
+                try playback.dropWaveform(at: frame, snap: false, deck: deck)
+                clearStoppedStripePlayhead(deck, owner: owner)
+                viewport[deck] = frame
+            } else {
+                try playback.seekStoppedPreview(
+                    to: frame, deck: deck, generation: generation, beforeFreeze: beforeFreeze
+                ) { [weak self] in
+                    self?.clearStoppedStripePlayhead(deck, owner: owner)
+                }
+                if beforeFreeze { clearStoppedStripePlayhead(deck, owner: owner) }
             }
-            if beforeFreeze { clearStoppedStripePlayhead(deck, owner: owner) }
             accepted = true
         } catch {
             clearStoppedStripePlayhead(deck, owner: owner)

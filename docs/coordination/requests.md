@@ -6,6 +6,7 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
+| R1463-stripe (local) | Waveform throw handoff | A new overview contact cancels inertial motion and retains the selected preview playhead. | Focused stopped/playing and resident/streamed tests pending. |
 | R1461-stems (local) | Stem separation | Allow the selected deck to prepare without requiring two playing decks. | Safe single-deck tests passed, then Erik approved reusable independent rolling windows. All 11 focused stem tests and 12 prior waveform/transport regressions passed. Physical A10X sustained separation and the model's 44.1 kHz input compatibility remain open. |
 | R1462 | Browser dismissal and cue response | Compare stable Load and prep controls during dismissal. | The first headphone buffer took longer in three of four pairs. Keep the current controls. All 32 paired loads kept the peer audio exact. The cue deadline, reported freeze and physical A10X response remain open. [R1462](r1462-retained-detail-controls.md) |
 | R1461 | Browser dismissal and cue response | Replay the mounted peer headphone button during the real mix load. | All 24 mounted cues missed the deadline, including eight on build 422 source. Most of the delay came before the main-thread handler. All 40 loads kept the peer audio exact. Early cue timing, the reported freeze and physical A10X response remain open. [R1461](r1461-mounted-peer-cue.md) |
