@@ -2,6 +2,8 @@
 
 **24 December, iPad Load direction (R1486-load).** On build 428 the device log contains a valid B request but no A request. The Load control measured the contact against its centre, so an off-centre swipe could fail to cross the detent. Both directions now measure from the initial contact. Ordinary library selections also leave an earlier cover-specific load scope. The actual transport still protects playing and queued decks. All 18 focused ARM64 Release tests passed; physical acceptance and the long-track freeze remain open.
 
+**24 December, fixed waveform layer bounds.** The ten raster captures matched the shorter-layer trial. Both shorter-bitmap versions delayed the slowest repeat cue in all four comparisons with build 429. All 48 loads kept peer audio exact. Keep the build 429 renderer. [R1493](r1493-fixed-waveform-layer-bounds.md)
+
 **24 December, shorter waveform bitmaps.** Trimming transparent rows reduced the median private mix bitmap height from 518 to 380 pixels in the closed view. Both immediate pairs brought repeat cues forward. Both held pairs delayed repeat cues. Keep the build 429 renderer. All 32 loads kept peer audio exact. [R1492](r1492-trim-waveform-bitmaps.md)
 
 **24 December, waveform section paint.** Skipping the empty neutral paint pass matched all 1,056 bitmap pairs. The slowest repeat cue took longer in three of four matched runs. Keep the build 429 paint path. All 32 loads kept peer audio exact. [R1491](r1491-single-section-raster.md)
