@@ -739,6 +739,7 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
     if cancelLoad {
         model.stopAudio()
         #expect(model.pendingNativeWaveforms.isEmpty)
+        #expect(model.pendingNativeDetailWaveform(.b) == nil)
         gate.continuation.finish()
     } else {
         model.showLibrary()
@@ -766,6 +767,11 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
         defer { rebuiltGate.continuation.finish() }
         model.loadNativeMusic(provider.item, deck: .b)
         #expect(model.pendingNativeWaveforms[.b]?.analysis.waveform.isEmpty == true)
+        let detail = try #require(model.pendingNativeDetailWaveform(.b))
+        #expect(detail.analysis.waveform == preview.analysis.waveform)
+        #expect(detail.timing == preview.timing)
+        #expect(WaveformIndexes.shared.readyIndex(for: WaveformIndexKey(detail)) == nil)
+        #expect(model.waveformInputAwaitsLoad(.b))
         await model.flushNativeWaveformPreviews()
         let rebuilt = try #require(model.pendingNativeWaveforms[.b])
         #expect(rebuilt.analysis.waveform == preview.analysis.waveform)
@@ -1376,7 +1382,7 @@ func pendingWaveformFollowsTheOpenedMusicReplacement(sameRevision: Bool) async t
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(3)
         while clock.now < deadline {
-            if let preview = model.pendingNativeWaveforms[.a], preview.analysis.waveform != previous?.waveform {
+            if let preview = model.pendingNativeDetailWaveform(.a), preview.analysis.waveform != previous?.waveform {
                 return preview
             }
             try await clock.sleep(for: .milliseconds(2))

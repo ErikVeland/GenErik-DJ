@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, retained opening waveform.** After an index eviction, the detail drew the saved opening before the overview was ready. The detail pixels matched after the index rebuilt. All 48 timed loads kept the peer audio exact. The repeat cue results and remaining device checks are in [R1464](r1464-retained-opening-waveform.md).
+
 **23 December, ready waveform index.** The mounted overview keeps its exact pixels after cache eviction. The lazy holder showed the first full waveform and changed headphone buffer sooner in all four pairs. All 32 loads kept the peer audio exact. The early cue deadline and physical A10X response remain open. [R1463](r1463-ready-waveform-index.md)
 
 **23 December, clipped browser controls.** The mounted cue trace puts most of the wait before layout. The trial delayed the first headphone buffer in three of four pairs. Keep the current controls. All 32 paired loads kept the peer audio exact. [R1462](r1462-retained-detail-controls.md)

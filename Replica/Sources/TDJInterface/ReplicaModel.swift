@@ -186,6 +186,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         return preview
     }
 
+    /**
+     * Keeps the saved opening visible while the complete overview index prepares.
+     */
+    func pendingNativeDetailWaveform(_ deck: DeckID) -> Track? {
+        guard let preview = pendingNativeWaveforms[deck] else { return nil }
+        if preview.analysis.waveform.isEmpty {
+            return cachedNativePreview(for: preview) ?? preview
+        }
+        return preview
+    }
+
     private func cacheWaveform(_ analysis: AudioAnalysis, for source: WaveformLoadSource) {
         let previous = loadedWaveforms.updateValue(analysis, forKey: source)
         let cachedCount = max(previous?.waveform.count ?? 0, analysis.waveform.count)

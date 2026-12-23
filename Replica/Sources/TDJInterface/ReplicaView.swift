@@ -2268,7 +2268,7 @@ enum RecordingOutputIndicator {
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
             } else if model.pendingNativeWaveforms[deck] != nil || model.pendingNativeSelection[deck] != nil {
                 Group {
-                    if let preview = model.pendingNativeWaveforms[deck], !preview.analysis.waveform.isEmpty {
+                    if let preview = model.pendingNativeDetailWaveform(deck), !preview.analysis.waveform.isEmpty {
                         let timing = preview.timing
                         let sections = sectionColours
                             ? model.pendingSectionColourRanges(deck: deck, track: preview, timing: timing) : []
