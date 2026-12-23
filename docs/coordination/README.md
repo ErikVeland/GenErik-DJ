@@ -4,6 +4,8 @@
 
 **Gig hold, 19 December.** Do not contact the iPad until Erik returns. The Mac delivery, campaign and recovery jobs are paused.
 
+**23 December, dock scroll policy.** The trial matched the dock pixels at both heights. The first headphone buffer took longer in all six pairs. All 48 loads kept the peer audio exact. Keep the current policy. [R1467](r1467-dock-scroll-policy.md)
+
 **23 December, overview on repeat loads.** The mounted overview kept every pixel when a repeat load found its shared index evicted. All 48 mounted loads kept the peer audio exact. The early cue deadline stays open. [R1466](r1466-mounted-overview-repeat.md)
 
 **23 December, saved waveform at source opening.** The private mix keeps its exact detail when Music opens the same recording. The overview still waits for the full index. All 48 mounted loads kept the peer audio exact. Repeat display and cue timing still vary. [R1465](r1465-waveform-after-source-open.md)
