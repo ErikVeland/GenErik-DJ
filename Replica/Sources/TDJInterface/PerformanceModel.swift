@@ -373,7 +373,7 @@ extension ReplicaModel {
             editing.insert(deck)
             viewport[deck] = inspection.center
             if track(deck)?.nativeLibraryOnly == true {
-                scheduleMagneticGridPreparation(deck: deck, waitForNativeGridEditing: true)
+                scheduleMagneticGridPreparation(deck: deck)
             }
         }
     }

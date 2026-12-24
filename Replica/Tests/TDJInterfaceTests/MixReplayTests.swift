@@ -2725,9 +2725,11 @@ private enum ReplayBrowserStart: String {
         defer { try? FileManager.default.removeItem(at: root) }
         let playback = try PlaybackController(offline: true)
         #if os(macOS)
-            let recallSource = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_RECALL_ONLY"] == "1"
+            let recallOnly = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_RECALL_ONLY"] == "1"
+            let cachedLoadOnly = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_CACHED_LOAD_ONLY"] == "1"
+            let playbackRequests = recallOnly || cachedLoadOnly
                 ? OSAllocatedUnfairLock(initialState: 0) : nil
-            let provider = ReplayProvider(playbackRequests: recallSource,
+            let provider = ReplayProvider(playbackRequests: playbackRequests,
                                           sourceWait: sourceWaitMS.map { (.milliseconds($0), Set(mixes.map(\.url))) })
             if let sourceWaitMS { print("Mac replay source delay ms=\(sourceWaitMS)") }
         #else
@@ -2815,22 +2817,31 @@ private enum ReplayBrowserStart: String {
                 + "playlists=\(provider.savedCatalogue.playlists.count)")
         }
         #if os(macOS)
-            if let recallSource {
+            if let playbackRequests {
                 let saved = try #require(originalTrack)
                 try #require(saved.nativeLibraryOnly == true && saved.nativePlaybackIdentity != saved.analysis.contentSHA256)
-                model.pendingDeckRecall[.a] = DeckRecall(saved)
-                model.startDeckRecall(visibleDecks: [.a])
+                if recallOnly {
+                    model.pendingDeckRecall[.a] = DeckRecall(saved)
+                    model.startDeckRecall(visibleDecks: [.a])
+                } else {
+                    model.loadNativeMusic(try #require(registered), deck: .a)
+                }
                 await model.flushWrites()
+                await model.flushDeckAnalysis()
                 await model.magneticGridPreparation[.a]?.task.value
                 await model.flushWaveforms()
-                try #require(recallSource.withLock { $0 } == 1 && provider.preparationRequests == 0)
+                let sourceReads = playbackRequests.withLock { $0 }
+                let gridReads = provider.preparationRequests
+                let loadKind = recallOnly ? "recall" : "manual load"
+                print("Mac cached \(loadKind) sourceReads=\(sourceReads) coldGridReads=\(gridReads)")
+                try #require(sourceReads == 1 && gridReads == 0)
                 let trace = try #require(model.performanceHealth.report.nativeLoads.last)
                 try #require(trace.deck == .a && trace.audioFingerprint == mixes[0].fingerprint)
                 try #require(playback.core.snapshot()?.a.phase == .ready && model.track(.a)?.id == saved.id)
                 try #require(model.track(.a)?.grid == saved.grid && model.track(.a)?.key == saved.key)
                 try #require(model.waveformTrack(.a)?.analysis.waveform.count == 388_443)
                 try #require(model.preparedMagneticGridEvents[.a] == nil)
-                print("Mac cached recall sourceReads=1 coldGridReads=0 bins=388443 deckReady=true")
+                print("Mac cached \(loadKind) bins=388443 deckReady=true")
                 await model.finishForShutdown()
                 return
             }

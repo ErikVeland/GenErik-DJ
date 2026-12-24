@@ -335,7 +335,8 @@ func idleMatchingRestoresUnavailableNativeWaveforms(damaged: Bool) async throws 
     let reuseLog = try String(contentsOf: workspace.appendingPathComponent("analysis.log"), encoding: .utf8)
     #expect(
         reuseLog.contains(
-            "Pass 1 summary 1 of 1 · Traktor both 0, grid only 0, key only 0, saved GenErik 1, fresh analysis 0, failed 0"
+            "Pass 1 summary 1 of 1 · resumed 0, Traktor both 0, grid only 0, key only 0, "
+                + "saved GenErik 1, fresh analysis 0, failed 0"
         ))
     let reused = try measuredAttempts(workspace).filter { $0.attemptID != matching.attemptID && $0.pass == "matching" }
     #expect(reused.count == 1)
@@ -346,12 +347,28 @@ func idleMatchingRestoresUnavailableNativeWaveforms(damaged: Bool) async throws 
     reopened.loadNativeMusic(item, deck: .a)
     await reopened.flushWrites()
     await reopened.flushDeckAnalysis()
+    await reopened.magneticGridPreparation[.a]?.task.value
     await reopened.prepareArrangement(deck: .a)
     #expect(reopened.track(.a)?.nativeSourceNeedsAnalysis != true)
     #expect(reopened.arrangements[track] == cache.arrangement)
     #expect(reopened.performance.cues[track.id]?[0]?.frame == 42)
     #expect(try Data(contentsOf: cacheURL) == saved)
     #expect(provider.preparations == 0)
+    #expect(reopened.preparedMagneticGridEvents[.a] == nil)
+    let load = try #require(reopened.loadIdentity(.a))
+    reopened.toggleGridEditing(deck: .a)
+    await reopened.magneticGridPreparation[.a]?.task.value
+    #expect(provider.preparations == 1)
+    #expect(reopened.preparedMagneticGridEvents[.a]?.load == load)
+
+    reopened.toggleGridEditing(deck: .a)
+    reopened.loadNativeMusic(item, deck: .a)
+    await reopened.flushWrites()
+    await reopened.magneticGridPreparation[.a]?.task.value
+    let nextLoad = try #require(reopened.loadIdentity(.a))
+    #expect(nextLoad != load)
+    #expect(provider.preparations == 1)
+    #expect(reopened.preparedMagneticGridEvents[.a]?.load == nextLoad)
     await reopened.finishForShutdown()
 }
 

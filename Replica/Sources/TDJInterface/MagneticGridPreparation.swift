@@ -106,7 +106,7 @@ extension ReplicaModel {
         preparedMagneticGridEvents[deck] = nil
     }
 
-    func scheduleMagneticGridPreparation(deck: DeckID, waitForNativeGridEditing: Bool = false) {
+    func scheduleMagneticGridPreparation(deck: DeckID) {
         guard !nativeMusic.closed, let track = track(deck), let load = loadIdentity(deck), !preparingTrack.contains(deck),
             track.nativeSourceNeedsAnalysis != true, track.nativePlaybackIdentity != track.analysis.contentSHA256,
             preparedMagneticGridEvents[deck]?.load != load, magneticGridPreparation[deck]?.load != load
@@ -115,7 +115,7 @@ extension ReplicaModel {
         let request = UUID()
         let modelStore = store
         let core = playback.core
-        let needsEditorOnCacheMiss = waitForNativeGridEditing && track.nativeLibraryOnly == true
+        let needsEditorOnCacheMiss = track.nativeLibraryOnly == true
         let task = Task(priority: .background) { [weak self] in
             defer {
                 if self?.magneticGridPreparation[deck]?.request == request { self?.magneticGridPreparation[deck] = nil }
@@ -129,7 +129,7 @@ extension ReplicaModel {
                         !needsEditorOnCacheMiss || self.editing.contains(deck)
                     else { return }
                     do {
-                        if track.nativeLibraryOnly == true {
+                        if needsEditorOnCacheMiss {
                             let sources = track.musicLibrarySources ?? []
                             let item = self.musicLibraryCatalog?.firstDownload(matching: sources)
                             try Task.checkCancellation()

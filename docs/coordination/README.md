@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, Music grid editing.** Manual loads use saved grid events and defer missing events until the editor opens. The private 64-minute mix reached Ready with one playback source request and all 388,443 saved waveform bins. The focused test prepared events on editor open and reused them on the next load. [R1572](r1572-native-grid-editor-preparation.md)
+
 **24 December, local deep-analysis saves.** A Music registration during a local rhythm save took 19 to 22 ms on the Mac. The baseline took 2.07 to 2.18 seconds. The normal deep pass now uses the track journal and playback work gate. The broader reopen test reported the same two failures on both builds. [R1571](r1571-local-deep-analysis-save.md)
 
 **24 December, recovered waveform saves.** A Music registration during waveform recovery took 15 to 20 ms on the Mac, down from 2.22 to 2.31 seconds. The repair uses the existing background save worker. The mounted mix kept all saved preparation and sample-exact peer audio. [R1570](r1570-recovered-waveform-save.md)
