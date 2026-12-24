@@ -1,6 +1,6 @@
 # Current work
 
-**Browser performance.** Time Profiler put the partly open browser close to first layout at 20.58–23.89 ms. SwiftUI trace formatting accounted for 45 of 46 samples through the pending waveform setter in the earlier recording. Use Time Profiler with Cue signposts to identify avoidable layout work. [R1614](r1614-browser-profile-baseline.md) · [Comparison criteria](r1600-verified-load-work.md)
+**Browser performance.** Keep the playlist dismissal and exact waveform paths that reduced work. All eight saved Time Profiler loads reached a second layout before Cue ran, even with the browser fully expanded. Identify the cause of that layout before changing the handoff. [Load baseline and trial evidence](r1600-verified-load-work.md) · [R1614](r1614-browser-profile-baseline.md)
 
 **25 December, shared rhythm and section recovery.** The private offline replay saved three ready arrangements when the rhythm write failed. It kept the dependent reply and recovered all four arrangements after the workspace became writable. [R1622](r1622-independent-rhythm-and-section-saves.md)
 

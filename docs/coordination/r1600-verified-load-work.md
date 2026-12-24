@@ -8,16 +8,22 @@ The Mac comparisons used the authorised 64-minute R1235 mix while the other deck
 | --- | --- |
 | Browser dismissal | Keep the clipped playlist selection while clearing its load target. The first cue changed 11 to 18 ms sooner in both immediate comparisons on the combined build 427 source. Both also showed the full waveform sooner. [R1481](r1481-partly-open-playlist-dismissal.md) |
 | Waveform drawing | Skip equal transform and bounds writes. The longest repeat display gap fell by 1.06 to 7.91 ms in all six comparisons. All 22 capture pairs matched pixel for pixel. The first cue timing varied. [R1510](r1510-waveform-layer-writes.md) |
+| Waveform resize | Reuse exact strips for the loop tail and return. Both loop views fit within 8 MiB in four previously missed cases. All 60 viewport pairs matched pixel for pixel. [R1612](r1612-decoded-waveform-strips.md) |
 | Warm waveform handoff | Publish the verified saved waveform through the existing deck path. In the warm Music export probe, the full saved waveform reached the loaded deck in 9.76 to 11.49 ms after export release. [R1599](r1599-same-clock-export-check.md) |
+| Progressive handoff | Keep the newest waiting preview. When the main actor fell behind, eight previews produced one exact publication. Mounted Cue timings varied between run orders. [R1613](r1613-waveform-preview-delivery.md) |
 | Slow Music loads | Reuse the full file check on a same-clock replacement. Ready moved forward by 1.59 to 1.61 seconds, with the saved bins and peer audio exact. Moving the library relink to the journal saved 2.13 to 2.23 seconds in its own load case. These gains apply to their measured cases. [R1599](r1599-same-clock-export-check.md) · [R1592](r1592-journal-music-relinks.md) |
 
 ## Why the trials stayed archived
 
 - Deferring deck expansion added a second layout pass. The slowest repeat full waveform took longer in all four pairs. [R1496](r1496-frame-aligned-deck-resize.md)
+- Retaining the Songs highlight as if it were a playlist delayed the first Cue by 9.52 to 12.94 ms in both held-reply pairs. Keep the existing Songs dismissal. [R1604](r1604-clipped-songs-selection.md)
 - SwiftUI printed the pending-waveform change label for retained browser panes that did not read the waveform. Scoping the search focus observer still delayed first layout in all four trial pairs. [R1588](r1588-browser-observation-reads.md) · [R1589](r1589-scoped-search-focus.md)
 - Moving exact waveform publication earlier in deck presentation delayed transport in all four pairs. Moving it after acceptance delayed transport in three of four pairs. [R1586](r1586-export-waveform-handoff.md)
 - Moving bitmap cleanup off the main thread removed 19 sampled finalisation stacks. The first cue still took 2.25 and 13.21 ms longer in the two unprofiled immediate pairs. [R1565](r1565-waveform-bitmap-retirement.md)
+- Skipping waveform index preparation on a complete cache hit widened the longest expanded-browser repeat display gap by 7.18 to 7.72 ms. Keep the exact-strip cache and its existing preparation path. [R1615](r1615-ready-raster-window.md)
 - The first immediate cue differed by up to 16.11 ms between runs of the same executable. The first full waveform differed by up to 19.14 ms. A timing change in one pair can reflect this variation. [R1536](r1536-replay-repeatability.md)
+
+Use the browser and waveform paths above as the control. Reopen an archived approach only when a new trace identifies a different cause or workload. A faster callback or fewer view evaluations alone cannot qualify a change. Keep the exact saved waveform, peer audio and the first and slowest repeat results for Cue, display, waveform and transport.
 
 ## Check of the saved traces
 
@@ -30,9 +36,26 @@ The saved R1581 traces cover four partly open loads and eight expanded loads. Fo
 
 The slot read appeared in every load at both heights. Raster window release appeared in all four partly open loads and one expanded load. These counts support the earlier cleanup finding. They leave the cost of the additional SwiftUI work before layout unresolved. [R1581](r1581-cue-before-source.md) · [R1587](r1587-first-graph-attribution.md)
 
+## Where Cue still waits
+
+The R1614 Time Profiler signposts and host layout markers cover four loads at each browser height. Music held every reply for 100 ms. Each Cue was due before the first layout began. The table measures the wait to the Cue handler, before the headphone output check.
+
+| Browser | Close return to first layout | First layout | End of first layout to Cue handler |
+| --- | ---: | ---: | ---: |
+| Partly open | 20.58–23.89 ms | 4.51–7.07 ms | 6.67–11.01 ms |
+| Expanded | 14.97–16.78 ms | 3.73–6.24 ms | 7.55–9.56 ms |
+
+Every load recorded a second host layout before Cue ran. It took 0.88 to 3.09 ms with the partly open browser and 2.84 to 5.07 ms with the expanded browser. The first scheduled replay playback refresh came after the Cue handler in all eight loads.
+
+The sample check trims 0.3 ms from each end of the interval. After the first layout, all 62 running main-thread samples before the Cue handler included Core Animation. The second host layout appeared in 24 of those samples. The expanded path helps isolate this shared cost because the decks start at their final height. `TestBuilds/r1614/cue-layout-phases.json` records the counts and times for each load. [R1614](r1614-browser-profile-baseline.md) · [Earlier layer inventory](r1516-dismissal-layer-activity.md)
+
+One separate expanded replay used the same executable with the layer inventory enabled. At the second layout, seven on-screen drawing layers on the first load and six on each repeat had the same redraw marks and bounds as at first layout. Five small layers matched across all four loads. The wide upper-deck drawing layer matched on the repeats. The inventory records marks at each sample. One mark can persist across both samples before Core Animation draws the layer.
+
+The inventory test passed. It restored the saved waveform and preparation on all four loads and matched 1,054,720 peer stereo frames. `TestBuilds/r1623` retains the settings, layer bounds and test log. Use the separate Time Profiler runs for timing.
+
 ## Next check
 
-1. Trace the extra playing-deck work before first layout on a partly open close. The playing deck evaluated four views on each partly open close and zero on each expanded close. Both paths end at the same deck height. Use the expanded path as the comparison because it starts at that height. Identify the specific resize operation that takes time before changing the layout. [R1587](r1587-first-graph-attribution.md)
+1. Check the inputs of the five small drawing layers that kept their bounds across both layouts. Identify which state change triggers the second layout and whether it repeats work. Keep the wait before and after first layout as separate measurements.
 2. When a trace identifies avoidable work, check that the change removes it. Compare both browser heights on the mounted R1235 replay. Use immediate and held Music replies, both run orders and the same audio buffer. Check the first load and slowest repeat for cue response, the longest display interval, full waveform and transport commit. Require repeatable gains, exact peer audio and preservation of the saved preparation. Keep the 16.67 ms limit.
 
 At `dae51a0c`, all eight ordinary mounted loads restored the saved waveform, 168 sections and eight cues. The peer matched all captured frames. The early cue took 31.13 to 47.31 ms, over the limit in all eight loads. The reported 13-second freeze still lacks a matching trace. The physical A10X comparison with TDJ1 and the eight-hour set remain open. [R1599](r1599-same-clock-export-check.md) · [R1235](r1235-mix-handoff.md)
