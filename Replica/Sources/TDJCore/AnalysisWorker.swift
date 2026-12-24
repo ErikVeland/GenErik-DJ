@@ -84,9 +84,10 @@ public final class AnalysisWorker: Sendable {
     }
 }
 
-private final class AnalysisCancellation: @unchecked Sendable {
+package final class AnalysisCancellation: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
-    func cancel() { lock.withLock { cancelled = true } }
-    func check() throws { if lock.withLock({ cancelled }) { throw CancellationError() } }
+    package init() {}
+    package func cancel() { lock.withLock { cancelled = true } }
+    package func check() throws { if lock.withLock({ cancelled }) { throw CancellationError() } }
 }

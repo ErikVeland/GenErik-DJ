@@ -12,22 +12,34 @@ public struct MusicLibraryReconciliation: Sendable {
     public init(
         catalog: MusicLibraryCatalog, tracks: [Track], progress: (@Sendable (Double) -> Void)? = nil
     ) {
-        var matches: [MusicLibrarySource: Track] = [:]
-        var indexProgress = AnalysisWorkProgress.Step(0...0.5, observer: progress)
-        for (index, track) in tracks.enumerated() {
-            for source in track.musicLibrarySources ?? [] where matches[source] == nil { matches[source] = track }
-            indexProgress.advance(Int64(index + 1), of: Int64(tracks.count))
-        }
-        var entryProgress = AnalysisWorkProgress.Step(0.5...1, observer: progress)
-        entries = catalog.items.enumerated().map { index, item in
-            let entry = Entry(item: item, track: matches[item.source])
-            entryProgress.advance(Int64(index + 1), of: Int64(catalog.items.count))
-            return entry
-        }
+        entries = Self.matchedEntries(catalog: catalog, tracks: tracks, progress: progress, checkCancellation: {})
         analysisQueue = entries.compactMap { entry in
             guard entry.track == nil || entry.track?.analysis.musicalAnalysisDeferred == true, entry.item.isOnDevice
             else { return nil }
             return entry.item
+        }
+    }
+
+    /**
+     * Links catalogue items to their first saved track while allowing the caller to cancel the scan.
+     */
+    package static func matchedEntries(
+        catalog: MusicLibraryCatalog, tracks: [Track], progress: (@Sendable (Double) -> Void)? = nil,
+        checkCancellation: () throws -> Void
+    ) rethrows -> [Entry] {
+        var matches: [MusicLibrarySource: Track] = [:]
+        var indexProgress = AnalysisWorkProgress.Step(0...0.5, observer: progress)
+        for (index, track) in tracks.enumerated() {
+            try checkCancellation()
+            for source in track.musicLibrarySources ?? [] where matches[source] == nil { matches[source] = track }
+            indexProgress.advance(Int64(index + 1), of: Int64(tracks.count))
+        }
+        var entryProgress = AnalysisWorkProgress.Step(0.5...1, observer: progress)
+        return try catalog.items.enumerated().map { index, item in
+            try checkCancellation()
+            let entry = Entry(item: item, track: matches[item.source])
+            entryProgress.advance(Int64(index + 1), of: Int64(catalog.items.count))
+            return entry
         }
     }
 }

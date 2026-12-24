@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import os
 
 @testable import TDJCore
 @testable import TDJInterface
@@ -8,6 +9,45 @@ private func queueItem(_ id: String, seconds: Double) -> MusicLibraryItem {
     .init(
         source: .init(platform: .iosMusic, persistentID: id), title: id, artist: "Fixture",
         duration: seconds, assetURL: URL(fileURLWithPath: "/dev/null"), availability: .available)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func cancellingAnalysisPreparationDiscardsTheQueue(whileRunning: Bool) async throws {
+    let song = queueItem("song", seconds: 180)
+    let queue = NativeMusicAnalysisQueue(
+        catalog: .init(items: [song], playlists: []), tracks: [], loaded: [],
+        mediaDirectory: FileManager.default.temporaryDirectory,
+        worker: .init(label: "test.analysis-queue-cancellation"))
+    let progress = OSAllocatedUnfairLock(initialState: [Double]())
+    let started = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    let preparing = Task {
+        if !whileRunning { withUnsafeCurrentTask { $0?.cancel() } }
+        return await queue.prepare { fraction in
+            let isFirst = progress.withLock { values in
+                values.append(fraction)
+                return values.count == 1
+            }
+            if isFirst && whileRunning {
+                started.continuation.yield(())
+                release.wait()
+            }
+        }
+    }
+    if whileRunning {
+        var stages = started.stream.makeAsyncIterator()
+        _ = await stages.next()
+        preparing.cancel()
+        release.signal()
+    }
+    #expect(await preparing.value.isEmpty)
+    let reports = progress.withLock { $0 }
+    #expect(reports.count == (whileRunning ? 1 : 0))
+    #expect(!reports.contains(1))
+    let fresh = await queue.prepare()
+    await queue.begin(try #require(fresh.first))
+    #expect(await queue.next()?.id == song.id)
+    await queue.finish()
 }
 
 @Test(arguments: [[], [60.0], [1141.0], [1141.0, 1140.0, 120.0, 0.0]]) @MainActor
