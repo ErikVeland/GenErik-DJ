@@ -7,6 +7,7 @@ import Testing
 @MainActor private final class HeldNativeLoadLibrary: LocalMusicLibraryProviding {
     let item: MusicLibraryItem
     var held = false
+    var holdExport = false
     var temporary = false
     var fails = false
     var preparedURLs: [URL] = []
@@ -16,6 +17,7 @@ import Testing
     func endHold() {
         // Allow subsequent background preparation to finish during shutdown.
         held = false
+        holdExport = false
         release?.resume()
         release = nil
     }
@@ -38,6 +40,7 @@ import Testing
             try FileManager.default.copyItem(at: source, to: url)
             preparedURLs.append(url)
             exports.continuation.yield(url)
+            if holdExport { await withCheckedContinuation { release = $0 } }
             return .init(url: url, metadata: .init(item: item), temporary: true)
         }
         return .init(url: source, metadata: .init(item: item))
@@ -312,6 +315,8 @@ import Testing
     defer { try? FileManager.default.removeItem(at: root) }
     let provider = HeldNativeLoadLibrary(url: file)
     provider.temporary = true
+    provider.holdExport = true
+    defer { provider.endHold() }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
     let interrupted = [".native-source-legacy", ".music-import-legacy", ".native-source-\(UUID())-\(UUID())"].map {
         root.appendingPathComponent($0, isDirectory: true)
@@ -347,6 +352,8 @@ import Testing
     release.signal()
     await filesHeld.value
     await cleanup.value
+    #expect(FileManager.default.fileExists(atPath: export.path))
+    provider.endHold()
     await model.flushNativeMusicLoads()
 
     #expect(interrupted.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
@@ -359,7 +366,8 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test @MainActor func fallbackNativeLoadCompletesWhileAnalysisProjectionIsBusy() async throws {
+@Test(arguments: [false, true]) @MainActor
+func fallbackNativeLoadCompletesWhileBackgroundMusicWorkIsBusy(holdingFileWorker: Bool) async throws {
     let (model, provider, root, managed) = try await nativeOwnershipFixture()
     defer { try? FileManager.default.removeItem(at: root) }
     let native = try #require(model.preparedTrack(for: provider.item))
@@ -375,8 +383,9 @@ import Testing
 
     let entered = AsyncStream<Void>.makeStream()
     let gate = DispatchSemaphore(value: 0)
+    let worker = holdingFileWorker ? model.nativeMusic.files : model.nativeMusic.analysisProjection
     let held = Task {
-        await model.nativeMusic.analysisProjection.run {
+        await worker.run {
             entered.continuation.yield(())
             gate.wait()
         }
@@ -399,6 +408,8 @@ import Testing
     await model.flushNativeMusicLoads()
     #expect(!releasedByWatchdog)
     #expect(provider.preparedURLs.count == 1)
+    let export = try #require(provider.preparedURLs.first)
+    #expect(!FileManager.default.fileExists(atPath: export.deletingLastPathComponent().path))
     #expect(model.loaded[.b] == native.id)
     #expect(model.playback.core.snapshot()?.b.phase == .ready)
     #expect(model.playback.core.snapshot()?.a.generation == peer.generation)

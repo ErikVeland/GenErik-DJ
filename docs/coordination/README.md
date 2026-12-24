@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, fallback Music file access.** A fallback load issued its request within 0.44 ms while the 7,208-entry catalogue write ran. The baseline waited 97 to 105 ms. Both patched loads also reached Ready with the general file worker held. All eight comparison loads kept the looping deck sample-exact. [R1548](r1548-fallback-music-file-access.md)
+
 **24 December, Music export cleanup.** The private replay reproduced a failed deck load when queued cleanup removed its new export. After the fix, all three runs cleared the interrupted files, loaded the new export and kept the looping deck sample-exact. [R1547](r1547-protect-active-music-exports.md)
 
 **24 December, Music load during provider contention.** The corrected regression starts analysis before Play. It verifies that the off-air deck reaches Ready while the cancelled provider still waits. The private mix replay also kept the peer sample-exact through a loop wrap. [R1546](r1546-contended-music-load-test.md)

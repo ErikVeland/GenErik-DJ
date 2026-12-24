@@ -46,6 +46,10 @@ import TDJCore
      * Keeps fallback load lookups independent of catalogue and coverage scans.
      */
     let loadLookup = BackgroundFileWork(label: "org.generikdj.native-music-load-lookup")
+    /**
+     * Opens and releases fallback playback files independently of library work.
+     */
+    let loadFiles = BackgroundFileWork(label: "org.generikdj.native-music-load-files")
     let analysisProjection = BackgroundFileWork(label: "org.generikdj.native-music-analysis-index")
     let files = BackgroundFileWork(label: "org.generikdj.native-music-files")
     var waveformIndexes = WaveformIndexes.shared
@@ -1125,7 +1129,7 @@ extension ReplicaModel {
                         track, deck: deck, sourceURL: source.url, metadata: source.metadata, token: token,
                         opening: opening, libraryPresentation: libraryPresentation, recalling: recalling)
                 } else if item.isOnDevice {
-                    try await withNativeAudio(item) { prepared in
+                    try await withNativeAudio(item, fileWorker: state.loadFiles) { prepared in
                         var track = await self.preparedNativeTrack(item, worker: state.loadLookup)
                         if recalling, track?.id != recalledTrackID { throw TransportError.nativeSourceChanged }
                         if track == nil {
@@ -1315,10 +1319,11 @@ extension ReplicaModel {
     }
 
     func withNativeAudio<Value: Sendable>(
-        _ item: MusicLibraryItem, perform: @MainActor (PreparedMusicLibraryAudio) async throws -> Value
+        _ item: MusicLibraryItem, fileWorker: BackgroundFileWork? = nil,
+        perform: @MainActor (PreparedMusicLibraryAudio) async throws -> Value
     ) async throws -> Value {
         let directory = MusicTemporaryDirectory.source.url(in: store.root)
-        let files = nativeMusic.files
+        let files = fileWorker ?? nativeMusic.files
         do {
             let prepared: PreparedMusicLibraryAudio
             do {
