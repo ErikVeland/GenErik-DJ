@@ -52,16 +52,30 @@ public struct KeyImportPlan: Sendable {
     }
 
     public func applying(to library: LibrarySnapshot) throws -> LibrarySnapshot {
-        guard library.revision == expectedRevision, expectedTracks.allSatisfy({ library.track(id: $0.id) == $0 }) else {
-            throw CoreError.staleContext
-        }
-        guard changes.contains(where: \.addsEvidence) else { return library }
+        guard library.revision == expectedRevision else { throw CoreError.staleContext }
+        return try stage(in: library, checkWorkAllowed: {}).snapshot
+    }
+
+    /**
+     * Checks the reviewed track records again before an in-flight save retries.
+     */
+    func stage(in library: LibrarySnapshot, checkWorkAllowed: () throws -> Void) throws
+        -> (snapshot: LibrarySnapshot, updates: [(index: Int, track: Track)])
+    {
         var changed = library
-        let replacements = Dictionary(uniqueKeysWithValues: proposedTracks.map { ($0.id, $0) })
-        for index in changed.tracks.indices {
-            if let replacement = replacements[changed.tracks[index].id] { changed.tracks[index] = replacement }
+        var updates: [(index: Int, track: Track)] = []
+        for offset in expectedTracks.indices {
+            try checkWorkAllowed()
+            let expected = expectedTracks[offset]
+            guard let index = library.trackIndex(id: expected.id), library.tracks[index] == expected else {
+                throw CoreError.staleContext
+            }
+            guard changes[offset].addsEvidence else { continue }
+            let proposed = proposedTracks[offset]
+            changed.replaceTrack(at: index, with: proposed)
+            updates.append((index, proposed))
         }
-        changed.revision += 1
-        return changed
+        if !updates.isEmpty { changed.revision += 1 }
+        return (changed, updates)
     }
 }

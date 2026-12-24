@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, approved key import.** Music registration took 21.54–21.94 ms during the import, down from 2.18–2.25 seconds. The copied library reopened with the approved key, existing grid, Music link and history. The peer loop stayed exact. [R1633](r1633-key-import-persistence.md)
+
 **25 December, pending waveform views.** Blanking both pending waveforms increased main CPU to pending mount on the first load and slowest repeat in all four comparisons. Keep the waveform path. All 32 loads kept peer audio exact. [R1632](r1632-pending-waveform-attribution.md)
 
 **25 December, first Cue budget.** In 20 of 32 control loads, Cue was already late before the first host layout. The second layout took 0.78–2.32 ms of a 7.00–36.43 ms shortfall. Focus on the graph work before the pending deck mounts. [R1631](r1631-first-cue-budget.md)

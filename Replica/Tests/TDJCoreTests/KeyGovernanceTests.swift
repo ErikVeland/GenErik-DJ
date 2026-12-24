@@ -1,11 +1,12 @@
 import Foundation
+import os
 import Testing
 
 @testable import TDJCore
 
-private func governedTrack() throws -> Track {
+private func governedTrack(contentSHA256: String = String(repeating: "a", count: 64)) throws -> Track {
     let analysis = AudioAnalysis(
-        implementation: "test", configurationID: "test", contentSHA256: String(repeating: "a", count: 64),
+        implementation: "test", configurationID: "test", contentSHA256: contentSHA256,
         sampleRate: 48000, frameCount: 480000, channelCount: 2, waveformFramesPerBin: 512, waveform: [], bpm: 120,
         beatAnchorFrame: 0, tempoConfidence: 1, key: .init(tonic: 0, mode: .major), keyConfidence: 1, chroma: [],
         timbre: [])
@@ -200,6 +201,70 @@ private func importedKeyTrack(
     } catch {}
     let unchanged = await service.snapshot()
     #expect(unchanged.tracks[0].keyGovernance == nil)
+}
+
+enum KeyImportInterruption: CaseIterable { case registration, targetEdited, deckChanged }
+
+@Test(.timeLimit(.minutes(1)), arguments: KeyImportInterruption.allCases)
+func keyImportSaveYieldsAndRechecksTheReviewedTracks(interruption: KeyImportInterruption) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let target = try governedTrack()
+    var library = LibrarySnapshot()
+    library.tracks = [target]
+    try store.save(library)
+    let service = try LibraryService(store: store)
+    let before = await service.snapshot()
+    let plan = try KeyImportPlan(manifest: keyManifest(target), library: before)
+    let expected = try #require(plan.applying(to: before).track(id: target.id))
+    let entered = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    defer { release.continuation.finish() }
+    let deckChanged = OSAllocatedUnfairLock(initialState: false)
+    let applying = Task {
+        defer { entered.continuation.finish() }
+        return try await service.applyKeyImport(plan, checkWorkAllowed: {
+            if deckChanged.withLock({ $0 }) { throw CancellationError() }
+        }, prepare: { prepare in
+            let staged = try await prepare()
+            entered.continuation.yield(())
+            var gate = release.stream.makeAsyncIterator()
+            _ = await gate.next()
+            return staged
+        })
+    }
+    var attempt = entered.stream.makeAsyncIterator()
+    try #require(await attempt.next() != nil)
+
+    switch interruption {
+    case .registration:
+        let other = try governedTrack(contentSHA256: String(repeating: "b", count: 64))
+        let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "key-import-peer"),
+            title: "Other recording", artist: "Fixture", assetURL: nil, availability: .available)
+        let registered = try await service.registerNativeSelection(
+            analysis: other.analysis, metadata: .init(item: item), audioFingerprint: other.id)
+        #expect(registered.snapshot.track(id: target.id) == target)
+        release.continuation.finish()
+        let saved = try await applying.value
+        let reopened = try store.load(includeWaveforms: false)
+        #expect(reopened == saved)
+        #expect(reopened.track(id: target.id) == expected)
+        #expect(reopened.track(for: item.source) == registered.snapshot.track(for: item.source))
+        #expect(reopened.track(for: item.source)?.nativeAudioFingerprint == other.id)
+    case .targetEdited:
+        var preparation = target.preparation
+        preparation.correctedKey = .init(tonic: 4, mode: .minor)
+        let edited = try await service.updatePreparation(trackID: target.id, preparation: preparation)
+        release.continuation.finish()
+        await #expect(throws: CoreError.staleContext) { try await applying.value }
+        #expect(try store.load(includeWaveforms: false) == edited)
+    case .deckChanged:
+        deckChanged.withLock { $0 = true }
+        release.continuation.finish()
+        await #expect(throws: CancellationError.self) { try await applying.value }
+        #expect(try store.load(includeWaveforms: false) == before)
+    }
 }
 
 @Test func keyGovernanceReopensWorkspaceWithEarlierPolicyHistory() throws {

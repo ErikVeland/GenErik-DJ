@@ -1938,7 +1938,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     public func applyKeyImport(_ plan: KeyImportPlan) async throws {
-        let changed = try await service.applyKeyImport(plan, preservePreparationFor: Set(loaded.values))
+        let protected = gridSyncDeckProtection()
+        let changed: LibrarySnapshot
+        do {
+            changed = try await service.applyKeyImport(
+                plan, preservePreparationFor: protected.trackIDs, checkWorkAllowed: protected.check)
+        } catch CoreError.staleContext, is WaveformWorkPaused {
+            throw CoreError.invalidAudio("The library or deck assignments changed. Review the key import again.")
+        }
         adoptLibrary(changed)
         refreshSuggestions()
         let count = plan.changes.filter(\.addsEvidence).count

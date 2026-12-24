@@ -1364,16 +1364,48 @@ public actor LibraryService {
         return try KeyImportPlan(manifest: manifest, library: library)
     }
 
-    public func applyKeyImport(_ plan: KeyImportPlan, preservePreparationFor protectedTracks: Set<String> = []) throws
-        -> LibrarySnapshot
-    {
+    public func applyKeyImport(
+        _ plan: KeyImportPlan, preservePreparationFor protectedTracks: Set<String> = [],
+        checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
+    ) async throws -> LibrarySnapshot {
+        try await applyKeyImport(plan, preservePreparationFor: protectedTracks, checkWorkAllowed: checkWorkAllowed,
+                                 prepare: { try await $0() })
+    }
+
+    func applyKeyImport(
+        _ plan: KeyImportPlan, preservePreparationFor protectedTracks: Set<String> = [],
+        checkWorkAllowed: @escaping @Sendable () throws -> Void = {}, prepare: TrackSavePreparation
+    ) async throws -> LibrarySnapshot {
         guard !plan.changes.contains(where: { $0.addsEvidence && protectedTracks.contains($0.trackID) }) else {
             throw CoreError.invalidAudio("Stop the protected tracks before you apply key imports.")
         }
-        let changed = try plan.applying(to: library)
-        guard changed != library else { return library }
-        library = try store.save(changed)
-        return library
+        guard library.revision == plan.expectedRevision else { throw CoreError.staleContext }
+        while true {
+            try Task.checkCancellation()
+            try checkWorkAllowed()
+            let current = library
+            let fileNumber = try store.libraryFileNumber()
+            let history = try store.playbackHistoryData()
+            let staged = try await Self.sharedSaveWorker.run { cancelled in
+                try plan.stage(in: current) {
+                    try cancelled()
+                    try checkWorkAllowed()
+                }
+            }
+            try Task.checkCancellation()
+            try checkWorkAllowed()
+            guard library.revision == current.revision else { continue }
+            guard !staged.updates.isEmpty else { return library }
+            guard try store.libraryFileNumber() == fileNumber, try store.playbackHistoryData() == history else {
+                throw CoreError.staleContext
+            }
+            if let saved = try await commitPreparedChanges(
+                staged.snapshot, trackUpdates: staged.updates, workGate: nil, checkWorkAllowed: checkWorkAllowed,
+                prepare: prepare)
+            {
+                return saved
+            }
+        }
     }
 
     public func reviewKey(
