@@ -71,6 +71,75 @@ import Testing
     #expect(model.arrangements[track] == nil)
 }
 
+@Test @MainActor func deckReplacementBoundsSavedSectionsAndKeepsThePreviousTrackWarm() async throws {
+    let (model, root, first) = try await arrangementFixture(prepareSections: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var project = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { project.deleteLastPathComponent() }
+    let fixtures = project.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures")
+    let names = ["clock-b-120.wav", "clock-b-120-pickup.wav", "clock-b-128.wav"]
+    await model.importFiles(names.map { fixtures.appendingPathComponent($0) })
+    let others = model.library.tracks.filter { $0.id != first.id }
+    try #require(others.count == 3)
+    let tracks = [first] + others
+    var saved: [String: TrackArrangement] = [:]
+    for track in tracks {
+        let end = Double(track.analysis.frameCount)
+        let arrangement = TrackArrangement(
+            sections: [.init(start: 0, end: end, role: .intro, name: track.title)],
+            landmarks: [], musicalEnd: end, rhythmicEnd: nil)
+        let cache = ArrangementCache(version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
+                                     configuration: track.analysis.configurationID, context: .init(track: track),
+                                     arrangement: arrangement)
+        try cache.write(to: model.arrangementURL(track.id))
+        saved[track.id] = arrangement
+    }
+    model.load(trackID: first.id, deck: .b)
+    await model.flushWrites()
+    await model.prepareArrangement(deck: .b)
+    let core = model.playback.core
+    let peer = try #require(core.snapshot()?.b)
+    try core.play(deck: .b, generation: peer.generation)
+    _ = core.renderOffline(frames: 512)
+    model.refreshPlayback()
+
+    for track in others {
+        model.load(trackID: track.id, deck: .a)
+        await model.flushWrites()
+        await model.prepareArrangement(deck: .a)
+        #expect(model.arrangements[track] == saved[track.id])
+        #expect(model.arrangements[first] == saved[first.id])
+    }
+    let retired = try #require(others[0].arrangementSource)
+    #expect(model.arrangementVersions[retired] == nil)
+    #expect(model.arrangementVersions.count == 3)
+
+    let previous = others[1]
+    let current = others[2]
+    model.load(trackID: others[0].id, deck: .a, sourceURL: root.appendingPathComponent("missing.caf"))
+    await model.flushWrites()
+    #expect(model.track(.a)?.id == current.id)
+    #expect(model.arrangements[current] == saved[current.id])
+
+    let previousURL = model.arrangementURL(previous.id)
+    let previousFile = try Data(contentsOf: previousURL)
+    try FileManager.default.removeItem(at: previousURL)
+    model.load(trackID: previous.id, deck: .a)
+    await model.flushWrites()
+    await model.prepareArrangement(deck: .a)
+    #expect(model.arrangements[previous] == saved[previous.id])
+    try previousFile.write(to: previousURL)
+
+    model.load(trackID: others[0].id, deck: .a)
+    await model.flushWrites()
+    await model.prepareArrangement(deck: .a)
+    #expect(model.arrangements[others[0]] == saved[others[0].id])
+    #expect(model.arrangements[first] == saved[first.id])
+    #expect(model.arrangementVersions.count == 3)
+    #expect(core.snapshot()?.b.generation == peer.generation && core.snapshot()?.b.phase == .playing)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func arrangementEditsPersistWithoutChangingHotCuesOrGrid() async throws {
     let (model, root, track) = try await arrangementFixture()
     defer { try? FileManager.default.removeItem(at: root) }

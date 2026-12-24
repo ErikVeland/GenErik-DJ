@@ -311,8 +311,11 @@ extension ReplicaModel {
 
     func discardUnloadedArrangement(_ id: String) {
         guard !loaded.values.contains(id) else { return }
-        arrangements.remove(trackID: id)
-        for source in arrangementVersions.keys.filter({ $0.trackID == id }) {
+        discardArrangements { $0.trackID == id }
+    }
+
+    func discardArrangements(where shouldRemove: (ArrangementSource) -> Bool) {
+        for source in arrangements.remove(where: shouldRemove) {
             arrangementVersions[source] = nil
             arrangementContexts[source] = nil
             arrangementOrigins[source] = nil

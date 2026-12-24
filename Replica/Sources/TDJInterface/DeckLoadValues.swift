@@ -26,6 +26,7 @@ extension Track {
         var value: TrackArrangement?
     }
     private var slots: [ArrangementSource: Slot] = [:]
+    var isEmpty: Bool { slots.isEmpty }
 
     private func slot(for source: ArrangementSource) -> Slot {
         if let existing = slots[source] { return existing }
@@ -46,10 +47,12 @@ extension Track {
         }
     }
 
-    func remove(trackID: String) {
-        for source in slots.keys.filter({ $0.trackID == trackID }) {
+    func remove(where shouldRemove: (ArrangementSource) -> Bool) -> [ArrangementSource] {
+        let removed = slots.keys.filter(shouldRemove)
+        for source in removed {
             slots.removeValue(forKey: source)?.value = nil
         }
+        return removed
     }
 }
 
