@@ -1,0 +1,26 @@
+{
+  "notes": "Consolidated R1585, private/saved/global cache-first analysis, ordinary tracks before long mixes, capability-aware completion and fixed/Flex Grid evidence",
+  "sourceCommit": "75c7a73116414823072bad905808c0eee69ae01b",
+  "sourceSHA256": "695a52a9dcd311939098011b9cfdb0d1e4539b4991c66e46ba5f3aa3ec01aceb",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 191.4,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-434.log",
+  "build": 434,
+  "app": "TestBuilds/ipad/434/GenErikDJ.app",
+  "appSHA256": "6d2dd9c26edb0a7555a4697676d7f122c2e6ff95ccb7e30fa8b6bf3c8b9c3832",
+  "state": "testing",
+  "createdUTC": "2026-12-24T12:54:29.235209+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/434/GenErikDJ.app.dSYM",
+    "sha256": "b4808d897b48ed4105fd31234cfc112a0b9784f75d59c4026b2b3a8d2cac0f99",
+    "uuids": {
+      "arm64": "D8B761C8-156F-3EFF-A602-FAC2288AB9CE"
+    }
+  },
+  "installedUTC": "2026-12-24T12:55:21.800225+00:00",
+  "launchedUTC": "2026-12-24T12:55:22.201144+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
