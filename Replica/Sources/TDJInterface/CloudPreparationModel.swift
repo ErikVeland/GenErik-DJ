@@ -75,28 +75,25 @@ extension ReplicaModel {
                 guard cloudPlaybackIsIdle else { throw CancellationError() }
                 if automatic, !nativeMusic.checkedStartupCloud {
                     startupWait = Task {
-                        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                        do { try await Task.sleep(for: .seconds(8)) } catch { return }
                         nativeMusic.checkedStartupCloud = true
                         startNativeMusicAnalysis()
                     }
                 }
-                #if os(iOS)
-                if automatic {
-                    do {
-                        try await checkSharedAnalysisCatalogue()
-                        try await contributeSharedAnalysis()
-                    } catch {
-                        try Task.checkCancellation()
-                        logAnalysis("Shared catalogue could not save its results. \(Self.cloudErrorSummary(error))")
-                    }
-                }
-                #endif
+                // Match and adopt private retained preparation before any public
+                // catalogue network paging. The independent idle loop handles
+                // public pages; local work is not held behind a catalogue sweep.
                 var result = try await cloudSync.synchronize(
                     store: store, tracks: library.tracks,
                     performance: performance, automatic: automatic,
                     beforeNetwork: {
                         #if os(iOS)
-                        if automatic { timeout = watchdog(45) }
+                        if automatic {
+                            startupWait?.cancel()
+                            nativeMusic.checkedStartupCloud = true
+                            startNativeMusicAnalysis()
+                            timeout = watchdog(45)
+                        }
                         #endif
                     },
                     retainedResults: { [self] in try await adoptAutomaticCloudResults($0) }
@@ -123,6 +120,18 @@ extension ReplicaModel {
                 cloudStatus = result.message
                 logAnalysis("Cloud sync finished: \(result.message)")
                 automaticCloudRetryAt = Date().addingTimeInterval(60)
+                #if os(iOS)
+                if automatic {
+                    // Private retained and downloaded results have already been
+                    // adopted. Contribution is optional and never a gate to local work.
+                    timeout?.cancel()
+                    do { try await contributeSharedAnalysis() }
+                    catch {
+                        try Task.checkCancellation()
+                        logAnalysis("Shared contribution deferred. \(Self.cloudErrorSummary(error))")
+                    }
+                }
+                #endif
                 if !automatic { await loadCloudVersions() }
             } catch is CancellationError {
                 automaticCloudRetryAt = Date().addingTimeInterval(30)

@@ -535,26 +535,40 @@ extension ReplicaModel {
                 analysisProgress = .init(
                     done: resumed, total: batchCount, title: title, isLibraryAnalysis: true)
                 if resumed > 0 { logAnalysis("Resuming \(title) at \(resumed) of \(batchCount).") }
-                // Existing local identities and newly registered identities can use exact shared
-                // results without ever opening their source for detailed analysis.
-                #if os(iOS) && !targetEnvironment(simulator)
-                    if useSavedSharedReply() {
-                        analysisProgress?.message = "Checking exact saved cloud results"
-                        let knownIDs = await queue.registeredTracks(for: batch, matched: matched)
-                        let registered = library.tracks.filter { knownIDs.contains($0.id) }
-                        await primeLibrarySharedAnalysis(registered, enabled: useSavedSharedReply)
-                        analysisProgress?.message = nil
-                    }
-                #endif
+                // Check the exact cloud identity only for a genuine missing
+                // result, never sweep an entire batch before useful work can run.
                 guard !Task.isCancelled, libraryAnalysisOwner == token else { break }
                 while let job = await queue.next() {
-                    state.activeTrackID = matched[job.id] ?? job.trackID
-                    defer { state.activeTrackID = nil }
                     guard !Task.isCancelled, libraryAnalysisOwner == token else { break }
                     if !libraryAnalysisPlaybackIsIdle {
                         cancelNativeMusicAnalysis()
                         break
                     }
+                    #if os(iOS) && !targetEnvironment(simulator)
+                        if pass != .matching, useSavedSharedReply(),
+                            let trackID = matched[job.id] ?? job.trackID,
+                            let track = library.track(id: trackID), !loaded.values.contains(trackID) {
+                            let needsLocal: Bool
+                            if pass == .deep {
+                                needsLocal = DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
+                            } else {
+                                needsLocal = await currentLibraryArrangement(track) == nil
+                            }
+                            if needsLocal {
+                                analysisProgress?.message = "Checking exact saved cloud result"
+                                // The public lookup excludes the active track. Perform
+                                // the one bounded exact lookup before claiming the job.
+                                await primeLibrarySharedAnalysis([track], enabled: useSavedSharedReply)
+                                analysisProgress?.message = nil
+                            }
+                        }
+                    #endif
+                    guard !Task.isCancelled, libraryAnalysisOwner == token, libraryAnalysisPlaybackIsIdle else {
+                        if !libraryAnalysisPlaybackIsIdle { cancelNativeMusicAnalysis() }
+                        break batches
+                    }
+                    state.activeTrackID = matched[job.id] ?? job.trackID
+                    defer { state.activeTrackID = nil }
                     let measurement = AnalysisMeasurement(
                         runID: token.uuidString, jobID: job.id,
                         pass: pass == .matching ? "matching" : pass == .deep ? "deep" : "structure",
