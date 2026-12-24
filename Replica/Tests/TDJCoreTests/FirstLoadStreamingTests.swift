@@ -422,10 +422,11 @@ func matchingSaveKeepsMusicSourceOwnershipAndStagedRegistration(movesSource: Boo
     let reopened = try store.load(includeWaveforms: false)
     let matched = try #require(reopened.track(for: item.source))
     #expect(reopened == saved)
-    #expect(reopened.revision == staged.snapshot.revision + 1)
+    // A source move updates the former owner and the new recording in the journal.
+    #expect(reopened.revision == staged.snapshot.revision + (movesSource ? 2 : 1))
     #expect(matched.analysis.contentSHA256 == (try AudioAnalyzer.sha256(url: url)))
     #expect(reopened.track(for: other.source)?.id == stagedTrack.id)
-    #expect((try Data(contentsOf: store.libraryURL) == original) == !movesSource)
+    #expect(try Data(contentsOf: store.libraryURL) == original)
     if let previous {
         #expect(reopened.track(id: previous.id)?.musicLibrarySources == [])
         #expect(matched.id != previous.id)

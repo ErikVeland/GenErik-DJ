@@ -92,7 +92,8 @@ private func musicItem(_ id: String, url: URL? = nil, title: String = "Library t
     #expect(restored.tracks[0].analysis.bpm == track.analysis.bpm)
     #expect(try AudioAnalyzer.sha256(url: url) == hash)
     #expect(restored.events.isEmpty)
-    // Old workspaces have no source-link field and must remain readable.
+    // Compact the journal before changing the document to match the older format.
+    try store.save(restored)
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: store.libraryURL)) as? [String: Any])
     var tracks = try #require(json["tracks"] as? [[String: Any]])
     tracks[0].removeValue(forKey: "musicLibrarySources")
