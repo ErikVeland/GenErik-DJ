@@ -283,7 +283,7 @@ struct BrowserView: View {
                     } else if displayedSection == .history {
                         HistoryBrowser(model: model)
                     } else if displayedSection == .playlists {
-                        let showDetail = displayedSelection != nil && !layout.detailHidden
+                        let showDetail = !layout.detailHidden
                         let columns = PlaylistBrowserColumns(available: available, showsDetail: showDetail)
                         playlistColumn.frame(width: columns.playlists).clipped()
                         listColumn.frame(width: columns.songs).clipped()
@@ -369,9 +369,11 @@ struct BrowserView: View {
             }
         }.onReceive(model.browserPresentationRequests) { _ in
             // The library shortcut reopens the current playlist. Suggestions still open Songs.
-            let preservesPlaylist = (section == .songs || section == .playlists)
-                && panes.keepsPlaylistOnLibraryReopen(showingSuggestions: model.suggestionDestination != nil)
+            let preservesPlaylist = model.suggestionDestination == nil && (
+                section == .playlists || (section == .songs &&
+                    panes.keepsPlaylistOnLibraryReopen(showingSuggestions: false)))
             if preservesPlaylist {
+                BrowserSearchHistory.record(query)
                 query = ""
             } else {
                 open(.songs)
@@ -490,8 +492,11 @@ struct BrowserView: View {
                     let index = categories.firstIndex(of: category) ?? 0
                     let next = min(categories.count - 1, max(0, index + delta))
                     if next != index {
-                        section = categories[next] == .playlists ? .playlists : .songs
-                        select(category: categories[next])
+                        if categories[next] == .playlists { open(.playlists) }
+                        else {
+                            section = .songs
+                            select(category: categories[next])
+                        }
                         s2RowIndex = nil
                         if snapshotProjection == nil { return }
                     }
@@ -500,8 +505,7 @@ struct BrowserView: View {
                     let index = min(entryCount - 1, max(0, (selectedIndex() ?? (delta < 0 ? entryCount : -1)) + delta))
                     guard let selected = entry(at: index) else { continue }
                     s2RowIndex = index
-                    selectedEntry = selected
-                    model.selectedTrackID = selected.id
+                    select(selected)
                     s2ScrollID = selected.id
                 case .openGroup:
                     if section == .playlists {
@@ -672,6 +676,14 @@ extension BrowserView {
                     prompt: Text("Search full library").foregroundStyle(PerformancePalette.secondaryText)
                 ).textFieldStyle(.plain).focused($searchFocused).foregroundStyle(PerformancePalette.text).accessibilityLabel(
                     "Search full library by song, artist, album or genre")
+                    .onSubmit { BrowserSearchHistory.record(query); searchFocused = false }
+                BrowserSearchHistoryMenu { term in
+                    BrowserSearchHistory.record(query)
+                    query = term
+                    BrowserSearchHistory.record(term)
+                    searchFocused = false
+                    model.dismissLibraryKeyboard()
+                }
             }.padding(.horizontal, 14).frame(maxWidth: 380).frame(height: 44).background(
                 Capsule().fill(PerformancePalette.sunken)
             ).overlay(Capsule().strokeBorder(Color.black.opacity(0.7)))
@@ -700,6 +712,9 @@ extension BrowserView {
                 LinearGradient(
                     colors: [PerformancePalette.frame, PerformancePalette.panel], startPoint: .top, endPoint: .bottom)
             ).contentShape(Rectangle()).simultaneousGesture(libraryHeaderSwipe)
+            .onChange(of: searchFocused) { _, focused in
+                if !focused { BrowserSearchHistory.record(query) }
+            }
             .onReceive(model.browserLoadDismissals) { searchFocused = false }
             .onChange(of: model.browserVisible) { _, visible in
                 if !visible { searchFocused = false }
@@ -722,7 +737,14 @@ extension BrowserView {
         }.padding(.vertical, 14).frame(maxHeight: .infinity).background(PerformancePalette.panel)
     }
     private func open(_ target: BrowserSection) {
+        BrowserSearchHistory.record(query)
         query = ""
+        if target == .playlists {
+            guard section != .playlists else { return }
+            selectedEntry = nil
+            model.selectedTrackID = nil
+            layout.hideDetail()
+        }
         section = target
         if target == .songs { select(category: .songs) }
         if target == .playlists { select(category: .playlists) }
@@ -749,6 +771,7 @@ extension BrowserView {
                 if group != chosen.id {
                     selectedEntry = nil
                     model.selectedTrackID = nil
+                    layout.hideDetail()
                 }
                 panes.open(group: chosen.id)
                 selectSort(nil)
@@ -826,43 +849,37 @@ extension BrowserView {
                         Label(category.rawValue, systemImage: "chevron.left").font(.system(size: 15, weight: .semibold))
                     }.foregroundStyle(deckBlue)
                 }
-                if !hasSearchQuery && category == .playlists {
-                    Button {
-                        selectSort(nil)
-                    } label: {
-                        Image(systemName: "music.note.list").font(.system(size: 20, weight: .semibold)).foregroundStyle(
-                            sort == nil ? Color.black : PerformancePalette.secondaryText
-                        ).frame(width: 44, height: 44).background(
-                            RoundedRectangle(cornerRadius: 5).fill(sort == nil ? deckBlue : Color.clear))
-                    }.accessibilityLabel("Sort by playlist order")
-                }
-                sortTab("record.circle", "All", .title)
-                sortTab("person.fill", "Artist", .artist)
-                sortTab("music.note", "Key", .key)
-                sortTab("waveform.path.ecg", "BPM", .bpm)
-                Spacer()
-                Menu {
-                    ForEach(CollectionSort.allCases, id: \.self) { item in
-                        Button {
-                            selectSort(item)
-                        } label: {
-                            if displayedSort == item {
-                                Label(item.rawValue, systemImage: "checkmark")
-                            } else {
-                                Text(item.rawValue)
-                            }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        if !hasSearchQuery && category == .playlists {
+                            Button { selectSort(nil) } label: {
+                                Image(systemName: "music.note.list").font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(sort == nil ? Color.black : PerformancePalette.secondaryText)
+                                    .frame(width: 44, height: 44)
+                                    .background(RoundedRectangle(cornerRadius: 5).fill(sort == nil ? deckBlue : .clear))
+                            }.accessibilityLabel("Sort by playlist order")
+                        }
+                        ForEach(CollectionSort.allCases, id: \.self) { item in
+                            sortTab(item.symbolName, item.rawValue, item)
                         }
                     }
-                } label: {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text("SORTED BY").font(.system(size: 10, weight: .semibold)).foregroundStyle(
-                            PerformancePalette.secondaryText)
-                        HStack(spacing: 4) {
-                            Text(displayedSort?.rawValue ?? "Playlist order")
-                            if displayedSort != nil { Image(systemName: reverseSort ? "arrow.up" : "arrow.down") }
-                            Image(systemName: "chevron.down")
-                        }.font(.system(size: 15, weight: .medium)).foregroundStyle(PerformancePalette.text)
+                    HStack(spacing: 4) {
+                        sortTab(CollectionSort.title.symbolName, "Title", .title)
+                        sortTab(CollectionSort.artist.symbolName, "Artist", .artist)
                     }
+                    EmptyView()
+                }
+                Spacer(minLength: 0)
+                Menu {
+                    BrowserSortMenuItems(selected: displayedSort,
+                        showsPlaylistOrder: !hasSearchQuery && category == .playlists, select: selectSort)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: displayedSort?.symbolName ?? "music.note.list")
+                        if displayedSort != nil { Image(systemName: reverseSort ? "arrow.up" : "arrow.down") }
+                        Image(systemName: "chevron.down")
+                    }.font(.system(size: 15, weight: .medium)).foregroundStyle(PerformancePalette.text)
+                        .frame(minHeight: 44)
                 }.accessibilityLabel("Sorted by \(displayedSort?.rawValue ?? "playlist order")")
                 if layout.listShowsTempoAndKey {
                     Button(selecting ? "Done" : "Edit") {

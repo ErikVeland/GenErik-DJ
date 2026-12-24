@@ -449,8 +449,17 @@ extension FrontBrowserView {
                     layout.tab == .songs
                         ? "Search full library by song, artist, album or genre"
                         : "Search \(layout.tab.rawValue.lowercased())")
+                    .onSubmit { BrowserSearchHistory.record(activeQuery.wrappedValue); searchFocused = false }
+                BrowserSearchHistoryMenu { term in
+                    BrowserSearchHistory.record(activeQuery.wrappedValue)
+                    activeQuery.wrappedValue = term
+                    BrowserSearchHistory.record(term)
+                    searchFocused = false
+                    model.dismissLibraryKeyboard()
+                }
                 if !activeQuery.wrappedValue.isEmpty {
                     Button {
+                        BrowserSearchHistory.record(activeQuery.wrappedValue)
                         activeQuery.wrappedValue = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
@@ -470,6 +479,9 @@ extension FrontBrowserView {
             }.accessibilityLabel("Return to decks")
         }.font(.subheadline.weight(.semibold)).foregroundStyle(PerformancePalette.text).padding(.horizontal, 12)
             .padding(.vertical, 4).background(PerformancePalette.panel).simultaneousGesture(libraryHeaderSwipe)
+            .onChange(of: searchFocused) { _, focused in
+                if !focused { BrowserSearchHistory.record(activeQuery.wrappedValue) }
+            }
             .onReceive(model.browserLoadDismissals) { searchFocused = false }
             .onChange(of: model.browserVisible) { _, visible in if !visible { searchFocused = false } }
             .onDisappear { searchFocused = false }
@@ -553,6 +565,7 @@ extension FrontBrowserView {
     }
 
     private func open(_ target: BrowserSection) {
+        BrowserSearchHistory.record(activeQuery.wrappedValue)
         query = ""
         layout.selectTab(.songs)
         section = target
@@ -572,6 +585,7 @@ extension FrontBrowserView {
     }
 
     private func select(category: CollectionCategory) {
+        BrowserSearchHistory.record(activeQuery.wrappedValue)
         query = ""
         layout.selectTab(.songs)
         section = category == .playlists ? .playlists : .songs
@@ -610,23 +624,15 @@ extension FrontBrowserView {
                 }
                 Spacer(minLength: 0)
                 Menu {
-                    if category == .playlists && !hasSearchQuery { Button("Playlist order") { selectSort(nil) } }
-                    ForEach(CollectionSort.allCases, id: \.self) { item in
-                        Button {
-                            selectSort(item)
-                        } label: {
-                            if displayedSort == item {
-                                Label(item.rawValue, systemImage: "checkmark")
-                            } else {
-                                Text(item.rawValue)
-                            }
-                        }
-                    }
+                    BrowserSortMenuItems(selected: displayedSort,
+                        showsPlaylistOrder: category == .playlists && !hasSearchQuery, select: selectSort)
                 } label: {
-                    Label(
-                        displayedSort?.rawValue ?? "Playlist order",
-                        systemImage: displayedSort == nil ? "arrow.up.arrow.down" : (reverseSort ? "arrow.up" : "arrow.down")
-                    ).font(.subheadline).frame(minHeight: 44)
+                    HStack(spacing: 4) {
+                        Image(systemName: displayedSort?.symbolName ?? "music.note.list")
+                        Text(displayedSort?.rawValue ?? "Playlist order")
+                        if displayedSort != nil { Image(systemName: reverseSort ? "arrow.up" : "arrow.down") }
+                        Image(systemName: "chevron.down")
+                    }.font(.subheadline).frame(minHeight: 44)
                 }.accessibilityLabel("Sort songs, \(displayedSort?.rawValue ?? "playlist order")")
                 if selecting {
                     Button("Add to Playlist") { adding = true }.disabled(selection.isEmpty).frame(minHeight: 44)
@@ -673,6 +679,11 @@ extension FrontBrowserView {
                 loading: groupSourceLoading, counts: category == .playlists ? playlistCounts : [:]
             ) { chosen in
                 guard let chosen else { return }
+                if category == .playlists && group != chosen.id {
+                    selectedEntry = nil
+                    model.selectedTrackID = nil
+                    layout.hideDrawers()
+                }
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { panes.open(group: chosen.id) }
                 if category == .playlists { selectSort(nil) }
             }.padding(.horizontal, 10).padding(.top, 8)
@@ -956,7 +967,7 @@ extension FrontBrowserView {
         if let destination = model.suggestionDestination {
             captureRecommendationReference(destination: destination)
             layout.selectTab(.suggestions)
-        } else {
+        } else if section != .playlists || layout.tab != .songs {
             layout.selectTab(.songs)
         }
     }

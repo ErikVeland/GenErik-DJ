@@ -269,7 +269,7 @@ private func entry(
         tracks: [], suggestionIDs: nil, search: "", sort: .bpm, category: .songs, group: nil, playlists: .init(),
         catalog: catalog, hints: hints)
     #expect(byBPM.entries.map(\.title) == ["slow", "mid", "fast"])
-    #expect(CollectionSort.allCases.map(\.rawValue) == ["Title", "Artist", "Album", "Key", "BPM"])
+    #expect(CollectionSort.allCases.map(\.rawValue) == ["Title", "Artist", "Album", "Key", "BPM", "Date Added", "Duration"])
 }
 
 @Test func playedRecommendationAliasesDisappearBeforeTheTopLimit() {

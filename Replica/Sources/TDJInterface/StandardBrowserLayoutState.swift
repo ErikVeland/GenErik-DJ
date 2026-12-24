@@ -28,6 +28,10 @@ struct StandardBrowserLayoutState: Equatable {
         if distance >= max(1, width) / 3 || (distance > 12 && speed >= Self.flickVelocity) { detailHidden.toggle() }
         return detailHidden
     }
+    mutating func hideDetail() {
+        detailHidden = true
+        detailOffset = 0
+    }
     mutating func showDetail() {
         detailHidden = false
         detailOffset = 0

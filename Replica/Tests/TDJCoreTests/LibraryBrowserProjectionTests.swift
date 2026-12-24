@@ -17,12 +17,12 @@ private func unifiedTrack(_ index: Int, sources: [MusicLibrarySource] = [], nati
     track.nativeLibraryOnly = nativeOnly ? true : nil
     return track
 }
-private func unifiedItem(_ id: String, title: String? = nil, dateAdded: Date? = nil, availability: MusicLibraryItem.Availability = .available)
+private func unifiedItem(_ id: String, title: String? = nil, dateAdded: Date? = nil, duration: Double = 0, availability: MusicLibraryItem.Availability = .available)
     -> MusicLibraryItem
 {
     .init(
         source: .init(platform: .iosMusic, persistentID: id), title: title ?? id, artist: "Music artist",
-        album: "Music album", genre: "Techno", dateAdded: dateAdded, assetURL: URL(string: "ipod-library://item/\(id)"),
+        album: "Music album", genre: "Techno", duration: duration, dateAdded: dateAdded, assetURL: URL(string: "ipod-library://item/\(id)"),
         availability: availability)
 }
 private func unifiedProjection(
@@ -431,4 +431,24 @@ private func unifiedProjection(
     let cleared = try await next.filteringAllEntries(search: " ", sort: nil, reversed: false)
     #expect(cleared.entries.map(\.id) == items.map(\.id))
     #expect(cleared.rowIndex(for: items[2].id) == 2)
+}
+
+@Test func unifiedDurationSortKeepsUnknownLastAndTiesStable() async throws {
+    let short = unifiedItem("short", duration: 60)
+    let tied = unifiedItem("tied", duration: 60)
+    let long = unifiedItem("long", duration: 720)
+    let absent = unifiedItem("absent")
+    let invalid = unifiedItem("invalid", duration: .nan)
+    let prepared = try unifiedTrack(1)
+    let catalogue = MusicLibraryCatalog(items: [long, absent, short, tied, invalid], playlists: [])
+    for reversed in [false, true] {
+        let result = try await LibraryBrowserProjection.build(
+            tracks: [prepared], suggestionIDs: nil, search: "", sort: .duration, reversed: reversed,
+            category: .songs, group: nil, playlists: .init(), catalog: catalogue)
+        let ordered = reversed
+            ? [long.id, short.id, tied.id, prepared.id, absent.id, invalid.id]
+            : [prepared.id, short.id, tied.id, long.id, absent.id, invalid.id]
+        #expect(result.entries.map(\.id) == ordered)
+    }
+    #expect(LibraryBrowserEntry(nativeItem: long, track: prepared).duration == prepared.analysis.duration)
 }
