@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, mounted playlist replay.** The replay selects each song through the browser before it releases the Load slider. All 32 private mix loads kept the peer loop sample-exact. The expanded browser shortened the longest display interval by 7.85 to 20.04 ms across four Mac comparisons. All early cues still exceeded 16.67 ms. [R1558](r1558-mounted-playlist-selection.md)
+
 **24 December, saved sections on a loaded deck.** The deck now reopens an exact saved section reply when an interrupted save leaves no matching arrangement cache. Existing deck edits take priority. All 99 private priority-crate recordings reopened their sections and actionable cues while the peer loop stayed sample-exact. [R1557](r1557-offline-deck-arrangement-recovery.md)
 
 **24 December, older native load stalls.** The final build 409 export retained seven display gaps whose load stages had expired. The recorder now keeps up to 16 older load traces ranked by display gap. The export test retained a simulated 13.23-second stall through rollover. All 40 private loads kept the looping deck sample-exact. [R1556](r1556-retain-stalled-native-loads.md)

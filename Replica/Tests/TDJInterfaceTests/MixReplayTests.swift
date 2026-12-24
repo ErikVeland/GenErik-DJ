@@ -537,9 +537,60 @@ private final class ReplayRead: @unchecked Sendable {
         NSApplication.shared.sendEvent(event)
     }
 
+    @MainActor private func clickReplayBrowser(window: NSWindow, point: CGPoint) throws {
+        try sendReplayMouseEvent(.leftMouseDown, window: window, point: point)
+        try sendReplayMouseEvent(.leftMouseUp, window: window, point: point)
+    }
+
+    @MainActor private func clickReplayBrowserRow(
+        window: NSWindow, index: Int, count: Int, leadingInset: Double? = nil
+    ) async throws {
+        let host = try #require(window.contentView)
+        let rowHeight = LibraryBrowserRowWindow.rowHeight
+        var listGeometry: [String] = []
+
+        func list(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, let document = scroll.documentView {
+                let table = document as? NSTableView
+                let height = document.bounds.height
+                let viewport = scroll.contentView.bounds.size
+                listGeometry.append("rows=\(table?.numberOfRows ?? 0) height=\(height) viewport=\(viewport)")
+                let matches = table.map { $0.numberOfRows == count } ?? (abs(height - Double(count) * rowHeight) < 1)
+                if matches && viewport.width > 0 && viewport.height > 0 {
+                    return scroll
+                }
+            }
+            return view.subviews.lazy.compactMap(list).first
+        }
+
+        var mountedList: NSScrollView?
+        for _ in 0..<40 {
+            host.layoutSubtreeIfNeeded()
+            listGeometry.removeAll(keepingCapacity: true)
+            if let scroll = list(in: host) {
+                mountedList = scroll
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        if mountedList == nil {
+            print("Replay list missing expectedCount=\(count) candidates=\(listGeometry.joined(separator: "; "))")
+        }
+        let scroll = try #require(mountedList, "The replay list must be mounted before it selects a row.")
+        let document = try #require(scroll.documentView)
+        let clip = scroll.contentView
+        let rowCentre = (document as? NSTableView)?.rect(ofRow: index).midY ?? (Double(index) + 0.5) * rowHeight
+        let offset = min(max(0, rowCentre - clip.bounds.height / 2), max(0, document.bounds.height - clip.bounds.height))
+        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: offset))
+        scroll.reflectScrolledClipView(clip)
+        host.layoutSubtreeIfNeeded()
+        let x = leadingInset.map { clip.bounds.minX + min($0, clip.bounds.width / 2) } ?? clip.bounds.midX
+        try clickReplayBrowser(window: window, point: document.convert(CGPoint(x: x, y: rowCentre), to: nil))
+    }
+
     @MainActor private func openReplayPlaylist(
         window: NSWindow, browserHeight: Double, model: ReplicaModel, item: MusicLibraryItem
-    ) async throws -> String {
+    ) async throws -> (id: String, index: Int, count: Int) {
         let catalogue = try #require(model.musicLibraryCatalog)
         let playlist = try #require(catalogue.playlists.first { $0.itemIDs.contains(item.id) })
         let projection = try await LibraryBrowserProjection.build(
@@ -547,41 +598,13 @@ private final class ReplayRead: @unchecked Sendable {
             group: "music:" + playlist.id, playlists: model.collectionPlaylists.value, catalog: catalogue)
         let groups = try await LibraryGroupProjection.build(source: projection.groupSource, search: "").groups
         let index = try #require(groups.firstIndex { $0.id == "music:" + playlist.id })
-        let row = try #require(projection.entries.first { $0.nativeItem?.id == item.id })
-        let host = try #require(window.contentView)
-
-        func click(_ point: CGPoint) throws {
-            try sendReplayMouseEvent(.leftMouseDown, window: window, point: point)
-            try sendReplayMouseEvent(.leftMouseUp, window: window, point: point)
-        }
+        let songIndex = try #require(projection.entries.firstIndex { $0.nativeItem?.id == item.id })
 
         // The second rail button sits below the search bar and Songs button.
-        try click(CGPoint(x: 32, y: browserHeight - 56 - 14 - 60 - 23))
-        let rowHeight = 58.0
-        func playlistScroll(in view: NSView) -> NSScrollView? {
-            if let scroll = view as? NSScrollView, let height = scroll.documentView?.bounds.height,
-                abs(height - Double(groups.count) * rowHeight) < 1, scroll.contentView.bounds.height > 0
-            {
-                return scroll
-            }
-            return view.subviews.lazy.compactMap(playlistScroll).first
-        }
-        for _ in 0..<40 {
-            host.layoutSubtreeIfNeeded()
-            if playlistScroll(in: host) != nil { break }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        let scroll = try #require(playlistScroll(in: host), "The playlist list must be mounted before selection.")
-        let document = try #require(scroll.documentView)
-        let clip = scroll.contentView
-        let rowCentre = (Double(index) + 0.5) * rowHeight
-        let offset = min(max(0, rowCentre - clip.bounds.height / 2), document.bounds.height - clip.bounds.height)
-        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: offset))
-        scroll.reflectScrolledClipView(clip)
-        host.layoutSubtreeIfNeeded()
-        try click(document.convert(CGPoint(x: clip.bounds.midX, y: rowCentre), to: nil))
+        try clickReplayBrowser(window: window, point: CGPoint(x: 32, y: browserHeight - 56 - 14 - 60 - 23))
+        try await clickReplayBrowserRow(window: window, index: index, count: groups.count)
         print("Replay playlist selected groups=\(groups.count) entries=\(projection.entries.count) index=\(index)")
-        return row.id
+        return (projection.entries[songIndex].id, songIndex, projection.entries.count)
     }
 
     @MainActor private struct ReplayLoadSlider {
@@ -3000,7 +3023,7 @@ private enum ReplayBrowserStart: String {
                 return mode == "retain"
             }
             try #require(expectsClippedSelection == nil || loadsFromPlaylist)
-            var playlistRow: String?
+            var playlistRow: (id: String, index: Int, count: Int)?
             let highlightLeadMS = try environment["TDJ_MIX_REPLAY_HIGHLIGHT_TO_LOAD_MS"].map { value in
                 let milliseconds = try #require(Int(value))
                 try #require((1...350).contains(milliseconds) && browserStart == .expanded && windowed)
@@ -3121,12 +3144,22 @@ private enum ReplayBrowserStart: String {
                         playlistRow = try await openReplayPlaylist(
                             window: window, browserHeight: library.panel.extent, model: model, item: item)
                     }
-                    let id: String = try #require(playlistRow)
-                    highlightID = id
+                    highlightID = try #require(playlistRow).id
+                }
+                func highlightSong() async throws {
+                    if let playlistRow, let window {
+                        // Enter from the artwork so the row's separate Load menu cannot take the click.
+                        try await clickReplayBrowserRow(
+                            window: window, index: playlistRow.index, count: playlistRow.count, leadingInset: 32)
+                        try #require(model.selectedTrackID == playlistRow.id)
+                        print("Replay playlist song selected load=\(ordinal) index=\(playlistRow.index)")
+                    } else {
+                        let id: String = try #require(highlightID)
+                        model.selectedTrackID = id
+                    }
                 }
                 if highlight && highlightLeadMS == nil {
-                    let id: String = try #require(highlightID)
-                    model.selectedTrackID = id
+                    try await highlightSong()
                 }
             #else
                 if highlight { model.selectedTrackID = try #require(row?.id) }
@@ -3148,8 +3181,7 @@ private enum ReplayBrowserStart: String {
                     if let highlightLeadMS {
                         try #require(highlight && model.selectedTrackID == nil)
                         try await settleWindow(milliseconds: 350 - highlightLeadMS)
-                        let id: String = try #require(highlightID)
-                        model.selectedTrackID = id
+                        try await highlightSong()
                         window.contentView?.layoutSubtreeIfNeeded()
                         try await settleWindow(milliseconds: highlightLeadMS)
                     } else {
