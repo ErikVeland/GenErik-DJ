@@ -373,6 +373,58 @@ func preparationSaveYieldsToRegistrationAndKeepsEditOrder(largeJournal: Bool) as
     #expect(reopened.track(for: other.source)?.analysis.waveform == otherOpening.analysis.waveform)
 }
 
+@Test(arguments: [false, true])
+func matchingSaveKeepsMusicSourceOwnershipAndStagedRegistration(movesSource: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let url = openingFixture()
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "matching-save"),
+        title: "Clock", artist: "Fixture", assetURL: url, availability: .available)
+    let other = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "matching-save-staged"),
+        title: "Other clock", artist: "Fixture", assetURL: url, availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: other.id)
+    var initial = LibrarySnapshot()
+    var previous: Track?
+    if movesSource {
+        let previousOpening = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
+        var track = try Track(title: "Previous owner", mediaFilename: "previous.wav", analysis: previousOpening.analysis)
+        track.musicLibrarySources = [item.source]
+        previous = track
+        initial.tracks = [track]
+    }
+    try store.save(initial)
+    let original = try Data(contentsOf: store.libraryURL)
+    let service = try LibraryService(store: store)
+    let staged = try await service.registerNativeSelection(
+        analysis: opening.analysis, metadata: .init(item: other), audioFingerprint: opening.audioFingerprint)
+    let stagedTrack = try #require(staged.snapshot.track(for: other.source))
+    #expect(staged.snapshot.track(for: item.source)?.id == previous?.id)
+    let gate = PerformanceWorkGate()
+    gate.setProtected(true)
+    await #expect(throws: CancellationError.self) {
+        try await service.prepareNativeLibraryMatching(url: url, musicLibrary: .init(item: item),
+                                                       sourceChanged: true, workGate: gate)
+    }
+    #expect(await service.snapshot() == staged.snapshot)
+    #expect(try Data(contentsOf: store.libraryURL) == original)
+
+    gate.setProtected(false)
+    let (saved, _) = try await service.prepareNativeLibraryMatching(
+        url: url, musicLibrary: .init(item: item), sourceChanged: true, workGate: gate)
+    let reopened = try store.load(includeWaveforms: false)
+    let matched = try #require(reopened.track(for: item.source))
+    #expect(reopened == saved)
+    #expect(reopened.revision == staged.snapshot.revision + 1)
+    #expect(matched.analysis.contentSHA256 == (try AudioAnalyzer.sha256(url: url)))
+    #expect(reopened.track(for: other.source)?.id == stagedTrack.id)
+    #expect((try Data(contentsOf: store.libraryURL) == original) == !movesSource)
+    if let previous {
+        #expect(reopened.track(id: previous.id)?.musicLibrarySources == [])
+        #expect(matched.id != previous.id)
+    }
+}
+
 private enum WaveformJournalWorkspace: CaseIterable {
     case unsaved, saved, largeJournal
 }

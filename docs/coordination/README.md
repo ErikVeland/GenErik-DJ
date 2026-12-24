@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, matching saves.** A Music registration during background matching took 24 to 28 ms in the private Mac replay. The baseline took 2.08 seconds. With a full journal, the registration took 24 ms after matching was cancelled. The idle retry kept the verified preparation. [R1576](r1576-background-matching-saves.md)
+
 **24 December, section cache retention.** The 12-load private replay kept only the current and previous sections for the changing deck. All three immediate returns stayed warm. Six older returns reopened their saved sections in at most 2.41 ms on the Mac. The peer loop stayed sample-exact. [R1575](r1575-bound-deck-section-cache.md)
 
 **24 December, saved sections over older preparation.** All 99 private crate recordings now show their verified saved sections while the peer loops. The baseline recovered 33 when older sections occupied the other 66 cases. The reader kept the manual cue and landmarks. [R1574](r1574-saved-sections-over-older-cache.md)

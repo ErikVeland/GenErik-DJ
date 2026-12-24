@@ -616,6 +616,7 @@ extension ReplicaModel {
                         state.droppedMeasurements += 1
                     }
                     if outcome == "cancelled" {
+                        if pass == .matching, libraryAnalysisOwner == token { cancelNativeMusicAnalysis() }
                         stoppedEarly = true
                         break batches
                     }
@@ -870,7 +871,8 @@ extension ReplicaModel {
                 let prepared = try await prepareLibraryWaveform(current)
                 return (prepared, .init(reusing: prepared))
             }
-            let snapshot = try await service.reanalyze(trackID: track.id, configuration: analysisConfiguration)
+            let snapshot = try await service.reanalyze(
+                trackID: track.id, configuration: analysisConfiguration, workGate: playback.core.performanceWorkGate)
             adoptLibrary(snapshot)
             guard let updated = snapshot.track(id: track.id) else { throw CoreError.staleContext }
             return (updated, .fresh)
@@ -887,7 +889,7 @@ extension ReplicaModel {
             return try await withNativeAudio(item) { prepared in
                 let (snapshot, reusedTraktor) = try await self.service.prepareNativeLibraryMatching(
                     url: prepared.url, musicLibrary: prepared.metadata, sourceChanged: needsFullSource,
-                    configuration: self.analysisConfiguration)
+                    configuration: self.analysisConfiguration, workGate: self.playback.core.performanceWorkGate)
                 self.adoptLibrary(snapshot)
                 guard let updated = await self.preparedNativeTrack(item, worker: nativeMusic.analysisProjection) else {
                     throw MusicLibraryError.missingAudio
