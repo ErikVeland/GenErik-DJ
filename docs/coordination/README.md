@@ -1,6 +1,6 @@
 # Current work
 
-**Browser performance.** Use partly open closes with a full raster cache hit to trace the remaining wait before first layout. The playing deck reused its tall waveform on six of eight closes and Cue was late on all eight. At the expanded height, Cue was still late without a playing-deck raster update before layout. [R1601](r1601-playing-waveform-resize-trace.md) · [Comparison criteria](r1600-verified-load-work.md)
+**Browser performance.** In the partly open cache-hit profiles, SwiftUI graph updates occupy most of the 20.64 to 23.45 ms before host layout. The deck height callback trial delayed the slowest repeat Cue in both matched orders. Use the exact-cache profiles to find work that can be removed before first layout. [R1602](r1602-cache-hit-layout-profile.md) · [R1601](r1601-playing-waveform-resize-trace.md) · [Comparison criteria](r1600-verified-load-work.md)
 
 **25 December, same-clock Music replacements.** The stream worker now passes its full source check to replacement analysis. Same-clock replacements reached Ready 1.59 to 1.61 seconds sooner in paired Mac replays. Warm loads still published the full waveform in about 10 to 12 ms. [R1599](r1599-same-clock-export-check.md)
 
