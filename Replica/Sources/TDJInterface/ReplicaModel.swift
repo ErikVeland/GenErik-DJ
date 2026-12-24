@@ -2227,7 +2227,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @discardableResult func loadPreparedTrack(
         trackID: String, deck: DeckID, sourceURL: URL?, nativeMetadata: MusicLibraryImportMetadata?,
         nativeLoadOwner: UUID?, preparedAsset: PCMAsset? = nil, opening: NativePlaybackOpening? = nil,
-        verifiedExport: VerifiedMusicExport? = nil,
+        verifiedExport: VerifiedMusicExport? = nil, temporaryExportDirectory: URL? = nil,
         cloneSource: PCMAsset? = nil, sourceFrame: Double = 0,
         libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false,
         revealImmediately: Bool = false, onFailure: (@MainActor (Error) -> Void)? = nil
@@ -2389,6 +2389,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 try await playback.load(
                     track: preparedSourceTrack, store: store, deck: deck, sourceURL: sourceURL,
                     preparedAsset: preparedAsset, opening: opening, verifiedExport: verifiedExport,
+                    temporaryExportDirectory: temporaryExportDirectory,
                     synced: recallState?.synced ?? syncPreference(deck), cloneSource: cloneSource,
                     sourceFrame: sourceFrame, loop: recallState?.loop?.bounds(frameCount: track.analysis.frameCount),
                     armLoop: !recalling, recalledKeylock: recallState?.keylock,
@@ -2514,7 +2515,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             } catch {
                 onFailure?(error)
                 if loadTokens[deck] == token {
-                    let willRetrySource = nativeLoadOwner != nil && (error as? TransportError) == .nativeSourceChanged
+                    let sourceChanged = (error as? TransportError) == .nativeSourceChanged
+                        || error is VerifiedMusicExport.RecordingMismatch
+                    let willRetrySource = nativeLoadOwner != nil && sourceChanged
                     if !willRetrySource, pendingLoadPlay[deck] == (nativeLoadOwner ?? token) {
                         pendingLoadPlay[deck] = nil
                         pendingControllerPlay.remove(deck)
@@ -2522,7 +2525,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     let obsoleteNativeLoad = nativeLoadOwner.map { nativeMusic.loadOwners[deck] != $0 } ?? false
                     let handledNativeFailure =
                         nativeLoadOwner != nil
-                        && (error is CancellationError || (error as? TransportError) == .nativeSourceChanged)
+                        && (error is CancellationError || sourceChanged)
                     if !obsoleteNativeLoad && !handledNativeFailure && !(recalling && error is CancellationError) {
                         reportTrackLoadFailure(deck: deck, title: track.title, error: error)
                     }

@@ -663,11 +663,12 @@ public actor LibraryService {
 
     package func analyzeNativeMusicForPlayback(
         url: URL, musicLibrary: MusicLibraryImportMetadata, temporaryDirectory: URL?,
-        preservePreparationFor protectedTracks: Set<String>
+        preservePreparationFor protectedTracks: Set<String>, checkedExport: VerifiedMusicExport? = nil
     ) async throws -> (snapshot: LibrarySnapshot, verifiedExport: VerifiedMusicExport?) {
         let result = try await importAudioReportingReuse(
             url: url, musicLibrary: musicLibrary, preservePreparationFor: protectedTracks, copyMedia: false,
-            forceFullAnalysis: false, quickLoad: true, configuration: .init(), temporaryDirectory: temporaryDirectory)
+            forceFullAnalysis: false, quickLoad: true, configuration: .init(), temporaryDirectory: temporaryDirectory,
+            checkedExport: checkedExport)
         return (result.snapshot, result.verifiedExport)
     }
 
@@ -696,7 +697,7 @@ public actor LibraryService {
     private func importAudioReportingReuse(
         url: URL, musicLibrary: MusicLibraryImportMetadata?, preservePreparationFor protectedTracks: Set<String>,
         copyMedia: Bool, forceFullAnalysis: Bool, quickLoad: Bool, configuration: AnalysisConfiguration,
-        workGate: PerformanceWorkGate? = nil, temporaryDirectory: URL? = nil
+        workGate: PerformanceWorkGate? = nil, temporaryDirectory: URL? = nil, checkedExport: VerifiedMusicExport? = nil
     ) async throws -> (snapshot: LibrarySnapshot, reusedTraktor: Bool, verifiedExport: VerifiedMusicExport?) {
         try Task.checkCancellation()
         if workGate?.isProtected == true { throw CancellationError() }
@@ -720,7 +721,7 @@ public actor LibraryService {
             let (decoded, verification, waveformToRestore) = try await waveformWorker.run { check in
                 var waveformToRestore: Track?
                 let (decoded, verification) = try VerifiedMusicExport.analyse(
-                    url: url, temporaryDirectory: temporaryDirectory,
+                    url: url, temporaryDirectory: temporaryDirectory, checkedExport: checkedExport,
                     savedWaveform: { hash in
                         guard let index = Self.exactExportTrackIndex(
                             in: snapshot, source: musicLibrary?.source, hash: hash)

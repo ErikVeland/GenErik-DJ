@@ -62,8 +62,8 @@ func verifiedMusicExportRejectsSameSizeChanges(replacing: Bool) throws {
     let writer = try FileHandle(forWritingTo: source)
     defer { try? writer.close() }
     let alternative = try Data(contentsOf: replacement)
-    let (analysis, proof) = try VerifiedMusicExport.analyse(url: source, temporaryDirectory: directory, checkCancellation: {})
-    let verified = try #require(proof)
+    let analysis = try AudioAnalyzer.waveformOnly(url: source)
+    let verified = try #require(try VerifiedMusicExport.verify(url: source, temporaryDirectory: directory, checkCancellation: {}))
     let track = try Track(title: "Original export", mediaFilename: "export.caf", analysis: analysis)
     try verified.checkUnchanged()
 
@@ -86,6 +86,10 @@ func verifiedMusicExportRejectsSameSizeChanges(replacing: Bool) throws {
     #expect(before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec)
     #expect(throws: TransportError.nativeSourceChanged) {
         _ = try PCMCache.prepare(track: track, store: store, streamed: true, sourceURL: source, verifiedExport: verified)
+    }
+    #expect(throws: TransportError.nativeSourceChanged) {
+        _ = try VerifiedMusicExport.analyse(
+            url: source, temporaryDirectory: directory, checkedExport: verified, checkCancellation: {})
     }
 }
 
@@ -151,8 +155,25 @@ private func musicExportReusesOnlyAnExactCompleteSavedWaveform(match: SavedExpor
     let service = try LibraryService(store: store)
     let measurement = AnalysisMeasurement(runID: "test", jobID: "musicExport", pass: "load", duration: exact.duration)
     let result = try await AnalysisMeasurement.$current.withValue(measurement) {
-        try await service.analyzeNativeMusicForPlayback(
-            url: export, musicLibrary: .init(item: item), temporaryDirectory: directory, preservePreparationFor: [])
+        let checked: VerifiedMusicExport?
+        if match == .differentRecording {
+            do {
+                _ = try await PCMCache.prepareAsync(
+                    track: retained, store: store, streamed: true, sourceURL: export, temporaryExportDirectory: directory)
+                Issue.record("The different export was accepted for the old recording.")
+                throw TransportError.invalid
+            } catch let mismatch as VerifiedMusicExport.RecordingMismatch {
+                checked = mismatch.checkedExport
+            }
+        } else if match == .exact {
+            checked = try #require(try VerifiedMusicExport.verify(
+                url: export, temporaryDirectory: directory, checkCancellation: {}))
+        } else {
+            checked = nil
+        }
+        return try await service.analyzeNativeMusicForPlayback(
+            url: export, musicLibrary: .init(item: item), temporaryDirectory: directory, preservePreparationFor: [],
+            checkedExport: checked)
     }
     let record = measurement.finish(outcome: "ready")
     #expect(record.stageCalls["sourceHash"] == 1)

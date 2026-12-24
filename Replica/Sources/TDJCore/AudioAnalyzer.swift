@@ -263,13 +263,16 @@ public enum AudioAnalyzer {
     }
 
     static func waveformOnly(
-        url: URL, sourceFile: FileHandle?, savedWaveform: (String) throws -> AudioAnalysis? = { _ in nil },
+        url: URL, sourceFile: FileHandle?, verifiedExport: VerifiedMusicExport? = nil,
+        savedWaveform: (String) throws -> AudioAnalysis? = { _ in nil },
         checkCancellation: @Sendable () throws -> Void
     ) throws -> AudioAnalysis {
         let before = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         AnalysisMeasurement.current?.update { $0.sourceSizeBytes = before.fileSize }
         let hash: String
-        if let sourceFile {
+        if let verifiedExport {
+            hash = try verifiedExport.checkedDigest(for: url)
+        } else if let sourceFile {
             hash = try sha256(handle: sourceFile, url: url, checkCancellation: checkCancellation)
         } else {
             hash = try sha256(url: url, checkCancellation: checkCancellation)
@@ -350,7 +353,7 @@ public enum AudioAnalyzer {
         return try sha256(handle: handle, url: url, checkCancellation: checkCancellation)
     }
 
-    private static func sha256(
+    static func sha256(
         handle: FileHandle, url: URL, checkCancellation: @Sendable () throws -> Void
     ) throws -> String {
         let span = AnalysisMeasurement.begin("sourceHash")

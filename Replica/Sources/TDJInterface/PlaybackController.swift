@@ -392,7 +392,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
 
     public func load(
         track: Track, store: WorkspaceStore, deck: DeckID, sourceURL: URL? = nil, preparedAsset: PCMAsset? = nil,
-        opening: NativePlaybackOpening? = nil, verifiedExport: VerifiedMusicExport? = nil, synced: Bool = true,
+        opening: NativePlaybackOpening? = nil, verifiedExport: VerifiedMusicExport? = nil,
+        temporaryExportDirectory: URL? = nil, synced: Bool = true,
         cloneSource: PCMAsset? = nil, sourceFrame: Double = 0,
         loop: Range<Double>? = nil, armLoop: Bool = true, recalledKeylock: Bool? = nil, fluxEnabled: Bool = false,
         reportStages: (([NativeLoadStage]) -> Void)? = nil,
@@ -451,7 +452,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 track: track, store: store, streamed: streamingPlayback, outputSampleRate: core.sampleRate,
                 maximumOutputFrames: core.configuredMaximumOutputFrames == 0
                     ? 4096 : core.configuredMaximumOutputFrames, sourceURL: sourceURL, compactPool: deck.transportIndex >= 2,
-                verifiedExport: verifiedExport, reportStage: capture)
+                verifiedExport: verifiedExport, temporaryExportDirectory: temporaryExportDirectory, reportStage: capture)
         }
         reportStages?([NativeLoadStage("transportAssetReady")])
         try Task.checkCancellation()
