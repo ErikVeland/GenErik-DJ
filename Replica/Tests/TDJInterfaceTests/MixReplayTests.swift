@@ -3358,6 +3358,16 @@ private enum ReplayBrowserStart: String {
                         + "waveformMS=\((waveform.uptimeSeconds - start) * 1000) "
                         + "fullMS=\((full.uptimeSeconds - start) * 1000)")
                     print("Mac pending mount CPU load=\(ordinal) cpuMS=\(pendingCPU * 1000)")
+                    let openingStages = report.stages.filter { stage in
+                        switch stage.name {
+                        case "previewReady", "openingWorkerResumed", "sourceResultReceived", "openingReturned": true
+                        default: false
+                        }
+                    }
+                    if !openingStages.isEmpty {
+                        let precise = openingStages.map { "\($0.name)=\(($0.uptimeSeconds - start) * 1000)" }
+                        print("Mac opening stages in ms", ordinal, precise.joined(separator: " "))
+                    }
                 }
                 let stages = report.stages.map { "\($0.name)=\(Int(($0.uptimeSeconds - start) * 1000))" }
                 print("Mac load stages in ms", ordinal, stages.joined(separator: " "))

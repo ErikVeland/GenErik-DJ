@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, Music opening wait.** The current `main` replay caught 6.64 ms of render surface waits during a 7 ms opening handoff window. The archived trial showed the same stack. All 16 profiled loads kept the playing deck sample-exact. [R1532](r1532-opening-scheduler-trace.md)
+
 **24 December, waveform bin interpolation.** Reusing adjacent bins cut close-zoom sampling CPU by 19–30% with identical columns. Both held-reply comparisons delayed the first full waveform by 10–12 ms. We archived the trial. All 40 private loads kept the playing deck sample-exact. [R1531](r1531-interpolated-waveform-bins.md)
 
 **24 December, detail waveform acceptance.** Holding the detail opening through acceptance shortened the asset return wait in all eight matched load-request comparisons. The slowest repeat full waveform arrived 24–34 ms later in all four timing pairs. We archived the trial. All 32 private loads kept the playing deck sample-exact. [R1530](r1530-detail-waveform-acceptance.md)
