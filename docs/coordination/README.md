@@ -1,5 +1,11 @@
 # Current work
 
+**24 December, stereo waveform scan.** The first Music export of the 64-minute mix reached Ready 222 to 266 ms sooner in paired Mac replays. The saved waveform matched the control and the peer stayed sample-exact. [R1583](r1583-stereo-waveform-scan.md)
+
+**24 December, first export preparation.** The waveform pass took 2.11 to 2.16 seconds before a first Music load in the private Mac replay. The source check took 1.68 to 1.72 seconds, and the save took under 36 ms. [R1582](r1582-first-export-preparation.md)
+
+**24 December, cue wait after browser close.** The close took at most 0.126 ms. The saved Mac profiles place most of the next interval in SwiftUI graph updates before the first layout. The peer stayed sample-exact in all 16 loads. [R1581](r1581-cue-before-source.md)
+
 **24 December, Load knob spring trial archived.** Scoping the spring increased layout calls after cue entry in all four Mac pairs. All 32 early cues missed 16.67 ms. The replay points to work before cue entry for the next touch investigation. [R1580](r1580-scoped-load-knob-spring.md)
 
 **24 December, verified Music export reuse.** The 64-minute mix reached Ready 1.56 to 1.67 seconds sooner in paired Mac replays. The deck reused verification of the same read-only export. A warm reload verified a fresh export, and the peer loop stayed sample-exact. [R1579](r1579-verified-music-export.md)

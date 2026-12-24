@@ -416,29 +416,36 @@ public enum AudioAnalyzer {
             // Keep the full buffer for channel selection. Check for cancellation during both passes.
             let step = 1_024
             let checkpoints = stride(from: 0, to: length, by: step)
-            var channelPower = [Double](repeating: 0, count: channels)
-            var monoPower = 0.0
-            for start in checkpoints {
-                try checkCancellation()
-                for frame in start..<min(start + step, length) {
-                    var mono = 0.0
-                    for channel in 0..<channels {
-                        let value = Double(data[channel][frame])
-                        guard value.isFinite else { throw CoreError.invalidAudio("Audio contains non-finite samples.") }
-                        channelPower[channel] += value * value
-                        mono += value / Double(channels)
+            let singleChannel: Int?
+            if !analyzeMusic, channels == 2 {
+                singleChannel = try stereoWaveformChannel(
+                    left: data[0], right: data[1], length: length, step: step,
+                    checkCancellation: checkCancellation)
+            } else {
+                var channelPower = [Double](repeating: 0, count: channels)
+                var monoPower = 0.0
+                for start in checkpoints {
+                    try checkCancellation()
+                    for frame in start..<min(start + step, length) {
+                        var mono = 0.0
+                        for channel in 0..<channels {
+                            let value = Double(data[channel][frame])
+                            guard value.isFinite else { throw CoreError.invalidAudio("Audio contains non-finite samples.") }
+                            channelPower[channel] += value * value
+                            mono += value / Double(channels)
+                        }
+                        monoPower += mono * mono
                     }
-                    monoPower += mono * mono
                 }
+                let loudest = channelPower.indices.max { channelPower[$0] < channelPower[$1] } ?? 0
+                singleChannel = monoPower < channelPower[loudest] * 0.05 ? loudest : nil
             }
-            let loudest = channelPower.indices.max { channelPower[$0] < channelPower[$1] } ?? 0
-            let singleChannel = monoPower < channelPower[loudest] * 0.05
             for start in checkpoints {
                 try checkCancellation()
                 for frame in start..<min(start + step, length) {
                     var sample: Float = 0
-                    if singleChannel {
-                        sample = data[loudest][frame]
+                    if let singleChannel {
+                        sample = data[singleChannel][frame]
                     } else {
                         for channel in 0..<channels { sample += data[channel][frame] / Float(channels) }
                     }
@@ -472,6 +479,36 @@ public enum AudioAnalyzer {
         return .init(
             sampleRate: rate, channelCount: channels, frameCount: framesRead, binFrames: binFrames, waveform: waveform,
             pulses: pulses, spectrum: spectrum)
+    }
+
+    /**
+     * Selects the stereo channel to use when a downmix would cancel most of the signal.
+     */
+    private static func stereoWaveformChannel(
+        left: UnsafePointer<Float>, right: UnsafePointer<Float>, length: Int, step: Int,
+        checkCancellation: @Sendable () throws -> Void
+    ) throws -> Int? {
+        var leftPower = 0.0
+        var rightPower = 0.0
+        var monoPower = 0.0
+        for start in stride(from: 0, to: length, by: step) {
+            try checkCancellation()
+            for frame in start..<min(start + step, length) {
+                let leftSample = Double(left[frame])
+                let rightSample = Double(right[frame])
+                guard leftSample.isFinite, rightSample.isFinite else {
+                    throw CoreError.invalidAudio("Audio contains non-finite samples.")
+                }
+                leftPower += leftSample * leftSample
+                rightPower += rightSample * rightSample
+                let mono = leftSample * 0.5 + rightSample * 0.5
+                monoPower += mono * mono
+            }
+        }
+        let rightIsLouder = rightPower > leftPower
+        let loudestPower = rightIsLouder ? rightPower : leftPower
+        guard monoPower < loudestPower * 0.05 else { return nil }
+        return rightIsLouder ? 1 : 0
     }
 
     private static func checkUnchanged(url: URL, before: URLResourceValues) throws {

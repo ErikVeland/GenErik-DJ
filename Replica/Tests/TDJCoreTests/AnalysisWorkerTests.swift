@@ -63,6 +63,36 @@ func cancellationStopsBeforeTheFirstAudioBufferFinishes(waveformOnly: Bool, stop
     #expect(try await worker.run { _ in 1 } == 1)
 }
 
+@Test(arguments: [
+    (left: Float(0.5), right: Float(-0.5), expected: Float(0.5)),
+    (left: 0.375, right: -0.5, expected: -0.5),
+    (left: 0.25, right: 0.75, expected: 0.5),
+    (left: 0, right: 0, expected: 0),
+])
+func stereoWaveformKeepsChannelChoiceAcrossDecodeBuffers(samples: (left: Float, right: Float, expected: Float)) throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+    let frames: AVAudioFrameCount = 32_777
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+    buffer.frameLength = frames
+    let channels = try #require(buffer.floatChannelData)
+    for frame in 0..<Int(frames) {
+        channels[0][frame] = samples.left
+        channels[1][frame] = samples.right
+    }
+    do {
+        let writer = try AVAudioFile(forWriting: url, settings: format.settings)
+        try writer.write(from: buffer)
+    }
+
+    let analysis = try AudioAnalyzer.waveformOnly(url: url)
+    let expected = WaveformBin(minimum: min(0, samples.expected), maximum: max(0, samples.expected), rms: abs(samples.expected))
+    #expect(analysis.frameCount == Int64(frames))
+    #expect(analysis.waveform.count == 1 + (Int(frames) - 1) / analysis.waveformFramesPerBin)
+    #expect(analysis.waveform.allSatisfy { $0 == expected })
+}
+
 @Test func audioIdentityReadsExactBytesAndDimensionsWithoutAnalysis() async throws {
     let url = analysisFixture("routing-left440-right880")
     let identity = try await AnalysisWorker.shared.audioIdentity(url: url)
