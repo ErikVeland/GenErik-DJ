@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, pending detail waveform.** Asynchronous Canvas drawing matched all eight mounted captures. With immediate Music replies, the slowest repeat cue took 2.40 and 13.96 ms longer. We archived the trial. All 32 private loads kept the playing deck sample-exact. [R1544](r1544-pending-detail-canvas.md)
+
 **24 December, analysis coverage scan.** The same catalogue scan took 108 to 124 ms on the Mac background worker, down from 2.53 to 2.67 seconds. All 6,036 saved upgrade decisions and both coverage summaries agreed. [R1543](r1543-analysis-upgrade-eligibility.md)
 
 **24 December, fallback Music lookup isolation.** A lookup queued behind the real analysis coverage scan waited 2.35 to 2.68 seconds on Mac. On the separate worker it started within 0.085 ms in all 16 pairs. The private fallback reached Ready with analysis held and kept the looping deck sample-exact. All eight direct replays also kept the peer exact. [R1542](r1542-isolate-native-load-lookup.md)
