@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, repeated Cue baseline.** The exact peer loop survived 96 mounted Mac loads with zero stream faults. Cue changed before Music replied on every load. The deadline had already passed at handler entry in 86 loads. The saved profiles place most pre-mount work inside the scheduled SwiftUI transaction after close. [R1636](r1636-repeated-load-baseline.md)
+
 **25 December, transport acknowledgement.** Waking the load task on acknowledgement cut the worst wait after acceptance from 10 ms to 2 ms. The first expanded waveform took longer in both orders. The candidate stays archived. All 32 mounted loads kept the peer loop exact. [R1635](r1635-load-acknowledgement.md)
 
 **25 December, audio import.** Music registration took 27–31 ms during a managed audio import, down from 2.49–2.59 seconds. All four private Mac runs reopened the same waveform, audio and history. The peer loop matched across eight wraps. [R1634](r1634-audio-import-persistence.md)
