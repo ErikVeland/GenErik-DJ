@@ -494,13 +494,21 @@ func browserDragPublishesOnlyHeightChanges(towardClosed: Bool) throws {
 @Test @MainActor func loadDismissalClosesOnlyItsOriginalBrowserPresentation() async throws {
     let (model, root) = try await browserFreezeFixture()
     defer { try? FileManager.default.removeItem(at: root) }
-    var panel = LibraryPanelState()
-    panel.updateViewport(width: 1366, height: 1024, presented: false)
-    panel.present(fullyExpanded: true)
+    let library = WorkspaceLibrary()
+    model.activeLibraryWorkspace = library
+    library.panel.updateViewport(width: 1366, height: 1024, presented: false)
+    library.panel.present(fullyExpanded: true)
+    let owner = UUID()
+    model.nativeMusic.loadOwners[.a] = owner
+    model.performanceHealth.beginLoad(owner, deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
+    let beforeRelease = ["selection", "browserDismissalStarted", "browserPanelClosed", "browserSearchReleaseStarted"]
     let dismissals = BrowserFreezeCounter()
     let subscription = model.browserLoadDismissals.sink {
-        dismissals.increment()
-        panel.setPresented(false)
+        MainActor.assumeIsolated {
+            dismissals.increment()
+            #expect(library.isAtClosedStop)
+            #expect(model.performanceHealth.report.nativeLoads.last?.stages.map(\.name) == beforeRelease)
+        }
     }
     defer { subscription.cancel() }
     model.showLibrary(fullyExpanded: true)
@@ -508,22 +516,27 @@ func browserDragPublishesOnlyHeightChanges(towardClosed: Bool) throws {
     model.selectedTrackID = selected
     let old = model.currentLibraryLoadPresentation()
     model.showLibrary(fullyExpanded: true)
-    model.revealDeck(for: old, deck: .b)
-    #expect(panel.extent == panel.maximumExtent && dismissals.value == 0)
+    model.revealDeck(for: old, deck: .a, nativeLoadOwner: owner)
+    #expect(library.panel.extent == library.panel.maximumExtent && dismissals.value == 0)
     #expect(model.browserLoadDestination == nil)
     #expect(model.dismissedLibrarySelectionID == nil && model.selectedTrackID == selected)
+    #expect(model.performanceHealth.report.nativeLoads.last?.stages.map(\.name) == ["selection"])
     let current = model.currentLibraryLoadPresentation()
     model.selectedTrackID = selected
-    model.revealDeck(for: current, deck: .a)
-    #expect(!model.browserVisible && panel.extent == 0)
+    model.revealDeck(for: current, deck: .a, nativeLoadOwner: owner)
+    #expect(!model.browserVisible && library.panel.extent == 0)
     #expect(model.browserLoadDestination == .a)
     #expect(model.dismissedLibrarySelectionID == selected && model.selectedTrackID == nil)
-    model.revealDeck(for: current, deck: .a)
+    model.revealDeck(for: current, deck: .a, nativeLoadOwner: owner)
     #expect(dismissals.value == 1)
+    let stages = try #require(model.performanceHealth.report.nativeLoads.last?.stages)
+    #expect(stages.map(\.name) == beforeRelease + ["browserDismissalReturned"])
+    #expect(stages.allSatisfy { $0.mainThread })
+    #expect(stages.map(\.uptimeSeconds) == stages.map(\.uptimeSeconds).sorted())
     model.showLibrary(fullyExpanded: true)
     #expect(model.dismissedLibrarySelectionID == nil && model.selectedTrackID == nil)
-    panel.setPresented(true)
-    #expect(panel.extent == panel.maximumExtent)
+    library.panel.setPresented(true)
+    #expect(library.panel.extent == library.panel.maximumExtent)
     await model.finishForShutdown()
 }
 

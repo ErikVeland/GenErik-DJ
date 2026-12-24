@@ -354,8 +354,13 @@ import Testing
     let health = PerformanceHealthRecorder()
     let start = NativeLoadStage("selection")
     let loads = ([13.23, 0.016] + (1...24).map { Double($0) * 0.1 }).map { (owner: UUID(), gap: $0) }
+    let dismissalStages = ["browserDismissalStarted", "browserPanelClosed", "browserSearchReleaseStarted",
+                           "browserDismissalReturned"]
     for load in loads {
         health.beginLoad(load.owner, deck: .a, peerPlaying: true, stage: start)
+        if load.gap == 13.23 {
+            for stage in dismissalStages { health.markLoad(load.owner, stage) }
+        }
         health.markLoad(load.owner, "pendingMounted")
         health.finishLoad(load.owner, deck: .a)
         #expect(!health.deliveredDuringLoad(at: start.uptimeSeconds + load.gap, previous: start.uptimeSeconds))
@@ -368,7 +373,8 @@ import Testing
     #expect(report.nativeLoads.allSatisfy { $0.worstDisplayIntervalSeconds == nil })
     #expect(report.olderNativeLoadsWithLongestDisplayGaps.map(\.owner) == expected.map(\.owner))
     let worst = try #require(report.olderNativeLoadsWithLongestDisplayGaps.first)
-    #expect(worst.stages.map(\.name) == ["selection", "pendingMounted"])
+    let stageNames = ["selection"] + dismissalStages + ["pendingMounted"]
+    #expect(worst.stages.map(\.name) == stageNames)
     #expect(worst.stages.first?.thread == start.thread)
     #expect(worst.worstDisplayIntervalEndUptimeSeconds == start.uptimeSeconds + 13.23)
 
@@ -380,6 +386,8 @@ import Testing
     let archived = try #require(exported["olderNativeLoadsWithLongestDisplayGaps"] as? [[String: Any]])
     #expect(archived.count == 16)
     #expect(archived.first?["owner"] as? String == worst.owner.uuidString)
+    let exportedStages = try #require(archived.first?["stages"] as? [[String: Any]])
+    #expect(exportedStages.compactMap { $0["name"] as? String } == stageNames)
 }
 
 @Test @MainActor func nativeLoadKeepsTheHandlerForTheTouchWithTheLongestDisplayWait() throws {

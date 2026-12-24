@@ -392,8 +392,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                      selectionRevision: libraryTrackSelection.revision,
                      layoutRevision: workspace?.layoutRevision, explicit: explicit)
     }
-    func revealDeck(for presentation: LibraryLoadPresentation?, deck: DeckID) {
+    func revealDeck(for presentation: LibraryLoadPresentation?, deck: DeckID, nativeLoadOwner: UUID? = nil) {
         guard let presentation, presentation == currentLibraryLoadPresentation(explicit: presentation.explicit) else { return }
+        let traceOwner = nativeMusic.loadOwners[deck] == nativeLoadOwner ? nativeLoadOwner : nil
+        func markDismissal(_ stage: String) {
+            if let traceOwner { performanceHealth.markLoad(traceOwner, stage) }
+        }
+        markDismissal("browserDismissalStarted")
         let workspace = activeLibraryWorkspace
         let selection = selectedTrackID
         let keepsDrawnSelection = workspace?.retainsClippedSelection == true
@@ -407,13 +412,16 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if let workspace, !workspace.isAtClosedStop {
             workspace.panel.setPresented(false)
         }
+        if workspace?.isAtClosedStop == true { markDismissal("browserPanelClosed") }
         if keepsDrawnSelection {
             libraryTrackSelection.dismissKeepingDisplay()
         } else {
             selectedTrackID = nil
         }
+        markDismissal("browserSearchReleaseStarted")
         browserLoadDismissals.send()
         dismissLibraryKeyboard()
+        markDismissal("browserDismissalReturned")
     }
 
     func dismissLibraryKeyboard() {
@@ -2465,7 +2473,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 committedPreparations[deck] = current
                 discardUnusedWaveforms()
                 committedTrackIDs[deck] = trackID
-                revealDeck(for: libraryPresentation, deck: deck)
+                revealDeck(for: libraryPresentation, deck: deck, nativeLoadOwner: nativeLoadOwner)
                 if track.traktorPreparation == nil, let grid = currentGrid ?? track.grid {
                     synchronizeGridCue(trackID: trackID, grid: grid)
                 }

@@ -3401,6 +3401,11 @@ private enum ReplayBrowserStart: String {
                         let precise = openingStages.map { "\($0.name)=\(($0.uptimeSeconds - start) * 1000)" }
                         print("Mac opening stages in ms", ordinal, precise.joined(separator: " "))
                     }
+                    let browserStages = report.stages.filter { $0.name.hasPrefix("browser") }
+                    if !browserStages.isEmpty {
+                        let precise = browserStages.map { "\($0.name)=\(($0.uptimeSeconds - start) * 1000)" }
+                        print("Mac browser stages in ms", ordinal, precise.joined(separator: " "))
+                    }
                 }
                 let stages = report.stages.map { "\($0.name)=\(Int(($0.uptimeSeconds - start) * 1000))" }
                 print("Mac load stages in ms", ordinal, stages.joined(separator: " "))
