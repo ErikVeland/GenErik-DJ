@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, scoped search focus trial archived.** Both Mac builds released the actual search field on close. The trial delayed the first and slowest repeat cue in three of four pairs with Music held. The first layout started later in all four pairs. [R1589](r1589-scoped-search-focus.md)
+
 **24 December, browser observation labels.** The real-mix trace found no pending waveform reads in the retained browser pane bodies. SwiftUI can print the last write's label for separate views in the same update. A small Mac check kept the focus-release effect while skipping the search body update. [R1588](r1588-browser-observation-reads.md)
 
 **24 December, first workspace update.** In the Mac trace, closing the partly open browser rebuilt the playing deck on all four loads. The expanded path skipped those updates on all four. Four retained browser views updated at both heights. [R1587](r1587-first-graph-attribution.md)
