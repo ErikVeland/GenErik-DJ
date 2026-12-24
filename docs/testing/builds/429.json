@@ -6,7 +6,14 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 102.82,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "reportedUTC": "2026-12-24T01:58:10Z",
+      "report": "Erik reproduced a rejected load when the browser was opened from the target deck cover, in both deck directions.",
+      "fixCommit": "2da70591d68e233027237aa190f8df3852f04948",
+      "nextBuild": 430
+    }
+  ],
   "log": "TestBuilds/ipad/build-429.log",
   "build": 429,
   "app": "TestBuilds/ipad/429/GenErikDJ.app",
