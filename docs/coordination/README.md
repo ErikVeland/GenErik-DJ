@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, first workspace update.** In the Mac trace, closing the partly open browser rebuilt the playing deck on all four loads. The expanded path skipped those updates on all four. Three retained browser views reacted to the pending waveform at both heights. [R1587](r1587-first-graph-attribution.md)
+
 **24 December, waveform handoff trials archived.** Passing exact saved bins into the deck at presentation delayed transport in all four Mac pairs. Passing them after acceptance gave mixed total waveform times and delayed transport in three of four pairs. R1585 remains the baseline. [R1586](r1586-export-waveform-handoff.md)
 
 **24 December, exact Music export aliases.** A new Music entry for the prepared 64-minute mix reached Ready 1.62 to 1.84 seconds sooner in the Mac replay. The app checked the complete PCM export and kept the saved grid, key, cue loop and waveform. [R1585](r1585-exact-export-waveform-reuse.md)
