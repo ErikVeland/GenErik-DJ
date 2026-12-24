@@ -10,6 +10,14 @@ public struct WorkspaceStore: Sendable {
     public var mediaDirectory: URL { root.appendingPathComponent("Media", isDirectory: true) }
     public var libraryURL: URL { root.appendingPathComponent("library.json") }
 
+    fileprivate func libraryFileNumber() throws -> UInt64? {
+        let path = libraryURL.path
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        let attributes = try FileManager.default.attributesOfItem(atPath: path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+        return attributes[.systemFileNumber] as? UInt64
+    }
+
     private struct PendingHistory: Codable {
         let baseRevision: Int
         var events: [PerformanceEvent]
@@ -119,7 +127,7 @@ public struct WorkspaceStore: Sendable {
     struct PreparedSave: Sendable {
         enum Payload: Sendable {
             case encoded(Data)
-            case staged(StagedLibraryFile)
+            case staged(StagedFile)
         }
 
         let originalSchema: Int
@@ -130,13 +138,23 @@ public struct WorkspaceStore: Sendable {
     /**
      * Owns the staged file until the library commits it or discards the save.
      */
-    final class StagedLibraryFile: Sendable {
+    final class StagedFile: Sendable {
         let url: URL
         let byteCount: Int
 
         init(url: URL, byteCount: Int) {
             self.url = url
             self.byteCount = byteCount
+        }
+
+        func install(at destination: URL) throws {
+            let failure = url.withUnsafeFileSystemRepresentation { source in
+                destination.withUnsafeFileSystemRepresentation { target in
+                    guard let source, let target else { return EINVAL }
+                    return rename(source, target) == 0 ? 0 : errno
+                }
+            }
+            guard failure == 0 else { throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO) }
         }
 
         deinit { try? FileManager.default.removeItem(at: url) }
@@ -155,18 +173,20 @@ public struct WorkspaceStore: Sendable {
             ? compact.encodeForSharedAnalysis(using: encoder, check: checkWorkAllowed)
             : encoder.encode(compact)
         let payload: PreparedSave.Payload = if stageWrite {
-            .staged(try stageLibraryFile(data, checkWorkAllowed: checkWorkAllowed))
+            .staged(try stageFile(data, replacing: libraryURL, checkWorkAllowed: checkWorkAllowed))
         } else { .encoded(data) }
         return PreparedSave(originalSchema: snapshot.schemaVersion, compact: compact, payload: payload)
     }
 
-    private func stageLibraryFile(_ data: Data, checkWorkAllowed: () throws -> Void) throws -> StagedLibraryFile {
+    fileprivate func stageFile(
+        _ data: Data, replacing destination: URL, checkWorkAllowed: () throws -> Void
+    ) throws -> StagedFile {
         try checkWorkAllowed()
-        let staged = StagedLibraryFile(
+        let staged = StagedFile(
             url: root.appendingPathComponent(".library-save-" + UUID().uuidString + ".partial"),
             byteCount: data.count)
         let files = FileManager.default
-        let original = try? files.attributesOfItem(atPath: libraryURL.path)
+        let original = try? files.attributesOfItem(atPath: destination.path)
         #if os(iOS)
             let preserved: [FileAttributeKey] = [.posixPermissions, .protectionKey]
         #else
@@ -207,13 +227,7 @@ public struct WorkspaceStore: Sendable {
             try data.write(to: libraryURL, options: .atomic)
             byteCount = data.count
         case .staged(let file):
-            let failure = file.url.withUnsafeFileSystemRepresentation { source in
-                libraryURL.withUnsafeFileSystemRepresentation { destination in
-                    guard let source, let destination else { return EINVAL }
-                    return rename(source, destination) == 0 ? 0 : errno
-                }
-            }
-            guard failure == 0 else { throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO) }
+            try file.install(at: libraryURL)
             byteCount = file.byteCount
         }
         try? FileManager.default.removeItem(at: historyURL)
@@ -681,14 +695,6 @@ public actor LibraryService {
         checkContext: () throws -> Void = {},
         prepare: TrackSavePreparation = { try await $0() }
     ) async throws -> LibrarySnapshot? {
-        func libraryFileNumber() throws -> UInt64? {
-            let path = store.libraryURL.path
-            guard FileManager.default.fileExists(atPath: path) else { return nil }
-            let attributes = try FileManager.default.attributesOfItem(atPath: path)
-            guard attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
-            return attributes[.systemFileNumber] as? UInt64
-        }
-
         let checkPlayback: @Sendable () throws -> Void = {
             if workGate?.isProtected == true { throw CancellationError() }
             try checkWorkAllowed()
@@ -702,7 +708,7 @@ public actor LibraryService {
         try checkContext()
         let revision = changed.revision - 1
         guard library.revision == revision else { return nil }
-        let savedLibrary = try libraryFileNumber()
+        let savedLibrary = try store.libraryFileNumber()
         let history = try store.playbackHistoryData()
         let base = revision - stagedRegistrations.count
         let staged = stagedRegistrations
@@ -735,7 +741,7 @@ public actor LibraryService {
         try checkCommit()
         try checkContext()
         guard library.revision == revision else { return nil }
-        guard try libraryFileNumber() == savedLibrary, try store.playbackHistoryData() == history else {
+        guard try store.libraryFileNumber() == savedLibrary, try store.playbackHistoryData() == history else {
             throw CoreError.staleContext
         }
         switch prepared {
@@ -1474,39 +1480,108 @@ extension LibraryService {
     /// Use a fresh catalog. A failed catalog read cannot prove that Music audio was removed.
     public func reconcileAvailableAudio(
         catalog: MusicLibraryCatalog, protectedTracks: Set<String> = [], workGate: PerformanceWorkGate? = nil
-    ) throws -> LibrarySnapshot {
-        let check: @Sendable () throws -> Void = {
-            try Task.checkCancellation()
+    ) async throws -> LibrarySnapshot {
+        try await reconcileAvailableAudio(
+            catalog: catalog, protectedTracks: protectedTracks, workGate: workGate, afterScan: nil)
+    }
+
+    func reconcileAvailableAudio(
+        catalog: MusicLibraryCatalog, protectedTracks: Set<String>, workGate: PerformanceWorkGate?,
+        afterScan: (@Sendable () async -> Void)?
+    ) async throws -> LibrarySnapshot {
+        let checkPlayback: @Sendable () throws -> Void = {
             if workGate?.isProtected == true { throw CancellationError() }
         }
-        try check()
-        let available = Set(catalog.items.lazy.filter(\.isOnDevice).map(\.source))
-        var changed = library
-        var removed = [Track]()
-        changed.tracks = try library.tracks.compactMap { track in
-            try check()
-            let hasCopy = track.nativeLibraryOnly != true
-                && FileManager.default.isReadableFile(atPath: store.mediaDirectory.appendingPathComponent(track.mediaFilename).path)
-            if hasCopy { return track }
-            if (track.musicLibrarySources ?? []).contains(where: available.contains) || protectedTracks.contains(track.id) {
-                var native = track
-                native.nativeLibraryOnly = true
-                return native
+        func checkCommit() throws {
+            try Task.checkCancellation()
+            try checkPlayback()
+        }
+
+        let starting = library
+        let archiveDirectory = store.root.appendingPathComponent("UnavailableTracks", isDirectory: true)
+        while true {
+            try checkCommit()
+            let current = library
+            let fileNumber = try store.libraryFileNumber()
+            let history = try store.playbackHistoryData()
+            let changes = try await Self.sharedSaveWorker.run { [store] cancelled -> (LibrarySnapshot, [Track])? in
+                let available = Set(catalog.items.lazy.filter(\.isOnDevice).map(\.source))
+                var removed = [Track]()
+                var repaired = false
+                var changed = current
+                changed.tracks = try current.tracks.compactMap { track in
+                    try cancelled()
+                    try checkPlayback()
+                    if current.revision != starting.revision {
+                        // A later registration may use a Music item beyond this catalog snapshot.
+                        guard let previous = starting.track(id: track.id), previous.mediaFilename == track.mediaFilename,
+                            previous.musicLibrarySources == track.musicLibrarySources,
+                            previous.nativeLibraryOnly == track.nativeLibraryOnly,
+                            previous.nativePlaybackIdentity == track.nativePlaybackIdentity,
+                            previous.nativeAudioFingerprint == track.nativeAudioFingerprint
+                        else { return track }
+                    }
+                    let hasCopy = track.nativeLibraryOnly != true
+                        && FileManager.default.isReadableFile(
+                            atPath: store.mediaDirectory.appendingPathComponent(track.mediaFilename).path)
+                    if hasCopy { return track }
+                    if (track.musicLibrarySources ?? []).contains(where: available.contains)
+                        || protectedTracks.contains(track.id)
+                    {
+                        if track.nativeLibraryOnly == true { return track }
+                        var native = track
+                        native.nativeLibraryOnly = true
+                        repaired = true
+                        return native
+                    }
+                    removed.append(track)
+                    return nil
+                }
+                guard repaired || !removed.isEmpty else { return nil }
+                changed.revision += 1
+                return (changed, removed)
             }
-            removed.append(track)
-            return nil
+            if let afterScan { await afterScan() }
+            try checkCommit()
+            guard let (changed, removed) = changes else { return library }
+            guard current.revision == library.revision else { continue }
+
+            let archiveURL = removed.isEmpty ? nil : archiveDirectory.appendingPathComponent(UUID().uuidString + ".json")
+            let (prepared, archive) = try await Self.sharedSaveWorker.run { [store] cancelled in
+                @Sendable func check() throws {
+                    try cancelled()
+                    try checkPlayback()
+                }
+                let save = try store.prepareSave(
+                    changed, sharedAnalysis: true, stageWrite: true, checkWorkAllowed: check)
+                let staged = try archiveURL.map { url in
+                    let data = try withoutActuallyEscaping(cancelled) { verifyCancellation in
+                        let records = UnavailableAudioArchive(tracks: removed) {
+                            try verifyCancellation()
+                            try checkPlayback()
+                        }
+                        return try JSONEncoder().encode(records)
+                    }
+                    return try store.stageFile(data, replacing: url, checkWorkAllowed: check)
+                }
+                return (save, staged)
+            }
+            try checkCommit()
+            guard current.revision == library.revision else { continue }
+            guard try store.libraryFileNumber() == fileNumber, try store.playbackHistoryData() == history else {
+                throw CoreError.staleContext
+            }
+            if let archiveURL, let archive {
+                try FileManager.default.createDirectory(at: archiveDirectory, withIntermediateDirectories: true)
+                try archive.install(at: archiveURL)
+            }
+            do {
+                library = try store.commit(prepared, checkWorkAllowed: checkCommit)
+            } catch {
+                if let archiveURL { try? FileManager.default.removeItem(at: archiveURL) }
+                throw error
+            }
+            return library
         }
-        guard changed.tracks != library.tracks else { return library }
-        changed.revision += 1
-        let prepared = try store.prepareSave(changed, sharedAnalysis: workGate != nil, checkWorkAllowed: check)
-        if !removed.isEmpty {
-            let data = try JSONEncoder().encode(UnavailableAudioArchive(tracks: removed, check: check))
-            try check()
-            let archive = store.root.appendingPathComponent("UnavailableTracks", isDirectory: true)
-            try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: true)
-            try data.write(to: archive.appendingPathComponent(UUID().uuidString + ".json"), options: .atomic)
-        }
-        library = try store.commit(prepared, checkWorkAllowed: check)
-        return library
     }
 }

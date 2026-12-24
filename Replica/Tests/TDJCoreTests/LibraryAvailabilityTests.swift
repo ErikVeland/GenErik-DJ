@@ -64,3 +64,55 @@ import Testing
     #expect(idle.tracks.count == 2)
     #expect(try store.load(includeWaveforms: false).tracks.count == 2)
 }
+
+@Test(.timeLimit(.minutes(1))) func reconciliationRetainsARegistrationNewerThanItsCatalog() async throws {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let analysis = try AudioAnalyzer.waveformOnly(url: source)
+    var unavailable = try Track(title: "Unavailable", mediaFilename: "missing.wav", analysis: analysis)
+    unavailable.nativeLibraryOnly = true
+    unavailable.musicLibrarySources = [.init(platform: .iosMusic, persistentID: "unavailable")]
+    var initial = LibrarySnapshot()
+    initial.tracks = [unavailable]
+    _ = try store.save(initial)
+    let service = try LibraryService(store: store)
+    let scanned = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    defer { release.continuation.finish() }
+    let worker = Task {
+        defer { scanned.continuation.finish() }
+        return try await service.reconcileAvailableAudio(
+            catalog: .init(items: [], playlists: []), protectedTracks: [], workGate: nil,
+            afterScan: {
+                scanned.continuation.yield(())
+                var pause = release.stream.makeAsyncIterator()
+                _ = await pause.next()
+            })
+    }
+    var arrival = scanned.stream.makeAsyncIterator()
+    try #require(await arrival.next() != nil)
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "arrived-after-catalog"),
+        title: "New selection", artist: "", assetURL: source, availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: source, sourceIdentity: item.id)
+    let selection = try await service.registerNativeSelection(
+        analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+    let selected = try #require(selection.snapshot.track(for: item.source))
+    #expect(selection.snapshot.track(id: unavailable.id) != nil)
+    release.continuation.finish()
+
+    let saved = try await worker.value
+    #expect(saved.track(id: unavailable.id) == nil)
+    #expect(saved.track(for: item.source)?.nativeAudioFingerprint == selected.nativeAudioFingerprint)
+    #expect(try store.load(includeWaveforms: false) == saved)
+    let archive = try FileManager.default.contentsOfDirectory(
+        at: root.appendingPathComponent("UnavailableTracks"), includingPropertiesForKeys: nil)
+    let file = try #require(archive.first)
+    #expect(archive.count == 1)
+    #expect(try JSONDecoder().decode([Track].self, from: Data(contentsOf: file)).map(\.id) == [unavailable.id])
+    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path)
+        .allSatisfy { !$0.hasPrefix(".library-save-") })
+}
