@@ -259,7 +259,8 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test @MainActor func sharedCatalogueRecoversCurrentRhythmSectionsAfterAnInterruptedSave() async throws {
+@Test(arguments: [6, 8]) @MainActor
+func sharedCatalogueRecoversCurrentRhythmSectionsAfterAnInterruptedSave(version: Int) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
@@ -284,7 +285,11 @@ import Testing
         .init(start: 88200, end: Double(analysis.frameCount), role: .verse),
     ], landmarks: [], musicalEnd: Double(analysis.frameCount), rhythmicEnd: nil)
     let shared = SharedTrackArrangement(analysis: analysis, arrangement: arrangement)
-    let payloads = [shared.recordName: try shared.encoded()]
+    let currentPayloads = [shared.recordName: try shared.encoded()]
+    var legacy = try #require(JSONSerialization.jsonObject(with: shared.encoded()) as? [String: Any])
+    legacy["version"] = 6
+    let savedName = SharedTrackArrangement.lookupNames(for: analysis)[version == 6 ? 1 : 0]
+    let payloads = version == 6 ? [savedName: try JSONSerialization.data(withJSONObject: legacy)] : currentPayloads
     let pending = PendingSharedArrangement(root: root, track: track)
     let cursor = root.appendingPathComponent(".shared-analysis-offset-v1.json")
 
@@ -298,7 +303,7 @@ import Testing
         if pending.hasSavedReply { model.preparingPlayback.insert(.b) }
         return true
     }) { names in
-        #expect(names.contains(shared.recordName))
+        #expect(names.contains(savedName))
         #expect(!names.contains(SharedAnalysisCatalogue.recordName(for: analysis)))
         return payloads
     }
@@ -311,16 +316,32 @@ import Testing
 
     let retry = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     retry.musicLibraryCatalog = catalog
+    retry.preparingPlayback.insert(.b)
     try await retry.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { _ in
-        throw URLError(.notConnectedToInternet)
+        Issue.record("The catalogue requested a page during a deck load.")
+        return [:]
+    }
+    #expect(!FileManager.default.fileExists(atPath: file.path) && pending.hasSavedReply)
+    retry.preparingPlayback.remove(.b)
+    var upgraded = false
+    try await retry.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+        try #require(version == 6)
+        #expect(names == [shared.recordName])
+        let recovered = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+        #expect(recovered.migratedFromVersion == 6)
+        #expect(recovered.automaticCues?.isEmpty == false)
+        upgraded = true
+        return currentPayloads
     }
     let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
-    let expected = try #require(SharedTrackArrangement.resolve(payloads, for: track))
+    let expected = try #require(SharedTrackArrangement.resolve(currentPayloads, for: track))
     #expect(saved.arrangement == expected.arrangement && saved.automaticCues?.isEmpty == false)
+    #expect(upgraded == (version == 6) && saved.migratedFromVersion == nil)
     #expect(retry.library.track(id: track.id)?.preparation == track.preparation)
     #expect(retry.library.track(id: track.id)?.analysis.deepBeatAnalysis == analysis.deepBeatAnalysis)
     #expect(retry.performance.cues[track.id]?[3] == cue)
-    #expect(!pending.hasSavedReply && !FileManager.default.fileExists(atPath: cursor.path))
+    #expect(!pending.hasSavedReply)
+    #expect(try Data(contentsOf: cursor) == Data("0".utf8))
     await retry.finishForShutdown()
 }
 
@@ -609,12 +630,18 @@ func sharedCatalogueKeepsTheServiceDelayWhenAWriteFails(version: Int, offline: B
     try files.removeItem(at: file)
     let next = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     next.musicLibraryCatalog = catalog
+    var lookedForUpgrade = false
     try await next.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
-        #expect(names.contains(name) && !names.contains(rhythm))
+        try #require(version == 6)
+        #expect(names == [original.recordName])
+        let early = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+        #expect(early.migratedFromVersion == 6 && early.automaticCues?.isEmpty == false)
+        lookedForUpgrade = true
         if offline { throw URLError(.notConnectedToInternet) }
         return [:]
     }
-    #expect(files.fileExists(atPath: cursor.path) == !offline)
+    #expect(lookedForUpgrade == (version == 6))
+    #expect(files.fileExists(atPath: cursor.path) == (version == 8 || !offline))
     await next.finishForShutdown()
     try #require(files.fileExists(atPath: file.path))
     let restored = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
@@ -789,7 +816,6 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
         let stored = try #require(try store.load(includeWaveforms: false).track(id: track.id))
         #expect(stored.analysis.deepBeatAnalysis == deep)
         if let damaged { #expect(try Data(contentsOf: wave) == damaged) }
-        try Data(contentsOf: backup).write(to: wave, options: .atomic)
         let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
         restarted.musicLibraryCatalog = catalog
         if offline {
@@ -812,18 +838,25 @@ func sharedCatalogueRestoresInterruptedSectionsBeforeRhythm(version: Int, offlin
                 enabled = true
             }
         }
+        try Data(contentsOf: backup).write(to: wave, options: .atomic)
         if libraryRecovery {
             try await checkPendingLibraryRecovery(model: restarted, track: stored, cursor: cursor)
         } else {
             let retryStart = Date()
+            var lookedForUpgrade = false
             try await restarted.checkSharedAnalysisCatalogue(
                 includeOtherDownloads: { false }, enabled: { true }
             ) { names in
-                #expect(!names.contains(rhythm))
+                try #require(version == 6)
+                #expect(names == [SharedTrackArrangement.recordName(for: analysis)])
+                let early = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: file))
+                #expect(early.migratedFromVersion == 6 && early.automaticCues?.isEmpty == false)
+                lookedForUpgrade = true
                 if offline { throw URLError(.notConnectedToInternet) }
                 return [:]
             }
-            if offline {
+            #expect(lookedForUpgrade == (version == 6))
+            if offline && version == 6 {
                 #expect(restarted.sharedAnalysisRetryAt >= retryStart.addingTimeInterval(300))
                 #expect(!FileManager.default.fileExists(atPath: cursor.path))
                 #expect(try FileManager.default.contentsOfDirectory(atPath: pending.path).isEmpty)

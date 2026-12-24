@@ -73,7 +73,13 @@
         let acceptedNames = Set(rhythmReplies.keys).subtracting([mismatchName])
         #expect(pending.read(mismatchName) == nil)
         for name in acceptedNames { #expect(pending.read(name) == rhythmReplies[name]) }
+        for track in baseline.tracks where acceptedNames.contains(SharedAnalysisCatalogue.recordName(for: track.analysis)) {
+            try #require(PendingSharedArrangement(root: store.root, track: track).hasSavedReply)
+            try files.removeItem(at: CloudPreparationVault.arrangementURL(root: store.root, trackID: track.id))
+        }
         let libraryBytes = try Data(contentsOf: store.libraryURL)
+        let cursor = store.root.appendingPathComponent(".shared-analysis-offset-v1.json")
+        let cursorBeforeRecovery = try? Data(contentsOf: cursor)
         let recovered = try ReplicaModel(root: store.root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
         recovered.musicLibraryCatalog = catalogue
         let recoveryStarted = ContinuousClock.now
@@ -87,14 +93,24 @@
                 else { return false }
                 return saved.track(id: track.id)?.analysis.deepBeatAnalysis == expected
             }
+            let playable = restored.filter { track in
+                guard let current = saved.track(id: track.id),
+                    let data = try? Data(contentsOf: CloudPreparationVault.arrangementURL(root: store.root, trackID: track.id)),
+                    let cache = try? JSONDecoder().decode(ArrangementCache.self, from: data)
+                else { return false }
+                return cache.isUsable(for: current.analysis, context: .init(track: current))
+                    && cache.automaticCues?.isEmpty == false
+            }
             print("Retained rhythm readback before lookup expected=\(acceptedNames.count) saved=\(restored.count) "
-                + "elapsed=\(recoveryStarted.duration(to: .now))")
+                + "playable=\(playable.count) elapsed=\(recoveryStarted.duration(to: .now))")
             #expect(restored.count == acceptedNames.count)
+            #expect(playable.count == acceptedNames.count)
             throw URLError(.notConnectedToInternet)
         }
         await recovered.finishForShutdown()
 
         #expect(try Data(contentsOf: store.libraryURL) == libraryBytes)
+        #expect((try? Data(contentsOf: cursor)) == cursorBeforeRecovery)
         let reopened = try store.load()
         for before in baseline.tracks {
             let after = try #require(reopened.track(id: before.id))

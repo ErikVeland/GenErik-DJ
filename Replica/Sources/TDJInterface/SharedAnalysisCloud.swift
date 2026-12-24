@@ -424,10 +424,10 @@ extension ReplicaModel {
     }
 
     func checkSharedAnalysisCatalogue(
-        includeOtherDownloads: () -> Bool = {
+        includeOtherDownloads: @escaping () -> Bool = {
             UserDefaults.standard.bool(forKey: ReplicaModel.includeOtherDownloadsKey)
         },
-        enabled: () -> Bool = { UserDefaults.standard.bool(forKey: ReplicaModel.useGlobalAnalysisKey) },
+        enabled: @escaping () -> Bool = { UserDefaults.standard.bool(forKey: ReplicaModel.useGlobalAnalysisKey) },
         fetch: ([String]) async throws -> [String: Data] = { try await SharedAnalysisCloud.fetch($0) }
     ) async throws {
         do {
@@ -442,7 +442,8 @@ extension ReplicaModel {
     }
 
     private func applySharedAnalysisPage(
-        includeOtherDownloads: () -> Bool, enabled: () -> Bool, fetch: ([String]) async throws -> [String: Data]
+        includeOtherDownloads: @escaping () -> Bool, enabled: @escaping () -> Bool,
+        fetch: ([String]) async throws -> [String: Data]
     ) async throws {
         let allDownloads = includeOtherDownloads()
         var canReadSharedAnalysis: Bool {
@@ -462,7 +463,7 @@ extension ReplicaModel {
             ? ".shared-analysis-downloads-offset-v1.json" : ".shared-analysis-offset-v1.json")
         let workGate = playback.core.performanceWorkGate
         let pendingRhythm = PendingSharedRhythm(root: root)
-        let (page, retainedRhythm) = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
+        let (page, retainedRhythm, retainedStructures) = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
             let start = (try? JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))) ?? 0
             let page = try SharedAnalysisCatalogue.page(
                 tracks: tracks, catalog: catalog, excluding: excluding, start: start,
@@ -485,7 +486,16 @@ extension ReplicaModel {
                       SharedAnalysisCatalogue.decode(data, matching: track) != nil else { continue }
                 retained[name] = data
             }
-            return (page, retained)
+            var checkedStructures = Set<String>()
+            var retainedStructures = Set<String>()
+            for track in page.structures + page.rhythm.values.flatMap({ $0 }) {
+                guard checkedStructures.insert(track.id).inserted else { continue }
+                try check()
+                if PendingSharedArrangement(root: root, track: track).hasSavedReply {
+                    retainedStructures.insert(track.id)
+                }
+            }
+            return (page, retained, retainedStructures)
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
@@ -537,14 +547,98 @@ extension ReplicaModel {
             return Set(matches.keys)
         }
 
+        func saveArrangement(for candidate: Track, replies: [String: Data], beforeLookup: Bool) async throws -> Int? {
+            try Task.checkCancellation()
+            guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return nil }
+            guard !sharedAnalysisTrackIsProtected(candidate.id), let track = library.track(id: candidate.id) else {
+                return nil
+            }
+            let pending = PendingSharedArrangement(root: root, track: track)
+            guard !beforeLookup || !pending.needsRhythm else { return nil }
+            let resolved = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
+                try pending.resolve(replies, checkWorkAllowed: check)
+            }
+            guard let result = resolved else { return nil }
+            try Task.checkCancellation()
+            guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return nil }
+            let saved: ArrangementCache?
+            do {
+                saved = try await saveSharedArrangement(pending.cache(for: result), track: track) {
+                    canReadSharedAnalysis && version == self.musicLibraryCatalogVersion
+                        && !self.sharedAnalysisTrackIsProtected(track.id)
+                }
+            } catch {
+                guard !Task.isCancelled, canReadSharedAnalysis, version == musicLibraryCatalogVersion,
+                    !sharedAnalysisTrackIsProtected(track.id) else { throw error }
+                let fileError = error as? CocoaError
+                let waveformPath = track.analysis.waveformReference.map {
+                    store.waveformDirectory.appendingPathComponent($0).path
+                }
+                let missingWaveform = fileError?.code == .fileReadNoSuchFile && waveformPath != nil
+                    && fileError?.filePath == waveformPath
+                guard error is DamagedWaveformCache || missingWaveform else { throw error }
+                // Retry the saved reply after waveform repair.
+                return nil
+            }
+            guard let saved else { return nil }
+            try Task.checkCancellation()
+            if !pending.needsRhythm, canReadSharedAnalysis, version == musicLibraryCatalogVersion {
+                await cloudFiles.run {
+                    guard !workGate.isProtected else { return }
+                    if beforeLookup && result.version != MusicalStructureAnalyzer.version {
+                        pending.removeRecovered(result)
+                    } else {
+                        pending.remove()
+                    }
+                }
+            }
+            return saved.migratedFromVersion ?? MusicalStructureAnalyzer.version
+        }
+
+        var candidates = page.structures
+        var candidateIDs = Set(candidates.map(\.id))
+        func addArrangementsAffectedByRhythm(_ tracks: Set<String>) {
+            // A new downbeat can invalidate sections that were current at the start of the page.
+            for prior in page.rhythm.values.joined() where tracks.contains(prior.id) {
+                if candidateIDs.insert(prior.id).inserted { candidates.append(prior) }
+            }
+        }
+
         // Recover replies already on disk before an unrelated network request can wait or fail.
         let recovered = try await saveRhythm(retainedRhythm, alreadyRetained: true)
+        addArrangementsAffectedByRhythm(recovered)
+        var recoveredVersions: [String: Int] = [:]
+        for candidate in candidates where retainedStructures.contains(candidate.id) {
+            do {
+                if let saved = try await saveArrangement(for: candidate, replies: [:], beforeLookup: true) {
+                    recoveredVersions[candidate.id] = saved
+                }
+            } catch {
+                try Task.checkCancellation()
+                guard !(error is CancellationError), canReadSharedAnalysis, version == musicLibraryCatalogVersion else {
+                    throw error
+                }
+                // Keep the original reply for the normal save after lookup.
+            }
+        }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-        let requestedNames = page.names.subtracting(retainedRhythm.keys)
+        var requestedNames = page.names.subtracting(retainedRhythm.keys)
+        if !recoveredVersions.isEmpty {
+            var needed = Set(page.rhythm.keys)
+            for candidate in candidates {
+                if let saved = recoveredVersions[candidate.id] {
+                    if saved != MusicalStructureAnalyzer.version {
+                        needed.insert(SharedTrackArrangement.recordName(for: candidate.analysis))
+                    }
+                } else {
+                    needed.formUnion(SharedTrackArrangement.lookupNames(for: candidate.analysis))
+                }
+            }
+            requestedNames.formIntersection(needed)
+        }
         let downloaded: [String: Data]
         let lookupSucceeded: Bool
-        var candidates = page.structures
         do {
             downloaded = requestedNames.isEmpty ? [:] : try await fetch(Array(requestedNames))
             lookupSucceeded = true
@@ -565,41 +659,14 @@ extension ReplicaModel {
         let delivered = try await saveRhythm(downloaded.filter { retainedRhythm[$0.key] == nil }, alreadyRetained: false)
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-        let matchedTracks = recovered.union(delivered)
         let payloads = retainedRhythm.merging(downloaded) { saved, _ in saved }
-
-        // A new downbeat can invalidate sections that were current at the start of the page.
-        let requested = Set(candidates.map(\.id))
-        for prior in page.rhythm.values.joined() where matchedTracks.contains(prior.id) && !requested.contains(prior.id) {
-            candidates.append(prior)
-        }
+        addArrangementsAffectedByRhythm(delivered)
         for candidate in candidates {
-            try Task.checkCancellation()
-            guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-            guard !sharedAnalysisTrackIsProtected(candidate.id), let track = library.track(id: candidate.id) else { continue }
-            let pending = PendingSharedArrangement(root: root, track: track)
-            let resolved = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
-                try pending.resolve(payloads, checkWorkAllowed: check)
+            if let saved = recoveredVersions[candidate.id] {
+                let currentName = SharedTrackArrangement.recordName(for: candidate.analysis)
+                if saved == MusicalStructureAnalyzer.version || payloads[currentName] == nil { continue }
             }
-            guard let result = resolved else { continue }
-            try Task.checkCancellation()
-            guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-            do {
-                guard try await saveSharedArrangement(pending.cache(for: result), track: track) != nil else { continue }
-            } catch {
-                guard !Task.isCancelled, canReadSharedAnalysis, version == musicLibraryCatalogVersion,
-                    !sharedAnalysisTrackIsProtected(track.id) else { throw error }
-                let fileError = error as? CocoaError
-                let waveformPath = track.analysis.waveformReference.map {
-                    store.waveformDirectory.appendingPathComponent($0).path
-                }
-                let missingWaveform = fileError?.code == .fileReadNoSuchFile && waveformPath != nil
-                    && fileError?.filePath == waveformPath
-                guard error is DamagedWaveformCache || missingWaveform else { throw error }
-                // Retry the saved reply after waveform repair.
-                continue
-            }
-            if !pending.needsRhythm { await cloudFiles.run { pending.remove() } }
+            _ = try await saveArrangement(for: candidate, replies: payloads, beforeLookup: false)
         }
         try Task.checkCancellation()
         guard lookupSucceeded, canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
