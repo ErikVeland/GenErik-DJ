@@ -1,6 +1,6 @@
 # Current work
 
-**Browser performance.** The retained Mac playlist table requested another layout as it attached a row during dismissal. The SwiftUI root also requested layout. The Songs comparison had one layout before Cue with either list. Keep the verified playlist dismissal and exact waveform paths. [R1624](r1624-browser-layout-owners.md) · [Load comparison criteria](r1600-verified-load-work.md)
+**Browser performance.** Reusing native row content removed 11 builds on each expanded playlist reopen. The slowest partly open repeat Cue and longest repeat display gap still grew in both orders. Keep the verified playlist dismissal and exact waveform paths. Trace the remaining layout invalidations. [R1625](r1625-native-song-row-reuse.md) · [R1624](r1624-browser-layout-owners.md)
 
 **25 December, shared rhythm and section recovery.** The private offline replay saved three ready arrangements when the rhythm write failed. It kept the dependent reply and recovered all four arrangements after the workspace became writable. [R1622](r1622-independent-rhythm-and-section-saves.md)
 

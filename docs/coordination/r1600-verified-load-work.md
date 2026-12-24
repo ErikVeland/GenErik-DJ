@@ -21,6 +21,7 @@ The Mac comparisons used the authorised 64-minute R1235 mix while the other deck
 - Moving exact waveform publication earlier in deck presentation delayed transport in all four pairs. Moving it after acceptance delayed transport in three of four pairs. [R1586](r1586-export-waveform-handoff.md)
 - Moving bitmap cleanup off the main thread removed 19 sampled finalisation stacks. The first cue still took 2.25 and 13.21 ms longer in the two unprofiled immediate pairs. [R1565](r1565-waveform-bitmap-retirement.md)
 - Skipping waveform index preparation on a complete cache hit widened the longest expanded-browser repeat display gap by 7.18 to 7.72 ms. Keep the exact-strip cache and its existing preparation path. [R1615](r1615-ready-raster-window.md)
+- Reusing native row content removed 11 builds on each expanded playlist reopen. The slowest repeat Cue and longest repeat display gap still grew with the partly open browser in both run orders. [R1625](r1625-native-song-row-reuse.md)
 - The first immediate cue differed by up to 16.11 ms between runs of the same executable. The first full waveform differed by up to 19.14 ms. A timing change in one pair can reflect this variation. [R1536](r1536-replay-repeatability.md)
 
 Use the browser and waveform paths above as the control. Reopen an archived approach only when a new trace identifies a different cause or workload. A faster callback or fewer view evaluations alone cannot qualify a change. Keep the exact saved waveform, peer audio and the first and slowest repeat results for Cue, display, waveform and transport.
@@ -57,7 +58,7 @@ The [R1624 debugger trace](r1624-browser-layout-owners.md) captured native playl
 
 ## Next check
 
-1. Check whether the retained playlist reattaches the same row during dismissal. Keep the viewport and row selection fixed in the comparison. Measure the wait before and after first layout separately.
+1. Trace the native constraint and SwiftUI root invalidations during playlist dismissal. The row probe found zero content requests before the second layout. Measure the wait before and after first layout separately. [R1625](r1625-native-song-row-reuse.md)
 2. When a trace identifies avoidable work, check that the change removes it. Compare both browser heights on the mounted R1235 replay. Use immediate and held Music replies, both run orders and the same audio buffer. Check the first load and slowest repeat for cue response, the longest display interval, full waveform and transport commit. Require repeatable gains, exact peer audio and preservation of the saved preparation. Keep the 16.67 ms limit.
 
 At `dae51a0c`, all eight ordinary mounted loads restored the saved waveform, 168 sections and eight cues. The peer matched all captured frames. The early cue took 31.13 to 47.31 ms, over the limit in all eight loads. The reported 13-second freeze still lacks a matching trace. The physical A10X comparison with TDJ1 and the eight-hour set remain open. [R1599](r1599-same-clock-export-check.md) · [R1235](r1235-mix-handoff.md)
