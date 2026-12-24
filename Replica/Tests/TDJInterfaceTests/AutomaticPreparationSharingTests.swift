@@ -324,8 +324,12 @@ import Testing
     await retry.finishForShutdown()
 }
 
-@Test(arguments: [6, 8], [false, true]) @MainActor
-func deckReopensSavedSharedSectionsDuringPeerPlayback(version: Int, hasExistingCache: Bool) async throws {
+private enum DeckSectionCache: CaseIterable {
+    case missing, current, older, provisional
+}
+
+@Test(arguments: [6, 8], DeckSectionCache.allCases) @MainActor
+private func deckReopensSavedSharedSectionsDuringPeerPlayback(version: Int, existing: DeckSectionCache) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
@@ -364,11 +368,12 @@ func deckReopensSavedSharedSectionsDuringPeerPlayback(version: Int, hasExistingC
     model.loaded[.a] = track.id
     let manualCue = PerformanceCue(frame: 22050, sectionName: "Manual")
     model.performance.cues[track.id] = [3: manualCue]
+    let arrangementSource = try #require(track.arrangementSource)
     let cacheURL = model.arrangementURL(track.id)
 
     let expected: TrackArrangement
-    let cacheBytes: Data?
-    if hasExistingCache {
+    switch existing {
+    case .current:
         expected = .init(sections: [.init(start: 0, end: 441000, role: .intro, name: "My section", locked: true)],
                          landmarks: [], musicalEnd: 441000, rhythmicEnd: nil)
         let cache = ArrangementCache(
@@ -376,10 +381,25 @@ func deckReopensSavedSharedSectionsDuringPeerPlayback(version: Int, hasExistingC
             configuration: analysis.configurationID, context: .init(track: track), arrangement: expected,
             automaticCues: [:])
         try cache.write(to: cacheURL)
-        cacheBytes = try Data(contentsOf: cacheURL)
-    } else {
+    case .older, .provisional:
+        let marker = ArrangementLandmark(frame: 22050, name: "Manual landmark", kind: .vocal, state: .accepted, locked: true)
+        let older = TrackArrangement(sections: [.init(start: 0, end: 441000, role: .unknown)],
+                                     landmarks: [marker], musicalEnd: 441000, rhythmicEnd: nil)
+        if existing == .older {
+            let cache = ArrangementCache(content: analysis.contentSHA256,
+                                         configuration: "older", arrangement: older)
+            try cache.write(to: cacheURL)
+        } else {
+            model.arrangements[arrangementSource] = older
+            model.arrangementVersions[arrangementSource] = 1
+        }
+        await model.prepareArrangement(deck: .a, useSavedSharedReply: { false })
+        #expect(model.arrangements[track] == older)
+        var corrected = reply.arrangement
+        corrected.landmarks.append(marker)
+        expected = corrected
+    case .missing:
         expected = reply.arrangement
-        cacheBytes = nil
         await model.prepareArrangement(deck: .a, useSavedSharedReply: { false })
         #expect(model.arrangements[track] == nil)
 
@@ -392,12 +412,14 @@ func deckReopensSavedSharedSectionsDuringPeerPlayback(version: Int, hasExistingC
         try data.write(to: original)
     }
 
-    #expect(await model.hasCurrentLibraryArrangement(track) == hasExistingCache)
+    let cacheBytes = try? Data(contentsOf: cacheURL)
+    #expect(await model.hasCurrentLibraryArrangement(track) == (existing == .current))
     await model.prepareArrangement(deck: .a, useSavedSharedReply: { true })
     #expect(model.arrangements[track] == expected)
+    #expect(model.arrangementVersions[arrangementSource] == MusicalStructureAnalyzer.version)
     let cues = try #require(model.performance.cues[track.id])
     #expect(cues[3] == manualCue)
-    if !hasExistingCache { #expect(cues.values.contains { $0.frame == 88200 }) }
+    if existing != .current { #expect(cues.values.contains { $0.frame == 88200 }) }
     #expect(model.library.track(id: track.id)?.preparation == track.preparation)
     #expect((try? Data(contentsOf: cacheURL)) == cacheBytes)
     #expect(try Data(contentsOf: original) == data)

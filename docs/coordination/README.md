@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, saved sections over older preparation.** All 99 private crate recordings now show their verified saved sections while the peer loops. The baseline recovered 33 when older sections occupied the other 66 cases. The reader kept the manual cue and landmarks. [R1574](r1574-saved-sections-over-older-cache.md)
+
 **24 December, beatgrid saves.** A Music registration during a manual beatgrid save took 24 to 26 ms on the Mac. The baseline took 2.13 to 2.19 seconds. The registration also proceeded during a full-journal save. Eight mounted loads kept the peer audio sample-exact. [R1573](r1573-preparation-track-journal.md)
 
 **24 December, Music grid editing.** Manual loads use saved grid events and defer missing events until the editor opens. The private 64-minute mix reached Ready with one playback source request and all 388,443 saved waveform bins. The focused test prepared events on editor open and reused them on the next load. [R1572](r1572-native-grid-editor-preparation.md)

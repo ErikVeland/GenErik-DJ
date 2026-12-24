@@ -168,13 +168,17 @@ extension ReplicaModel {
         return await nativeMusic.arrangementFiles.run {
             let primary = Self.matchingArrangementCache(try? Data(contentsOf: url), source: source)
             let retained = native ? Self.retainedArrangementURL(root: root, source: source) : nil
-            if let cache = Self.latestArrangementCache(primary, url: url, retainedURL: retained, source: source).cache {
-                return .init(cache: cache, fromSavedReply: false)
-            }
-            guard allowSavedReply else { return nil }
+            let previous = Self.latestArrangementCache(primary, url: url, retainedURL: retained, source: source).cache
+            let fallback = previous.map { DeckArrangementRead.Value(cache: $0, fromSavedReply: false) }
+            guard allowSavedReply, previous?.isUsable(for: track.analysis, context: .init(track: track)) != true
+            else { return fallback }
             let pending = PendingSharedArrangement(root: root, track: track)
-            guard let saved = pending.savedReply() else { return nil }
+            guard let saved = pending.savedReply() else { return fallback }
             var cache = pending.cache(for: saved)
+            if let previous {
+                cache.arrangement.retainCorrections(from: previous.arrangement)
+                guard cache.arrangement.isValid(fileEnd: Double(track.analysis.frameCount)) else { return fallback }
+            }
             cache.automaticCues = nil
             return .init(cache: cache, fromSavedReply: true)
         }
@@ -385,26 +389,36 @@ extension ReplicaModel {
             loadIdentity(deck) == token, let mounted = self.track(deck), mounted.arrangementSource == source
         else { return }
         let currentMetadata = arrangementMetadata(for: mounted, source: source)
+        let currentContext = MusicalStructureContext(track: currentMetadata)
         if let result, result.fromSavedReply,
-            !result.cache.isUsable(for: mounted.analysis, context: .init(track: currentMetadata))
+            !result.cache.isUsable(for: mounted.analysis, context: currentContext)
         {
+            return
+        }
+        if let value = arrangements[source], arrangementVersions[source] == MusicalStructureAnalyzer.version,
+            arrangementContexts[source] == currentContext
+        {
+            installSectionCues(value, track: currentMetadata)
             return
         }
         let old = result?.fromSavedReply == true && (nativeMusic.backgrounded || !useSavedSharedReply())
             ? nil : result?.cache
+        if var current = old, current.isUsable(for: mounted.analysis, context: currentContext) {
+            if let previous = arrangements[source], previous != current.arrangement {
+                current.arrangement.retainCorrections(from: previous)
+                guard current.arrangement.isValid(fileEnd: Double(mounted.analysis.frameCount)) else { return }
+                current.automaticCues = nil
+            }
+            showLibraryArrangement(current, track: currentMetadata)
+            return
+        }
         if arrangements[source] == nil, let old {
             arrangements[source] = old.arrangement
             arrangementContexts[source] = old.context
-            arrangementVersions[source] = old.isUsable(for: analysis, context: context) ? old.version : 1
+            arrangementVersions[source] = 1
             arrangementOrigins[source] = old.migratedFromVersion
         }
-        if arrangementVersions[source] == MusicalStructureAnalyzer.version, arrangementContexts[source] == context,
-            let value = arrangements[source]
-        {
-            installSectionCues(value, track: canonical, cachedCues: old?.automaticCues)
-            return
-        }
-        guard !loadedArrangementIsPaused, !analysis.waveform.isEmpty else { return }
+        guard currentContext == context, !loadedArrangementIsPaused, !analysis.waveform.isEmpty else { return }
         structureAnalyzing.insert(id)
         let task: Task<ArrangementPreparationResult, Never>
         if let pending = arrangementTasks[source], !pending.isCancelled, arrangementTaskContexts[source] == context {
