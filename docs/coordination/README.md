@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, cue fade readback.** All 1,435 captured headphone buffers after the one-callback fade matched their target across both software buffer sizes. One late threshold crossed 5.34 ms after exact headphone output, at the same time as the independent peer reference. [R1595](r1595-cue-fade-readback.md)
+
 **25 December, cue recovery after dismissal.** All 4 ms cues had passed their response deadline before the first measured host layout. At 44 and 64 ms after release, every cue changed the next headphone signal within 16.67 ms. Four output threshold checks still ran late. [R1594](r1594-dismissal-cue-recovery.md)
 
 **25 December, Music export clock check.** A temporary export with a different frame count goes straight to full verification. The relink reached Ready 1.72 to 1.74 seconds sooner on the private mix. A warm load still checked the complete export, and both paths kept the saved waveform and playing deck exact. [R1593](r1593-export-clock-preflight.md)

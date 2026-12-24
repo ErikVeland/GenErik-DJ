@@ -925,6 +925,10 @@ private final class ReplayRead: @unchecked Sendable {
 
         func finishCue(expected: Bool, after accepted: UInt64) throws -> [Block]? {
             let (blocks, dropped) = state.withLock { state -> ([Block]?, Int) in
+                guard let transition = state.blocks.first(where: {
+                    $0.endTicks >= accepted && $0.cueTarget == expected
+                }), let latest = state.blocks.last, latest.frame > transition.frame
+                else { return (nil, state.dropped) }
                 let settled = state.blocks.contains {
                     guard $0.startTicks >= accepted, $0.cueTarget == expected else { return false }
                     return expected ? $0.matchedCue && $0.firstAudible != nil : $0.silentCue && $0.firstQuiet != nil
@@ -1235,6 +1239,16 @@ private final class ReplayRead: @unchecked Sendable {
                     #expect(rendered.frame <= firstAfterNative.frame, "The first render after native acceptance can apply the cue.")
                 }
                 let changedBlocks = blocks.drop(while: { $0.frame < rendered.frame })
+                let afterFade = changedBlocks.dropFirst()
+                let firstAfterFade = try #require(afterFade.first)
+                let referenceAfterFade = afterFade.first { $0.firstReferenceAudible != nil }
+                let mismatches = afterFade.filter {
+                    $0.cueTarget != expected || (expected ? !$0.matchedCue : !$0.silentCue)
+                }.count
+                print("Clocked cue after fade load=\(load) firstEndMS=\((firstAfterFade.end - due) * 1000) "
+                    + "referenceEndMS=\(referenceAfterFade.map { ($0.end - due) * 1000 } ?? -1) "
+                    + "buffers=\(afterFade.count) mismatches=\(mismatches)")
+                try #require(mismatches == 0, "The headphone signal differs from its target after the one-buffer fade.")
                 let signal = try #require(changedBlocks.first { $0.firstSignalChange != nil })
                 let signalOffset = try #require(signal.firstSignalChange)
                 let reference = try #require(changedBlocks.first { $0.firstReferenceAudible != nil })
