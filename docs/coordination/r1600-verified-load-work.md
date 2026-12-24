@@ -27,7 +27,7 @@ The Mac comparisons used the authorised 64-minute R1235 mix while the other deck
 - Combining the preparing flag and Music selection advanced the first partly open Cue in both orders. The worst repeat display gap increased by 5.59–8.55 ms at that height, and every pair reached its slowest repeat transport commit later. [R1637](r1637-native-load-presentation.md)
 - The first immediate cue differed by up to 16.11 ms between runs of the same executable. The first full waveform differed by up to 19.14 ms. A timing change in one pair can reflect this variation. [R1536](r1536-replay-repeatability.md)
 
-Use the browser and waveform paths above as the control. Reopen an archived approach only when a new trace identifies a different cause or workload. A faster callback or fewer view evaluations alone cannot qualify a change. Keep the exact saved waveform, peer audio and the first and slowest repeat results for Cue, display, waveform and transport.
+Use the browser and waveform paths above as the control. Measure a specific operation on the critical path before changing presentation. Identify how the change removes its cost. Reopen an archived approach only when new evidence identifies the cause of its regression or shows a different workload. Require a gain in the full replay before keeping a change.
 
 ## Check of the saved traces
 

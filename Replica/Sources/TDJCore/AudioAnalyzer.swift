@@ -577,13 +577,14 @@ public enum AudioAnalyzer {
             for frame in start..<min(start + step, length) {
                 let leftSample = Double(left[frame])
                 let rightSample = Double(right[frame])
-                guard leftSample.isFinite, rightSample.isFinite else {
-                    throw CoreError.invalidAudio("Audio contains non-finite samples.")
-                }
                 leftPower += leftSample * leftSample
                 rightPower += rightSample * rightSample
                 let mono = leftSample * 0.5 + rightSample * 0.5
                 monoPower += mono * mono
+            }
+            // A non-finite sample makes its channel power non-finite.
+            guard leftPower.isFinite, rightPower.isFinite else {
+                throw CoreError.invalidAudio("Audio contains non-finite samples.")
             }
         }
         let rightIsLouder = rightPower > leftPower

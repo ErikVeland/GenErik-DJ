@@ -113,6 +113,18 @@ func stereoWaveformKeepsChannelChoiceAcrossDecodeBuffers(samples: (left: Float, 
     #expect(analysis.waveform == Array(repeating: first, count: 68) + [transition, tail])
 }
 
+@Test(arguments: [
+    (frame: 1_023, left: Float(0.5), right: Float.infinity),
+    (frame: 32_776, left: Float.nan, right: -0.5),
+])
+func stereoWaveformRejectsNonFiniteSamples(samples: (frame: Int, left: Float, right: Float)) {
+    #expect(throws: CoreError.invalidAudio("Audio contains non-finite samples.")) {
+        try stereoWaveformFixture(frames: 32_777) { frame in
+            frame == samples.frame ? (samples.left, samples.right) : (0.5, -0.5)
+        }
+    }
+}
+
 @Test func audioIdentityReadsExactBytesAndDimensionsWithoutAnalysis() async throws {
     let url = analysisFixture("routing-left440-right880")
     let identity = try await AnalysisWorker.shared.audioIdentity(url: url)
