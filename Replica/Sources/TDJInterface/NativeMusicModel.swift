@@ -821,9 +821,23 @@ extension ReplicaModel {
             }
         }
         guard analysis.waveformDecodedFrames == nil else { throw TransportError.nativeSourceChanged }
-        func restore(from url: URL) async throws -> Track {
+        func restore(from url: URL, export: URL? = nil) async throws -> Track {
             try checkWaveformAnalysisIdle(track)
-            let rebuilt = try await AnalysisWorker.shared.rebuildWaveform(url: url, matching: analysis)
+            let worker = AnalysisWorker.shared
+            let rebuilt: AudioAnalysis
+            if let export {
+                if let direct = try await worker.rebuildWaveformIfSourceMatches(url: url, matching: analysis) {
+                    rebuilt = direct
+                } else {
+                    // A saved Music analysis can use the lossless export of this file.
+                    try checkWaveformAnalysisIdle(track)
+                    try await MusicLibraryAudio.decodeAsset(url: url, destination: export)
+                    try checkWaveformAnalysisIdle(track)
+                    rebuilt = try await worker.rebuildWaveform(url: export, matching: analysis)
+                }
+            } else {
+                rebuilt = try await worker.rebuildWaveform(url: url, matching: analysis)
+            }
             try checkWaveformAnalysisIdle(track)
             guard let snapshot = try await service.persistRecoveredWaveform(rebuilt, matching: track),
                 let updated = snapshot.track(id: track.id) else { throw CoreError.staleContext }
@@ -831,8 +845,11 @@ extension ReplicaModel {
             return updated
         }
         if let item {
-            return try await withNativeAudio(item) { prepared in
-                try await restore(from: prepared.url)
+            let directory = MusicTemporaryDirectory.source.url(in: store.root)
+            return try await withNativeAudio(item, directory: directory) { prepared in
+                let export = !prepared.temporary && prepared.url.isFileURL
+                    ? directory.appendingPathComponent("waveform.caf") : nil
+                return try await restore(from: prepared.url, export: export)
             }
         }
         guard track.nativeLibraryOnly != true else { throw MusicLibraryError.missingAudio }
@@ -1327,10 +1344,10 @@ extension ReplicaModel {
     }
 
     func withNativeAudio<Value: Sendable>(
-        _ item: MusicLibraryItem, fileWorker: BackgroundFileWork? = nil,
+        _ item: MusicLibraryItem, directory: URL? = nil, fileWorker: BackgroundFileWork? = nil,
         perform: @MainActor (PreparedMusicLibraryAudio) async throws -> Value
     ) async throws -> Value {
-        let directory = MusicTemporaryDirectory.source.url(in: store.root)
+        let directory = directory ?? MusicTemporaryDirectory.source.url(in: store.root)
         let files = fileWorker ?? nativeMusic.files
         do {
             let prepared: PreparedMusicLibraryAudio

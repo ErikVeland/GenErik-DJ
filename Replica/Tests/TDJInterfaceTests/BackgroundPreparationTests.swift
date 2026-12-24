@@ -696,6 +696,82 @@ func launchReanalysesSavedTracksAndResumesWithoutRepeatingCompletedWork(source: 
     await model.finishForShutdown()
 }
 
+#if os(macOS)
+private struct SavedMusicWaveformExportFixture: Decodable {
+    let workspace: URL
+    let trackID: String
+    let source: URL
+    let crossedSource: URL
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_SAVED_WAVEFORM_EXPORT_FIXTURE"] != nil))
+@MainActor func libraryMatchingRepairsWaveformFromExactMusicExport() async throws {
+    let fixturePath = try #require(ProcessInfo.processInfo.environment["TDJ_SAVED_WAVEFORM_EXPORT_FIXTURE"])
+    let fixture = try JSONDecoder().decode(SavedMusicWaveformExportFixture.self,
+        from: Data(contentsOf: URL(fileURLWithPath: fixturePath)))
+    let archive = try WorkspaceStore(root: fixture.workspace)
+    let original = try #require(try archive.load().track(id: fixture.trackID))
+    let originalWaveform = try archive.hydrate(original).analysis.waveform
+    try #require(!originalWaveform.isEmpty && original.analysis.deepBeatAnalysis != nil)
+    try #require(!original.needsCurrentLibraryAnalysis)
+
+    let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: workspace) }
+    let store = try WorkspaceStore(root: workspace)
+    var track = original
+    track.analysis = track.analysis.replacingWaveform([])
+    track.analysis.waveformReference = nil
+    var snapshot = LibrarySnapshot()
+    snapshot.tracks = [track]
+    let saved = try store.save(snapshot)
+    let cue = PerformanceCue(frame: 1_024, loopEnd: 2_048)
+    var performance = PerformancePreparation()
+    performance.cues[track.id] = [0: cue]
+    let performanceURL = workspace.appendingPathComponent("performance.json")
+    try JSONEncoder().encode(performance).write(to: performanceURL)
+
+    let source = try #require(track.musicLibrarySources?.first)
+    let item = MusicLibraryItem(source: source, title: track.title, artist: track.artist,
+                                duration: track.analysis.duration, assetURL: fixture.source, availability: .available)
+    let crossed = MusicLibraryItem(source: source, title: track.title, artist: track.artist,
+                                   duration: track.analysis.duration, assetURL: fixture.crossedSource, availability: .available)
+    let provider = ClockMusicLibrary([item])
+    let model = try ReplicaModel(root: workspace, playback: PlaybackController(offline: true),
+                                 musicLibraryProvider: provider, automaticTraktorSources: [])
+    model.updateLibraryAnalysisConditions(.init(externalPower: false, thermalState: .nominal))
+    model.musicLibraryCatalog = provider.snapshot
+
+    let mismatch = CoreError.invalidAudio("Waveform source differs from the analysed audio.")
+    await #expect(throws: mismatch) {
+        try await AnalysisWorker.shared.rebuildWaveform(url: fixture.source, matching: track.analysis)
+    }
+    await #expect(throws: mismatch) { try await model.prepareLibraryWaveform(track, item: crossed) }
+    #expect(try store.load().revision == saved.revision)
+    if FileManager.default.fileExists(atPath: store.waveformDirectory.path) {
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.waveformDirectory.path).isEmpty)
+    }
+
+    model.nativeMusic.wanted = true
+    model.startNativeMusicAnalysis(useSavedSharedReply: { false })
+    await model.flushNativeMusicAnalysis()
+    let rebuilt = try #require(model.preparedTrack(for: item))
+    #expect(try store.hydrate(rebuilt).analysis.waveform == originalWaveform)
+    #expect(rebuilt.preparation == original.preparation)
+    #expect(rebuilt.analysis.deepBeatAnalysis == original.analysis.deepBeatAnalysis)
+    #expect(model.performance.cues[track.id] == [0: cue])
+    #expect(provider.preparations == 2)
+    _ = try await model.prepareLibraryWaveform(rebuilt, item: item)
+    #expect(provider.preparations == 2)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: workspace.path).allSatisfy { !$0.hasPrefix(".native-source-") })
+    await model.finishForShutdown()
+
+    let reopened = try #require(try store.load().track(id: track.id))
+    #expect(try store.hydrate(reopened).analysis.waveform == originalWaveform)
+    let savedPerformance = try JSONDecoder().decode(PerformancePreparation.self, from: Data(contentsOf: performanceURL))
+    #expect(savedPerformance.cues[track.id] == [0: cue])
+}
+#endif
+
 @Test(arguments: [false, true], [false, true]) @MainActor
 func libraryRecoversSavedArrangementOnBattery(hot: Bool, globalAnalysisEnabled: Bool) async throws {
     let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

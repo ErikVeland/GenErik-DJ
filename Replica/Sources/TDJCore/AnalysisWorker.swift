@@ -40,6 +40,13 @@ public final class AnalysisWorker: Sendable {
             try AudioAnalyzer.rebuildWaveform(url: url, matching: analysis, checkCancellation: check)
         }
     }
+
+    package func rebuildWaveformIfSourceMatches(url: URL, matching analysis: AudioAnalysis) async throws -> AudioAnalysis? {
+        try await run { check in
+            try AudioAnalyzer.rebuildWaveformIfSourceMatches(url: url, matching: analysis, checkCancellation: check)
+        }
+    }
+
     func run<T: Sendable>(
         checkAfterWork: Bool = true, _ work: @escaping @Sendable (@Sendable () throws -> Void) throws -> T
     ) async throws -> T {

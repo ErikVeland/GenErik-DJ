@@ -281,12 +281,20 @@ public enum AudioAnalyzer {
         url: URL, matching expected: AudioAnalysis,
         checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
     ) throws -> AudioAnalysis {
+        guard let result = try rebuildWaveformIfSourceMatches(url: url, matching: expected,
+                                                              checkCancellation: checkCancellation) else {
+            throw CoreError.invalidAudio("Waveform source differs from the analysed audio.")
+        }
+        return result
+    }
+
+    static func rebuildWaveformIfSourceMatches(
+        url: URL, matching expected: AudioAnalysis, checkCancellation: @Sendable () throws -> Void
+    ) throws -> AudioAnalysis? {
         guard expected.waveformFramesPerBin > 0 else { throw CoreError.invalidAudio("Invalid waveform bin size.") }
         let before = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let hash = try sha256(url: url, checkCancellation: checkCancellation)
-        guard hash == expected.contentSHA256 else {
-            throw CoreError.invalidAudio("Waveform source differs from the analysed audio.")
-        }
+        guard hash == expected.contentSHA256 else { return nil }
         let decoded = try decode(
             url: url, waveformFramesPerBin: expected.waveformFramesPerBin, analyzeMusic: false,
             checkCancellation: checkCancellation)
