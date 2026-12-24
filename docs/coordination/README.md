@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, transport acknowledgement.** Waking the load task on acknowledgement cut the worst wait after acceptance from 10 ms to 2 ms. The first expanded waveform took longer in both orders. The candidate stays archived. All 32 mounted loads kept the peer loop exact. [R1635](r1635-load-acknowledgement.md)
+
 **25 December, audio import.** Music registration took 27–31 ms during a managed audio import, down from 2.49–2.59 seconds. All four private Mac runs reopened the same waveform, audio and history. The peer loop matched across eight wraps. [R1634](r1634-audio-import-persistence.md)
 
 **25 December, approved key import.** Music registration took 21.54–21.94 ms during the import, down from 2.18–2.25 seconds. The copied library reopened with the approved key, existing grid, Music link and history. The peer loop stayed exact. [R1633](r1633-key-import-persistence.md)
