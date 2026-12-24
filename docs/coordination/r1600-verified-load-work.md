@@ -71,6 +71,8 @@ The dismissal-only replay reproduced late headphone output before deck A began l
 
 Caching the deck observation key path sped up the first isolated close. The slowest repeat waveform and transport commit took longer in both partly open full-load pairs. Check the wait from worker resume to main-actor receipt as well as the time before first layout. The close-only traces also identify a graph flush inside the browser visibility setter. [R1640](r1640-deck-observation-keypath.md)
 
+The current mounted gesture reached Ready with the library queue held at both browser heights. It also displayed the full saved preview before source opening returned. Cue missed its limit with the library queue free or held. Use the retained path for further browser checks. [R1642](r1642-mounted-library-contention.md)
+
 ## Next check
 
 1. Start from the verified playlist dismissal, drawing and waveform paths above. Use the saved dismissal traces to identify an operation before first layout that the app can remove. Use the held Music reply if another trace is needed to isolate that operation. Changing the list renderer, moving resize to a later pass and reordering waveform publication already moved the delay elsewhere. Revisit one only when evidence accounts for its regression. [R1639](r1639-isolated-browser-dismissal.md) · [R1640](r1640-deck-observation-keypath.md)

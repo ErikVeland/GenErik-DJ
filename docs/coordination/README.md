@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, retained load with a busy library.** All four held-queue Mac loads committed in 135–138 ms before the queue released. They displayed the full saved preview before source opening returned. Cue still exceeded 16.67 ms with the queue free or held. [R1642](r1642-mounted-library-contention.md)
+
 **25 December, Music reader buffer.** Reusing the reader buffer saved 0.53–0.54 seconds of decoder CPU across the private 64-minute mix and matched every PCM bit. The first Cue buffer took 2.34–24.44 ms longer in all four mounted pairs. The candidate stays archived. [R1641](r1641-music-reader-buffer.md) · [Verified load path](r1600-verified-load-work.md)
 
 **25 December, deck observation.** A cached generic key path shortened the first isolated partly open close in both orders. The slowest repeat waveform took 7.02–9.09 ms longer through the full Load gesture. Keep the current observation path. [R1640](r1640-deck-observation-keypath.md)
