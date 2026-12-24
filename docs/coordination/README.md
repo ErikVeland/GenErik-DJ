@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, stereo waveform bins.** The revised first Music export reached Ready 169 to 208 ms sooner than the two controls in the Mac recheck. All seven exports kept the saved waveform exact and the peer audio sample-exact. [R1584](r1584-stereo-waveform-bins.md)
+
 **24 December, stereo waveform scan.** The first Music export of the 64-minute mix reached Ready 222 to 266 ms sooner in paired Mac replays. The saved waveform matched the control and the peer stayed sample-exact. [R1583](r1583-stereo-waveform-scan.md)
 
 **24 December, first export preparation.** The waveform pass took 2.11 to 2.16 seconds before a first Music load in the private Mac replay. The source check took 1.68 to 1.72 seconds, and the save took under 36 ms. [R1582](r1582-first-export-preparation.md)

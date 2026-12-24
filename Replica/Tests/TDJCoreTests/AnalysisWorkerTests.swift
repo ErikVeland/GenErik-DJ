@@ -63,21 +63,17 @@ func cancellationStopsBeforeTheFirstAudioBufferFinishes(waveformOnly: Bool, stop
     #expect(try await worker.run { _ in 1 } == 1)
 }
 
-@Test(arguments: [
-    (left: Float(0.5), right: Float(-0.5), expected: Float(0.5)),
-    (left: 0.375, right: -0.5, expected: -0.5),
-    (left: 0.25, right: 0.75, expected: 0.5),
-    (left: 0, right: 0, expected: 0),
-])
-func stereoWaveformKeepsChannelChoiceAcrossDecodeBuffers(samples: (left: Float, right: Float, expected: Float)) throws {
+private func stereoWaveformFixture(
+    frames: AVAudioFrameCount, sampleAt: (Int) -> (left: Float, right: Float)
+) throws -> AudioAnalysis {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
     defer { try? FileManager.default.removeItem(at: url) }
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
-    let frames: AVAudioFrameCount = 32_777
     let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
     buffer.frameLength = frames
     let channels = try #require(buffer.floatChannelData)
     for frame in 0..<Int(frames) {
+        let samples = sampleAt(frame)
         channels[0][frame] = samples.left
         channels[1][frame] = samples.right
     }
@@ -86,11 +82,35 @@ func stereoWaveformKeepsChannelChoiceAcrossDecodeBuffers(samples: (left: Float, 
         try writer.write(from: buffer)
     }
 
-    let analysis = try AudioAnalyzer.waveformOnly(url: url)
+    return try AudioAnalyzer.waveformOnly(url: url)
+}
+
+@Test(arguments: [
+    (left: Float(0.5), right: Float(-0.5), expected: Float(0.5)),
+    (left: 0.375, right: -0.5, expected: -0.5),
+    (left: 0.25, right: 0.75, expected: 0.5),
+    (left: 0, right: 0, expected: 0),
+])
+func stereoWaveformKeepsChannelChoiceAcrossDecodeBuffers(samples: (left: Float, right: Float, expected: Float)) throws {
+    let frames: AVAudioFrameCount = 32_777
+    let analysis = try stereoWaveformFixture(frames: frames) { _ in (samples.left, samples.right) }
     let expected = WaveformBin(minimum: min(0, samples.expected), maximum: max(0, samples.expected), rms: abs(samples.expected))
     #expect(analysis.frameCount == Int64(frames))
     #expect(analysis.waveform.count == 1 + (Int(frames) - 1) / analysis.waveformFramesPerBin)
     #expect(analysis.waveform.allSatisfy { $0 == expected })
+}
+
+@Test func stereoWaveformKeepsAPartialBinWhenChannelChoiceChanges() throws {
+    let analysis = try stereoWaveformFixture(frames: 33_121) { frame in
+        frame < 32_768 ? (0.5, -0.5) : (0.25, 0.5)
+    }
+    let first = WaveformBin(minimum: 0, maximum: 0.5, rms: 0.5)
+    let transitionRMS = Float(sqrt((128 * 0.25 + 352 * 0.140625) / 480))
+    let transition = WaveformBin(minimum: 0, maximum: 0.5, rms: transitionRMS)
+    let tail = WaveformBin(minimum: 0, maximum: 0.375, rms: 0.375)
+    #expect(analysis.waveformFramesPerBin == 480)
+    #expect(analysis.frameCount == 33_121)
+    #expect(analysis.waveform == Array(repeating: first, count: 68) + [transition, tail])
 }
 
 @Test func audioIdentityReadsExactBytesAndDimensionsWithoutAnalysis() async throws {

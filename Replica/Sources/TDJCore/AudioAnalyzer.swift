@@ -395,11 +395,8 @@ public enum AudioAnalyzer {
             let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 32768)
         else { throw CoreError.invalidAudio("The file contains no readable audio.") }
         let binFrames = waveformFramesPerBin ?? max(1, Int((rate / 100).rounded()))
-        var waveform: [WaveformBin] = []
-        var count = 0
-        var low: Float = 0
-        var high: Float = 0
-        var power = 0.0
+        var waveform = WaveformBins(framesPerBin: binFrames)
+        let stereoWaveformOnly = !analyzeMusic && channels == 2
         var framesRead: Int64 = 0
         var pulses = analyzeMusic ? MusicalPulseAccumulator(sampleRate: rate) : nil
         let spectrum = analyzeMusic && analyzeSpectrum ? try MusicalSpectrumAnalyzer(sampleRate: rate) : nil
@@ -416,11 +413,21 @@ public enum AudioAnalyzer {
             // Keep the full buffer for channel selection. Check for cancellation during both passes.
             let step = 1_024
             let checkpoints = stride(from: 0, to: length, by: step)
-            let singleChannel: Int?
-            if !analyzeMusic, channels == 2 {
-                singleChannel = try stereoWaveformChannel(
-                    left: data[0], right: data[1], length: length, step: step,
-                    checkCancellation: checkCancellation)
+            if stereoWaveformOnly {
+                let left = data[0]
+                let right = data[1]
+                if let channel = try stereoWaveformChannel(
+                    left: left, right: right, length: length, step: step, checkCancellation: checkCancellation
+                ) {
+                    let samples = data[channel]
+                    try waveform.appendSamples(length: length, step: step, checkCancellation: checkCancellation) {
+                        samples[$0]
+                    }
+                } else {
+                    try waveform.appendSamples(length: length, step: step, checkCancellation: checkCancellation) {
+                        Float.zero + left[$0] * 0.5 + right[$0] * 0.5
+                    }
+                }
             } else {
                 var channelPower = [Double](repeating: 0, count: channels)
                 var monoPower = 0.0
@@ -438,47 +445,92 @@ public enum AudioAnalyzer {
                     }
                 }
                 let loudest = channelPower.indices.max { channelPower[$0] < channelPower[$1] } ?? 0
-                singleChannel = monoPower < channelPower[loudest] * 0.05 ? loudest : nil
-            }
-            for start in checkpoints {
-                try checkCancellation()
-                for frame in start..<min(start + step, length) {
-                    var sample: Float = 0
-                    if let singleChannel {
-                        sample = data[singleChannel][frame]
-                    } else {
-                        for channel in 0..<channels { sample += data[channel][frame] / Float(channels) }
-                    }
-                    low = min(low, sample)
-                    high = max(high, sample)
-                    power += Double(sample) * Double(sample)
-                    count += 1
-                    if analyzeMusic {
-                        let input = Double(sample)
-                        let filtered = input - previousInput + highPass * previousFiltered
-                        previousInput = input
-                        previousFiltered = filtered
-                        pulses?.consume(filtered)
-                        spectrum?.consume(filtered)
-                    }
-                    if count == binFrames {
-                        waveform.append(.init(minimum: low, maximum: high, rms: Float(sqrt(power / Double(count)))))
-                        count = 0
-                        low = 0
-                        high = 0
-                        power = 0
+                let singleChannel = monoPower < channelPower[loudest] * 0.05
+                for start in checkpoints {
+                    try checkCancellation()
+                    for frame in start..<min(start + step, length) {
+                        var sample: Float = 0
+                        if singleChannel {
+                            sample = data[loudest][frame]
+                        } else {
+                            for channel in 0..<channels { sample += data[channel][frame] / Float(channels) }
+                        }
+                        waveform.append(sample)
+                        if analyzeMusic {
+                            let input = Double(sample)
+                            let filtered = input - previousInput + highPass * previousFiltered
+                            previousInput = input
+                            previousFiltered = filtered
+                            pulses?.consume(filtered)
+                            spectrum?.consume(filtered)
+                        }
                     }
                 }
             }
             framesRead += Int64(length)
             progress.advance(framesRead, of: declaredFrames)
         }
-        if count > 0 { waveform.append(.init(minimum: low, maximum: high, rms: Float(sqrt(power / Double(count))))) }
+        waveform.finishBin()
         guard framesRead > 0 else { throw CoreError.invalidAudio("No audio frames were decoded.") }
         pulses?.finish()
         return .init(
-            sampleRate: rate, channelCount: channels, frameCount: framesRead, binFrames: binFrames, waveform: waveform,
+            sampleRate: rate, channelCount: channels, frameCount: framesRead, binFrames: binFrames, waveform: waveform.bins,
             pulses: pulses, spectrum: spectrum)
+    }
+
+    private struct WaveformBins {
+        let framesPerBin: Int
+        private(set) var bins: [WaveformBin] = []
+        private var count = 0
+        private var low: Float = 0
+        private var high: Float = 0
+        private var power = 0.0
+
+        init(framesPerBin: Int) {
+            self.framesPerBin = framesPerBin
+        }
+
+        mutating func append(_ sample: Float) {
+            accumulate(sample)
+            count += 1
+            if count == framesPerBin { finishBin() }
+        }
+
+        /**
+         * Accumulates each run up to its bin or cancellation checkpoint.
+         */
+        @inline(__always) mutating func appendSamples(
+            length: Int, step: Int, checkCancellation: @Sendable () throws -> Void, sampleAt: (Int) -> Float
+        ) throws {
+            for checkpoint in stride(from: 0, to: length, by: step) {
+                try checkCancellation()
+                let end = min(checkpoint + step, length)
+                var start = checkpoint
+                while start < end {
+                    let frames = min(framesPerBin - count, end - start)
+                    let next = start + frames
+                    for frame in start..<next { accumulate(sampleAt(frame)) }
+                    count += frames
+                    if count == framesPerBin { finishBin() }
+                    start = next
+                }
+            }
+        }
+
+        private mutating func accumulate(_ sample: Float) {
+            low = min(low, sample)
+            high = max(high, sample)
+            power += Double(sample) * Double(sample)
+        }
+
+        mutating func finishBin() {
+            guard count > 0 else { return }
+            bins.append(.init(minimum: low, maximum: high, rms: Float(sqrt(power / Double(count)))))
+            count = 0
+            low = 0
+            high = 0
+            power = 0
+        }
     }
 
     /**
