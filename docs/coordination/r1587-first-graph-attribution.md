@@ -39,13 +39,13 @@ A temporary Mac build on `11132ea2` logged view evaluations from Load release to
 | Playing deck wrapper, view, content and waveform | 4 | 0 |
 | Incoming deck wrapper, view, content and waveform | 4 | 3 |
 | Retained browser pane evaluations | 4 | 4 |
-| Retained browser panes with a pending waveform observation change | 3 | 3 |
+| Retained browser panes with the pending waveform change label | 3 | 3 |
 
 Both deck slots ended at 335 points. The partly open path resized them. The expanded path kept the slots at that height. The playing deck kept its track and playback generation in all eight loads.
 
-SwiftUI reported the pending waveform's `Optional<Track>` observation in the search bar, deck badges and song detail pane on every load. The wrapper that mounts the browser recorded zero evaluations. The trace identifies these pane updates and their shared dependency. It leaves open which read attaches the dependency to each pane.
+SwiftUI printed the pending waveform's `Optional<Track>` label for the search bar, deck badges and song detail pane on every load. The wrapper that mounts the browser recorded zero evaluations. [R1588](r1588-browser-observation-reads.md) shows that this label can describe the last mutation in a shared update. Use the counts above to identify the views that ran.
 
-The next focused check is to locate those reads and remove the browser's dependency on waveform data where the pane only needs its current metadata. Check pane updates and the first cue independently. Keep the existing layout and waveform handoff as the control.
+R1588 traces the reads directly. It also checks the search bar's focus-release observer separately from the waveform handoff.
 
 ## Verification
 

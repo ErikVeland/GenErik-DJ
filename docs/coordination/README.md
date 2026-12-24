@@ -1,6 +1,8 @@
 # Current work
 
-**24 December, first workspace update.** In the Mac trace, closing the partly open browser rebuilt the playing deck on all four loads. The expanded path skipped those updates on all four. Three retained browser views reacted to the pending waveform at both heights. [R1587](r1587-first-graph-attribution.md)
+**24 December, browser observation labels.** The real-mix trace found no pending waveform reads in the retained browser pane bodies. SwiftUI can print the last write's label for separate views in the same update. A small Mac check kept the focus-release effect while skipping the search body update. [R1588](r1588-browser-observation-reads.md)
+
+**24 December, first workspace update.** In the Mac trace, closing the partly open browser rebuilt the playing deck on all four loads. The expanded path skipped those updates on all four. Four retained browser views updated at both heights. [R1587](r1587-first-graph-attribution.md)
 
 **24 December, waveform handoff trials archived.** Passing exact saved bins into the deck at presentation delayed transport in all four Mac pairs. Passing them after acceptance gave mixed total waveform times and delayed transport in three of four pairs. R1585 remains the baseline. [R1586](r1586-export-waveform-handoff.md)
 
