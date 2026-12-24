@@ -2,6 +2,8 @@
 
 **24 December, cover-origin load choice (R1538-cover).** Erik reproduced a rejected load on build 429 after opening the browser from that deck’s cover. Remove the separate cover-destination restriction. Preserve the tapped reference, suggestion target, and real playing/queued-deck protection. Regression covers every A/B cover and stopped target combination; physical acceptance is pending.
 
+**24 December, browser dismissal before Music replies.** The expanded browser shortened the slowest repeat cue by 7.26 to 15.18 ms in both unprofiled comparisons. With the browser partly open, the trace found more deck content work before layout and more Core Animation commit samples after it. All 32 private loads kept the playing deck sample-exact. [R1539](r1539-held-dismissal-layout-profile.md)
+
 **24 December, complete waveform strip reuse.** The trial avoided a 6.7 MiB index rebuild when all strips were ready. The slowest repeat full waveform arrived sooner in all six comparisons. Both held-reply rechecks delayed the first cue and increased the first display gap. We archived the trial. All 48 private loads kept the playing deck sample-exact. [R1538](r1538-complete-waveform-strips.md)
 
 **24 December, Load guard phase read.** The guard reads one phase from the published transport snapshot bank. The Swift probe measured 3–4 ns for that read and 1.69–7.11 µs for the full path. All 48 private loads kept peer audio exact. The early cue limit remains open. [R1537](r1537-load-phase-read.md)
