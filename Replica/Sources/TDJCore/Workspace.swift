@@ -259,7 +259,7 @@ public actor LibraryService {
     private static let sharedSaveWorker = AnalysisWorker(label: "org.generikdj.shared-analysis-save", qos: .background)
     private static let nativeQuickWorker = AnalysisWorker(label: "org.generikdj.native-quick-preparation")
     private static let historyEncoding = DispatchQueue(label: "org.generikdj.playback-history", qos: .background)
-    private static let waveformJournalLimit = 1024 * 1024
+    private static let trackJournalLimit = 1024 * 1024
     private let store: WorkspaceStore
     private var library: LibrarySnapshot {
         didSet { stagedRegistrations.removeAll() }
@@ -502,19 +502,19 @@ public actor LibraryService {
         try await updateNativeWaveform(analysis, matching: selected, prepare: { save in try await save() })
     }
 
-    enum PreparedWaveformSave: Sendable {
+    enum PreparedTrackSave: Sendable {
         case full(WorkspaceStore.PreparedSave)
         case journal(LibrarySnapshot, Data)
     }
 
-    typealias WaveformSavePreparation = @Sendable (
-        @escaping @Sendable () async throws -> PreparedWaveformSave
-    ) async throws -> PreparedWaveformSave
+    typealias TrackSavePreparation = @Sendable (
+        @escaping @Sendable () async throws -> PreparedTrackSave
+    ) async throws -> PreparedTrackSave
 
     func updateNativeWaveform(
-        _ analysis: AudioAnalysis, matching selected: Track, prepare: WaveformSavePreparation
+        _ analysis: AudioAnalysis, matching selected: Track, prepare: TrackSavePreparation
     ) async throws -> LibrarySnapshot? {
-        try await saveWaveform(trackID: selected.id, prepare: prepare) { current in
+        try await savePreparedTrack(trackID: selected.id, prepare: prepare) { current in
             let preview = current.analysis
             let binFrames = Int64(preview.waveformFramesPerBin)
             guard current.hasSameNativePlayback(as: selected),
@@ -537,9 +537,9 @@ public actor LibraryService {
     }
 
     func persistRecoveredWaveform(
-        _ rebuilt: AudioAnalysis, matching selected: Track, prepare: WaveformSavePreparation
+        _ rebuilt: AudioAnalysis, matching selected: Track, prepare: TrackSavePreparation
     ) async throws -> LibrarySnapshot? {
-        try await saveWaveform(trackID: selected.id, prepare: prepare) { current in
+        try await savePreparedTrack(trackID: selected.id, prepare: prepare) { current in
             let expected = current.analysis
             let bin = Int64(expected.waveformFramesPerBin)
             guard AnalysisAudioIdentity(expected) == AnalysisAudioIdentity(selected.analysis),
@@ -562,8 +562,9 @@ public actor LibraryService {
         }
     }
 
-    private func saveWaveform(
-        trackID: String, prepare: WaveformSavePreparation, replacing: (Track) -> Track?
+    private func savePreparedTrack(
+        trackID: String, workGate: PerformanceWorkGate? = nil, prepare: TrackSavePreparation,
+        replacing: (Track) throws -> Track?
     ) async throws -> LibrarySnapshot? {
         func libraryFileNumber() throws -> UInt64? {
             let path = store.libraryURL.path
@@ -571,9 +572,17 @@ public actor LibraryService {
             return try FileManager.default.attributesOfItem(atPath: path)[.systemFileNumber] as? UInt64
         }
 
-        while true {
+        let checkPlayback: @Sendable () throws -> Void = {
+            if workGate?.isProtected == true { throw CancellationError() }
+        }
+        func checkWorkAllowed() throws {
             try Task.checkCancellation()
-            guard let index = library.trackIndex(id: trackID), let completed = replacing(library.tracks[index]) else {
+            try checkPlayback()
+        }
+
+        while true {
+            try checkWorkAllowed()
+            guard let index = library.trackIndex(id: trackID), let completed = try replacing(library.tracks[index]) else {
                 return nil
             }
             let revision = library.revision
@@ -585,32 +594,38 @@ public actor LibraryService {
             let base = revision - stagedRegistrations.count
             let registrations = stagedRegistrations + [(index, completed)]
             let useJournal = savedLibrary != nil && changed.schemaVersion == 2
-                && (history?.count ?? 0) < Self.waveformJournalLimit
+                && (history?.count ?? 0) < Self.trackJournalLimit
             let span = AnalysisMeasurement.begin("persistence")
             defer { span?.finish() }
             let prepared = try await prepare { [store, changed] in
                 try await Self.sharedSaveWorker.run { check in
+                    func checkSave() throws {
+                        try check()
+                        try checkPlayback()
+                    }
                     var snapshot = changed
                     if useJournal {
                         let tracks = try self.compactPlaybackRegistrations(
-                            in: &snapshot, registrations: registrations, checkWorkAllowed: check)
+                            in: &snapshot, registrations: registrations, checkWorkAllowed: checkSave)
+                        try checkSave()
                         let data = try store.preparePlaybackChanges(history, after: base, registrations: tracks, event: nil)
-                        if data.count <= Self.waveformJournalLimit {
+                        if data.count <= Self.trackJournalLimit {
                             return .journal(snapshot.preparingTrackLookup(), data)
                         }
                     }
-                    return .full(try store.prepareSave(snapshot, sharedAnalysis: true, checkWorkAllowed: check))
+                    return .full(try store.prepareSave(snapshot, sharedAnalysis: true, checkWorkAllowed: checkSave))
                 }
             }
-            try Task.checkCancellation()
+            try checkWorkAllowed()
             guard library.revision == revision else { continue }
             guard try libraryFileNumber() == savedLibrary, try store.playbackHistoryData() == history else {
                 throw CoreError.staleContext
             }
             switch prepared {
             case .full(let save):
-                library = try store.commit(save) { try Task.checkCancellation() }
+                library = try store.commit(save, checkWorkAllowed: checkWorkAllowed)
             case .journal(let snapshot, let data):
+                try checkWorkAllowed()
                 try store.commitPlaybackChanges(data)
                 library = snapshot
             }
@@ -880,6 +895,24 @@ public actor LibraryService {
         _ result: DeepBeatAnalysis, trackID: String, protectedTracks: Set<String> = []
     ) async throws -> LibrarySnapshot {
         try await adoptDeepAnalyses([trackID: result], protectedTracks: protectedTracks)
+    }
+
+    package func adoptDeepAnalysis(
+        _ result: DeepBeatAnalysis, trackID: String, protectedTracks: Set<String> = [], workGate: PerformanceWorkGate
+    ) async throws -> LibrarySnapshot {
+        try await adoptDeepAnalysis(
+            result, trackID: trackID, protectedTracks: protectedTracks, workGate: workGate, prepare: { save in try await save() })
+    }
+
+    func adoptDeepAnalysis(
+        _ result: DeepBeatAnalysis, trackID: String, protectedTracks: Set<String> = [], workGate: PerformanceWorkGate,
+        prepare: TrackSavePreparation
+    ) async throws -> LibrarySnapshot {
+        try await savePreparedTrack(trackID: trackID, workGate: workGate, prepare: prepare) { current in
+            guard !protectedTracks.contains(current.id) else { return nil }
+            let updated = try current.adoptingDeepAnalysis(result)
+            return updated == current ? nil : updated
+        } ?? library
     }
 
     public func adoptDeepAnalyses(

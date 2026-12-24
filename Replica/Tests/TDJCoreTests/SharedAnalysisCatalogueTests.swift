@@ -185,6 +185,76 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
     #expect(retry == saved)
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func localDeepSaveKeepsRegistrationAndRechecksPlayback(playbackStarts: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let track = try sharedTrack(1)
+    let next = try sharedTrack(2)
+    var initial = LibrarySnapshot()
+    initial.tracks = [track]
+    try store.save(initial)
+    let service = try LibraryService(store: store)
+    let result = sharedDeep(track.analysis)
+    let gate = PerformanceWorkGate()
+    let unaffected = try await service.adoptDeepAnalysis(result, trackID: track.id, protectedTracks: [track.id], workGate: gate)
+    #expect(unaffected.track(id: track.id)?.analysis.deepBeatAnalysis == nil)
+
+    let attempts = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    let writer = Task {
+        defer { attempts.continuation.finish() }
+        return try await service.adoptDeepAnalysis(result, trackID: track.id, workGate: gate, prepare: { encode in
+            let prepared = try await encode()
+            attempts.continuation.yield(())
+            var gate = release.stream.makeAsyncIterator()
+            _ = await gate.next()
+            return prepared
+        })
+    }
+    defer { release.continuation.finish() }
+    var prepared = attempts.stream.makeAsyncIterator()
+    try #require(await prepared.next() != nil)
+    var edited = track.preparation
+    edited.grid = try BeatGrid(bpm: 123, anchorFrame: 456, sampleRate: track.analysis.sampleRate)
+    edited.gridIsManual = true
+    edited.correctedKey = .init(tonic: 4, mode: .minor)
+    _ = try await service.updatePreparation(trackID: track.id, preparation: edited)
+    let updatedLibraryFile = try Data(contentsOf: store.libraryURL)
+    let item = MusicLibraryItem(source: try #require(next.musicLibrarySources?.first),
+        title: next.title, artist: next.artist, assetURL: nil, availability: .available)
+    let registration = try await service.registerNativeSelection(
+        analysis: next.analysis, metadata: .init(item: item), audioFingerprint: next.analysis.contentSHA256)
+    let registered = try #require(registration.snapshot.track(for: item.source))
+    let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: track.id, toTrackID: registered.id)
+    let recorded = try await service.record(event)
+
+    if playbackStarts { gate.setProtected(true) }
+    release.continuation.finish()
+    let completed: LibrarySnapshot
+    if playbackStarts {
+        await #expect(throws: CancellationError.self) { try await writer.value }
+        #expect(try store.load(includeWaveforms: false) == recorded)
+        #expect(recorded.track(id: track.id)?.analysis.deepBeatAnalysis == nil)
+        gate.setProtected(false)
+        completed = try await service.adoptDeepAnalysis(result, trackID: track.id, workGate: gate)
+    } else {
+        completed = try await writer.value
+        try #require(await prepared.next() != nil)
+    }
+
+    #expect(await prepared.next() == nil)
+    #expect(completed.revision == recorded.revision + 1)
+    #expect(try Data(contentsOf: store.libraryURL) == updatedLibraryFile)
+    let reopened = try store.load(includeWaveforms: false)
+    #expect(reopened == completed)
+    #expect(reopened.events == [event])
+    #expect(reopened.track(for: item.source) == registered)
+    #expect(reopened.track(id: track.id)?.preparation == edited)
+    #expect(reopened.track(id: track.id)?.analysis.deepBeatAnalysis == result)
+}
+
 @Test func sharedCatalogueContributionContainsOnlyValidatedAnalysis() throws {
     var track = try sharedTrack(1, savedDeep: true)
     track.preparation.correctedKey = .init(tonic: 4, mode: .minor)

@@ -249,7 +249,7 @@ func nativeWaveformSavePreservesConcurrentWrites(externalWriter: Bool, repair: B
     let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: track.id)
     let attempts = AsyncStream<Void>.makeStream()
     let release = AsyncStream<Void>.makeStream()
-    let prepare: LibraryService.WaveformSavePreparation = { encode in
+    let prepare: LibraryService.TrackSavePreparation = { encode in
         let data = try await encode()
         attempts.continuation.yield(())
         var gate = release.stream.makeAsyncIterator()

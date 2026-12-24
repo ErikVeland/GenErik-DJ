@@ -567,7 +567,8 @@ extension ReplicaModel {
                                                 try Task.checkCancellation()
                                                 adoptLibrary(
                                                     try await service.adoptDeepAnalysis(
-                                                        result, trackID: trackID, protectedTracks: Set(loaded.values)))
+                                                        result, trackID: trackID, protectedTracks: Set(loaded.values),
+                                                        workGate: playback.core.performanceWorkGate))
                                                 return result.needsReview(for: track)
                                                     ? "Deep beat evidence needs review." : nil
                                             }

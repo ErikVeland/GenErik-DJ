@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, local deep-analysis saves.** A Music registration during a local rhythm save took 19 to 22 ms on the Mac. The baseline took 2.07 to 2.18 seconds. The normal deep pass now uses the track journal and playback work gate. The broader reopen test reported the same two failures on both builds. [R1571](r1571-local-deep-analysis-save.md)
+
 **24 December, recovered waveform saves.** A Music registration during waveform recovery took 15 to 20 ms on the Mac, down from 2.22 to 2.31 seconds. The repair uses the existing background save worker. The mounted mix kept all saved preparation and sample-exact peer audio. [R1570](r1570-recovered-waveform-save.md)
 
 **24 December, cue timing with verified Music streams.** Both software buffer sizes missed the cue deadline before the handler ran in all 32 mounted loads. The synchronous close took at most 0.158 ms. All 16 held cues changed the headphone signal before Music replied. The replay now checks that both decks stream. [R1569](r1569-mounted-streaming-replay.md)
