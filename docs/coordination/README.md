@@ -1,6 +1,6 @@
 # Current work
 
-**24 December, manual analysis Resume (R1539-resume).** Build 431 reported no visible response while deck preparation ran. Its Resume handler returned requested even when the startup guard rejected it. Add visible wait reasons and a single cancellable retry, preserving the playback, power and thermal guards. Hide the idle iPad analysis row when the known download catalogue is fully deep analysed; restore it when new work appears.
+**24 December, manual analysis Resume (R1539-resume).** Build 431 reported no visible response while deck preparation ran. Its Resume handler returned requested even when the startup guard rejected it. Add visible wait reasons and a single cancellable retry, preserving the playback, power and thermal guards. Hide the idle iPad analysis row when the known download catalogue is fully deep analysed; restore it when new work appears. Build 432 installed and launched; all four focused ARM64 Release host regressions passed. Physical iPad acceptance remains open.
 
 **24 December, cover-origin load choice (R1538-cover).** Erik reproduced a rejected load on build 429 after opening the browser from that deck’s cover. Remove the separate cover-destination restriction. Preserve the tapped reference, suggestion target, and real playing/queued-deck protection. Seven focused offline cases passed (all four cover and stopped target combinations, both playing deck orders and queued-start protection). Physical acceptance is pending.
 
