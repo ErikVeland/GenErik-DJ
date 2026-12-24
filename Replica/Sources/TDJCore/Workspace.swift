@@ -1194,29 +1194,41 @@ public actor LibraryService {
 
     package func applyMixHint(
         _ hint: NativeAnalysisHint, for source: MusicLibrarySource, matching selected: Track
-    ) throws -> LibrarySnapshot? {
-        try Task.checkCancellation()
-        guard let index = library.trackIndex(for: source) else { return nil }
-        // Recheck the audio and the current preparation after the wait for the library.
-        var track = library.tracks[index]
-        guard track.id == selected.id, track.analysis.contentSHA256 == selected.analysis.contentSHA256,
-            track.nativePlaybackIdentity == selected.nativePlaybackIdentity,
-            track.nativeAudioFingerprint == selected.nativeAudioFingerprint,
-            track.nativeSourceNeedsAnalysis != true, track.grid == nil, !track.preparation.gridIsManual,
-            !track.preparation.gridLocked, track.preparation.gridWasEditedByUser != true,
-            let bpm = hint.bpm, let anchor = hint.beatAnchorSeconds,
-            let grid = try? BeatGrid(
-                bpm: bpm, anchorFrame: anchor * track.analysis.sampleRate, sampleRate: track.analysis.sampleRate,
-                downbeatOffset: hint.downbeatOffset ?? 0)
-        else { return nil }
-        var preparation = track.preparation
-        preparation.grid = grid
-        preparation.importKey(hint.key, authority: .independent)
-        track.applyPreparationRecordingKeyChange(preparation)
-        var changed = library
-        changed.replaceTrack(at: index, with: track)
-        changed.revision += 1
-        return try persistPlaybackChanges(changed, registrations: stagedRegistrations + [(index, track)], event: nil)
+    ) async throws -> LibrarySnapshot? {
+        try await applyMixHint(hint, for: source, matching: selected, prepareHistory: Self.encodePlaybackHistory)
+    }
+
+    func applyMixHint(
+        _ hint: NativeAnalysisHint, for source: MusicLibrarySource, matching selected: Track,
+        prepareHistory: @Sendable (@escaping @Sendable () throws -> Data) async throws -> Data
+    ) async throws -> LibrarySnapshot? {
+        while true {
+            try Task.checkCancellation()
+            guard let index = library.trackIndex(for: source) else { return nil }
+            var track = library.tracks[index]
+            guard track.id == selected.id, track.analysis.contentSHA256 == selected.analysis.contentSHA256,
+                track.nativePlaybackIdentity == selected.nativePlaybackIdentity,
+                track.nativeAudioFingerprint == selected.nativeAudioFingerprint,
+                track.nativeSourceNeedsAnalysis != true, track.grid == nil, !track.preparation.gridIsManual,
+                !track.preparation.gridLocked, track.preparation.gridWasEditedByUser != true,
+                let bpm = hint.bpm, let anchor = hint.beatAnchorSeconds,
+                let grid = try? BeatGrid(
+                    bpm: bpm, anchorFrame: anchor * track.analysis.sampleRate, sampleRate: track.analysis.sampleRate,
+                    downbeatOffset: hint.downbeatOffset ?? 0)
+            else { return nil }
+            var preparation = track.preparation
+            preparation.grid = grid
+            preparation.importKey(hint.key, authority: .independent)
+            track.applyPreparationRecordingKeyChange(preparation)
+            var changed = library
+            changed.replaceTrack(at: index, with: track)
+            changed.revision += 1
+            if let saved = try await persistMixHint(
+                changed, registrations: stagedRegistrations + [(index, track)], prepareHistory: prepareHistory)
+            {
+                return saved
+            }
+        }
     }
 
     public func previewKeyImport(data: Data) throws -> KeyImportPlan {
@@ -1261,10 +1273,12 @@ public actor LibraryService {
     }
 
     public func record(_ event: PerformanceEvent) async throws -> LibrarySnapshot {
-        try await record(event) { encode in
-            try await withCheckedThrowingContinuation { continuation in
-                Self.historyEncoding.async { continuation.resume(with: Result(catching: encode)) }
-            }
+        try await record(event, prepareHistory: Self.encodePlaybackHistory)
+    }
+
+    private static func encodePlaybackHistory(_ encode: @escaping @Sendable () throws -> Data) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            historyEncoding.async { continuation.resume(with: Result(catching: encode)) }
         }
     }
 
@@ -1302,20 +1316,31 @@ public actor LibraryService {
         return library
     }
 
-    private func persistPlaybackChanges(
-        _ snapshot: LibrarySnapshot, registrations: [(index: Int, track: Track)], event: PerformanceEvent?
-    ) throws -> LibrarySnapshot {
-        var changed = snapshot
-        if !FileManager.default.fileExists(atPath: store.libraryURL.path) {
-            library = try store.save(changed)
-        } else {
-            let compact = try compactPlaybackRegistrations(in: &changed, registrations: registrations)
-            let base = library.revision - stagedRegistrations.count
-            let data = try store.preparePlaybackChanges(
-                store.playbackHistoryData(), after: base, registrations: compact, event: event)
-            try store.commitPlaybackChanges(data)
-            library = changed.preparingTrackLookup()
+    private func persistMixHint(
+        _ snapshot: LibrarySnapshot, registrations: [(index: Int, track: Track)],
+        prepareHistory: @Sendable (@escaping @Sendable () throws -> Data) async throws -> Data
+    ) async throws -> LibrarySnapshot? {
+        guard FileManager.default.fileExists(atPath: store.libraryURL.path) else {
+            library = try store.save(snapshot)
+            return library
         }
+        let revision = library.revision
+        let history = try store.playbackHistoryData()
+        let savedLibrary = try FileManager.default.attributesOfItem(atPath: store.libraryURL.path)[.systemFileNumber] as? UInt64
+        let base = revision - stagedRegistrations.count
+        var changed = snapshot
+        let compact = try compactPlaybackRegistrations(in: &changed, registrations: registrations)
+        let data = try await prepareHistory { [store] in
+            try store.preparePlaybackChanges(history, after: base, registrations: compact, event: nil)
+        }
+        try Task.checkCancellation()
+        guard library.revision == revision else { return nil }
+        let currentLibrary = try FileManager.default.attributesOfItem(atPath: store.libraryURL.path)[.systemFileNumber] as? UInt64
+        guard currentLibrary == savedLibrary, try store.playbackHistoryData() == history else {
+            throw CoreError.staleContext
+        }
+        try store.commitPlaybackChanges(data)
+        library = changed.preparingTrackLookup()
         return library
     }
 

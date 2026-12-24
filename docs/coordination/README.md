@@ -2,6 +2,8 @@
 
 **Browser performance.** Time Profiler put the partly open browser close to first layout at 20.58–23.89 ms. SwiftUI trace formatting accounted for 45 of 46 samples through the pending waveform setter in the earlier recording. Use Time Profiler with Cue signposts to identify avoidable layout work. [R1614](r1614-browser-profile-baseline.md) · [Comparison criteria](r1600-verified-load-work.md)
 
+**25 December, Music registration during a mix hint save.** The second deck registered 17.12 to 19.72 ms sooner at the median in paired private Mac runs. All 48 revised registrations finished before the hint save. The saved grids and Music links reopened correctly. [R1618](r1618-mix-hint-history.md)
+
 **25 December, saved sections after a grid edit.** The deck recovered 17 sections aligned to the edited grid when the correction finished before a saved reply came back. The manual cue, waveform and peer loop matched. [R1617](r1617-saved-sections-after-grid-edit.md)
 
 **25 December, shared arrangement writes.** When one file write failed, the other three verified arrangements on the page still saved with automatic cues. The failed reply reopened after an offline restart. [R1616](r1616-independent-arrangement-saves.md)

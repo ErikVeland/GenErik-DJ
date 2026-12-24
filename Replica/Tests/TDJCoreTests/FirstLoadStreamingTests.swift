@@ -850,16 +850,25 @@ private func nativeWaveformSaveRestoresStagedTracks(workspace: WaveformJournalWo
     await #expect(throws: (any Error).self) { try await service.applyMixHint(hint, for: source, matching: track) }
     #expect(await service.snapshot() == staged)
     try FileManager.default.removeItem(at: journal)
-    let result = try await service.applyMixHint(hint, for: source, matching: track)
+    let next = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "next"),
+        title: "Next", artist: "", assetURL: url, availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: next.id)
+    let result = try await service.applyMixHint(hint, for: source, matching: track) { encode in
+        let data = try encode()
+        _ = try await service.registerNativeSelection(
+            analysis: opening.analysis, metadata: .init(item: next), audioFingerprint: opening.audioFingerprint)
+        return data
+    }
     let updated = try #require(result)
-    #expect(updated.revision == 3 && updated.events.isEmpty)
+    #expect(updated.revision == 4 && updated.events.isEmpty)
     #expect(updated.track(id: track.id)?.grid?.bpm == 122)
     #expect(updated.track(id: track.id)?.preparation.correctedKey == hint.key)
+    #expect(updated.track(for: next.source)?.nativeAudioFingerprint == opening.audioFingerprint)
     #expect(try store.load(includeWaveforms: false) == updated)
-    #expect(try store.load().tracks.map(\.analysis.waveform) == staged.tracks.map(\.analysis.waveform))
+    #expect(try store.load().tracks.map(\.analysis.waveform) == staged.tracks.map(\.analysis.waveform) + [opening.analysis.waveform])
     let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: track.id)
     let saved = try await service.record(event)
-    #expect(saved.revision == 4 && saved.events.map(\.id) == [event.id])
+    #expect(saved.revision == 5 && saved.events.map(\.id) == [event.id])
     #expect(try store.load(includeWaveforms: false) == saved)
     #expect(try Data(contentsOf: store.libraryURL) == original)
     _ = try store.save(saved)
@@ -891,10 +900,19 @@ private func nativeWaveformSaveRestoresStagedTracks(workspace: WaveformJournalWo
     #expect(try await service.applyMixHint(hint, for: source, matching: selected) == nil)
     #expect(await service.snapshot() == locked)
     edit.gridLocked = false
+    _ = try await service.updatePreparation(trackID: selected.id, preparation: edit)
     edit.gridIsManual = true
     edit.grid = try BeatGrid(bpm: 103, anchorFrame: 0, sampleRate: selected.analysis.sampleRate, downbeatOffset: 0)
-    let manual = try await service.updatePreparation(trackID: selected.id, preparation: edit)
-    #expect(try await service.applyMixHint(hint, for: source, matching: selected) == nil)
+    let manualEdit = edit
+    let interruptedHint = try await service.applyMixHint(hint, for: source, matching: selected) { encode in
+        let data = try encode()
+        _ = try await service.updatePreparation(trackID: selected.id, preparation: manualEdit)
+        return data
+    }
+    #expect(interruptedHint == nil)
+    let manual = await service.snapshot()
+    #expect(manual.track(id: selected.id)?.grid == manualEdit.grid)
+    #expect(manual.track(id: selected.id)?.preparation.gridIsManual == true)
     #expect(try store.load(includeWaveforms: false) == manual)
     edit.gridIsManual = false
     edit.grid = nil
