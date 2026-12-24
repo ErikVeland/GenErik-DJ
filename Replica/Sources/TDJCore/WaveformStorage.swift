@@ -96,7 +96,32 @@ enum WaveformStorage {
             }
         }
     }
-    private static func write(_ analysis: AudioAnalysis, to url: URL) throws {
+    static func repairSavedCache(
+        _ analysis: AudioAnalysis, directory: URL, checkWorkAllowed: @escaping @Sendable () throws -> Void
+    ) async throws {
+        let bin = Int64(analysis.waveformFramesPerBin)
+        guard let reference = analysis.waveformReference, validReference(analysis),
+              analysis.contentSHA256.count == 64, analysis.contentSHA256.allSatisfy(\.isHexDigit),
+              analysis.waveformDecodedFrames == nil, analysis.frameCount > 0, bin > 0,
+              analysis.waveform.count == 1 + (analysis.frameCount - 1) / bin
+        else { throw DamagedWaveformCache() }
+        let url = directory.appendingPathComponent(reference)
+        try await worker.run { check in
+            func permit() throws {
+                try check()
+                try checkWorkAllowed()
+            }
+            try permit()
+            guard analysis.waveform.allSatisfy({ $0.minimum.isFinite && $0.maximum.isFinite && $0.rms.isFinite })
+            else { throw DamagedWaveformCache() }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try write(analysis, to: url, checkWorkAllowed: permit)
+        }
+    }
+
+    private static func write(
+        _ analysis: AudioAnalysis, to url: URL, checkWorkAllowed: () throws -> Void = {}
+    ) throws {
         var data = magic
         func append(_ value: UInt64) {
             var word = value.littleEndian
@@ -115,6 +140,7 @@ enum WaveformStorage {
         }
         words.withUnsafeBytes { data.append(contentsOf: $0) }
         data.append(contentsOf: SHA256.hash(data: data))
+        try checkWorkAllowed()
         try data.write(to: url, options: .atomic)
         AnalysisMeasurement.current?.count("waveformBytesWritten", Int64(data.count))
     }
@@ -177,6 +203,15 @@ extension WorkspaceStore {
     }
     public func hydrateAsync(_ track: Track) async throws -> Track {
         try await WaveformStorage.hydrateAsync(track, directory: waveformDirectory)
+    }
+    package func readSavedWaveform(_ track: Track) async throws -> Track {
+        try await WaveformStorage.readAsync(track, directory: waveformDirectory)
+    }
+    package func repairSavedWaveformCache(
+        _ analysis: AudioAnalysis, checkWorkAllowed: @escaping @Sendable () throws -> Void
+    ) async throws {
+        try await WaveformStorage.repairSavedCache(
+            analysis, directory: waveformDirectory, checkWorkAllowed: checkWorkAllowed)
     }
     package func waveformCacheIsDamaged(_ track: Track) async throws -> Bool {
         do {

@@ -1371,6 +1371,83 @@ func savedNativeWaveformRepairsMissingOrShortColourCacheWhenIdle(shortCache: Boo
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func parkedNativeDeckRepairsItsSavedWaveform(damaged: Bool) async throws {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let fixtures = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let source = fixtures.appendingPathComponent("clock-a-120.wav")
+    let provider = DirectNativeLibrary(url: source)
+    let opening = try await NativePlaybackOpening.open(url: source, sourceIdentity: provider.item.id)
+    let complete = try await opening.waveform(cache: nil, matching: opening.analysis) { _ in }
+    var track = try Track(title: "Saved waveform", mediaFilename: "clock.native", analysis: complete)
+    track.nativeLibraryOnly = true
+    track.nativePlaybackIdentity = opening.analysis.contentSHA256
+    track.nativeAudioFingerprint = opening.audioFingerprint
+    track.musicLibrarySources = [provider.item.source]
+    track.preparation.grid = try BeatGrid(bpm: 123, anchorFrame: 321, sampleRate: complete.sampleRate)
+    track.preparation.gridIsManual = true
+    track.preparation.correctedKey = .init(tonic: 2, mode: .minor)
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    let saved = try #require(try store.save(library).track(id: track.id))
+    let reference = try #require(saved.analysis.waveformReference)
+    let waveformFile = store.waveformDirectory.appendingPathComponent(reference)
+    let badBytes: Data? = damaged ? Data([0, 1, 2, 3]) : nil
+    if let badBytes {
+        try badBytes.write(to: waveformFile)
+        let colourCache = BandWaveforms.cacheURL(track: saved, store: store)
+        _ = try await opening.waveform(cache: colourCache, matching: saved.analysis, includeWaveform: false) { _ in }
+    } else {
+        try FileManager.default.removeItem(at: waveformFile)
+    }
+
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let core = model.playback.core
+    let uninterrupted = try SampleTransport(sampleRate: core.sampleRate)
+    let peer = try await PCMAsset.preparePadClip(url: fixtures.appendingPathComponent("clock-b-120.wav"))
+    let loopEnd = min(Double(peer.frames), peer.sampleRate)
+    for transport in [core, uninterrupted] {
+        let generation = try transport.load(peer, deck: .b, grid: nil, synced: false)
+        try transport.perform(.loop, deck: .b, generation: generation, value: 0, end: loopEnd)
+        try transport.setMixer(.crossfader, value: 1)
+        try transport.play(deck: .b, generation: generation)
+        _ = transport.renderOffline(frames: 512)
+    }
+    try #require(core.snapshot()?.b.phase == .playing)
+    model.refreshPlayback()
+    model.loadNativeMusic(provider.item, deck: .a)
+    await model.flushWrites()
+    await model.flushWaveforms()
+    #expect(core.snapshot()?.a.phase == .ready)
+    #expect(core.snapshot()?.b.phase == .playing)
+    #expect(model.waveformTrack(.a)?.analysis.waveform == opening.analysis.waveform)
+    for _ in 0..<16 {
+        let actual = core.renderOffline(frames: 512)
+        let reference = uninterrupted.renderOffline(frames: 512)
+        #expect(actual.left == reference.left && actual.right == reference.right)
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect((try? Data(contentsOf: waveformFile)) == badBytes)
+
+    try core.stopAll()
+    _ = core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    await model.flushNativeWaveforms()
+    let repaired = try? store.hydrate(saved)
+    let cacheMatches = repaired?.analysis.waveform == complete.waveform
+    let displayMatches = model.waveformTrack(.a)?.analysis.waveform == complete.waveform
+    #expect(cacheMatches, "The parked deck must restore the full saved waveform at its original reference.")
+    #expect(displayMatches)
+    #expect(model.track(.a)?.analysis.waveformReference == reference)
+    #expect(model.track(.a)?.preparation == saved.preparation)
+    #expect(!model.status.hasPrefix("Waveform unavailable"))
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true])
 func colourWaveformsUseTheCurrentNativeSource(sameRevision: Bool) async throws {
     var fixtures = URL(fileURLWithPath: #filePath)

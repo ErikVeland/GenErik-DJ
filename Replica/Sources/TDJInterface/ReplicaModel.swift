@@ -1626,6 +1626,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         return opening.matchesLinkedMusic(of: track, item: item, catalog: catalog)
     }
 
+    private func canRepairNativeWaveform(
+        _ track: Track, opening: NativePlaybackOpening?, source: MusicLibrarySource?
+    ) -> Bool {
+        let analysis = track.analysis
+        guard let opening, track.hasRegisteredNativePlayback, analysis.waveformReference != nil,
+              analysis.waveformDecodedFrames == nil, analysis.waveform.isEmpty,
+              analysis.configurationID.hasPrefix("native-"), opening.matchesFullWaveformClock(analysis)
+        else { return false }
+        return openingMatches(opening, track: track, source: source)
+    }
+
     func prepareLoadedWaveforms() async throws {
         for deck in DeckID.allCases {
             guard let track = track(deck) else { continue }
@@ -2288,6 +2299,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             token: token, track: track, sourceFrame: sourceFrame,
             openingPreview: openingPreview(for: track, opening: opening, source: nativeMetadata?.source),
             artworkFile: artworkFile)
+        let repairSavedWaveform = canRepairNativeWaveform(track, opening: opening, source: nativeMetadata?.source)
         // The pending native selection already owns the preview. Do not mount the
         // incoming loaded deck (and invalidate the browser and waveform graph)
         // before its transport task has had a chance to start.
@@ -2311,7 +2323,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             {
                 cacheWaveform(preview.analysis, for: WaveformLoadSource(track))
             }
-            prepareWaveform(track, takingPreviewFrom: nativeLoadOwner == nil ? nil : deck)
+            prepareWaveform(track, takingPreviewFrom: nativeLoadOwner == nil ? nil : deck,
+                            waitsForNativeRepair: repairSavedWaveform)
         }
         preparingPlayback.insert(deck)
         let event = PerformanceEvent(
@@ -2434,7 +2447,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                             self.superSlicerRows[deck] = nil
                             self.gridDraft[deck] =
                                 keyIntent.grid == nil ? self.pendingPreparations[trackID]?.value.grid : nil
-                            self.prepareWaveform(preparedSourceTrack)
+                            self.prepareWaveform(preparedSourceTrack, waitsForNativeRepair: repairSavedWaveform)
                             self.warmCuePositions(deck: deck)
                         }
                         if self.loadTokens[deck] == token, let frozenView {
@@ -2463,14 +2476,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     pressPlay(deck: deck, vinylStop: false, source: source, replayingLoadPlay: true)
                 }
                 warmCuePositions(deck: deck)
-                prepareWaveform(preparedSourceTrack)
+                prepareWaveform(preparedSourceTrack, waitsForNativeRepair: repairSavedWaveform)
                 if !recalling { enqueueHistory(event) }
                 let warning = nativeMetadata.flatMap { libraryAnalysisWarnings[$0.source.id] }
                     ?? libraryAnalysisWarnings[trackID]
                     ?? preparedSourceTrack.musicLibrarySources?.lazy.compactMap { self.libraryAnalysisWarnings[$0.id] }
                         .first
                 if let warning { musicLibraryNotices.addLoadedAnalysisNotice(warning) }
-                if let opening { prepareNativeWaveform(opening, track: preparedSourceTrack, deck: deck, token: token) }
+                if let opening {
+                    prepareNativeWaveform(opening, track: preparedSourceTrack, deck: deck, token: token,
+                                          repairSavedWaveform: repairSavedWaveform)
+                }
                 if !recalling { scheduleDeckAnalysis(deck: deck) }
             } catch {
                 onFailure?(error)
@@ -2509,7 +2525,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         playbackLoads = loadTask
         return loadTask
     }
-    private func prepareNativeWaveform(_ opening: NativePlaybackOpening, track: Track, deck: DeckID, token: UUID) {
+    private func prepareNativeWaveform(
+        _ opening: NativePlaybackOpening, track: Track, deck: DeckID, token: UUID, repairSavedWaveform: Bool
+    ) {
         let includeWaveform = track.analysis.waveformDecodedFrames != nil
         guard track.nativePlaybackIdentity != nil, includeWaveform || track.hasRegisteredNativePlayback else { return }
         let source = WaveformLoadSource(track)
@@ -2523,20 +2541,31 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         nativeWaveformTasks[deck] = Task { [weak self] in
             guard let self else { return }
             defer { if self.nativeWaveformTokens[deck] == token { self.nativeWaveformTasks[deck] = nil } }
+            var repairsCache = false
             do {
+                var colourCache = cache
                 if !includeWaveform, let cache {
                     try await WaveformWork.waitUntilIdle(core, scope: scope)
+                    if repairSavedWaveform {
+                        await self.waveformWork[source]?.value
+                        try await WaveformWork.waitUntilIdle(core, scope: scope)
+                        repairsCache = self.loadedWaveforms[source] == nil
+                    }
                     let complete = await self.nativeMusic.files.run {
                         BandWaveforms.hasCompleteCache(at: cache, frameCount: track.analysis.frameCount)
                     }
-                    guard !complete else { return }
+                    if complete {
+                        guard repairsCache else { return }
+                        colourCache = nil
+                    }
                 }
                 try Task.checkCancellation()
                 guard self.loadTokens[deck] == token else { return }
                 let full = try await opening.waveform(
-                    cache: cache, matching: track.analysis, includeWaveform: includeWaveform,
+                    cache: colourCache, matching: track.analysis, includeWaveform: includeWaveform || repairsCache,
                     waitUntilIdle: { try await WaveformWork.waitUntilIdle(core, scope: scope) }
                 ) { [weak self] value in
+                    guard includeWaveform else { return }
                     Task { @MainActor in
                         guard let self, self.loadTokens[deck] == token, !WaveformWork.isPaused(core, scope: scope),
                             let pin = self.loadPreparations[deck], WaveformLoadSource(pin.track) == source
@@ -2550,6 +2579,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 guard self.loadTokens[deck] == token else { return }
                 defer {
                     if self.loadTokens[deck] == token { self.nativeWaveformCacheReady[deck] = token }
+                }
+                if repairsCache {
+                    try await self.repairNativeWaveform(full, matching: track, deck: deck, token: token)
+                    return
                 }
                 guard includeWaveform, let snapshot = try await self.service.updateNativeWaveform(full, matching: track)
                 else { return }
@@ -2580,9 +2613,41 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 self.discardUnusedWaveforms()
             } catch is CancellationError {} catch {
                 self.logAnalysis("Waveform unavailable for \(track.title): \(error.localizedDescription)")
+                if repairsCache && self.loadTokens[deck] == token {
+                    self.status = "Waveform unavailable: \(error.localizedDescription)"
+                }
             }
         }
     }
+
+    private func repairNativeWaveform(_ full: AudioAnalysis, matching track: Track, deck: DeckID, token: UUID) async throws {
+        guard full.frameCount == track.analysis.frameCount else { throw TransportError.nativeSourceChanged }
+        let source = WaveformLoadSource(track)
+        let recovered = track.analysis.replacingWaveform(full.waveform)
+        let core = playback.core
+        func isCurrent() -> Bool {
+            guard loadTokens[deck] == token, waveformSource(for: deck) == source,
+                  let current = storedLibrary.track(id: track.id), current.hasSameNativePlayback(as: track)
+            else { return false }
+            return WaveformLoadSource(current) == source
+        }
+        while true {
+            try await WaveformWork.waitUntilIdle(core, scope: .stoppedDecks)
+            guard isCurrent() else { throw CancellationError() }
+            do {
+                try await store.repairSavedWaveformCache(recovered) {
+                    try WaveformWork.check(core, scope: .stoppedDecks)
+                }
+                break
+            } catch is WaveformWorkPaused {
+                continue
+            }
+        }
+        try await WaveformWork.waitUntilIdle(core, scope: .stoppedDecks)
+        guard isCurrent() else { throw CancellationError() }
+        cacheWaveform(recovered, for: source)
+    }
+
     func flushNativeWaveforms() async { for task in Array(nativeWaveformTasks.values) { await task.value } }
 
     var deckAnalysisIsRunning: Bool { !deckAnalysisTasks.isEmpty }
@@ -2746,7 +2811,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             && WaveformLoadSource(preview) == WaveformLoadSource(track)
     }
 
-    private func prepareWaveform(_ track: Track, takingPreviewFrom deck: DeckID? = nil) {
+    private func prepareWaveform(
+        _ track: Track, takingPreviewFrom deck: DeckID? = nil, waitsForNativeRepair: Bool = false
+    ) {
         guard !waveformShutdown, track.analysis.waveformReference != nil else { return }
         let source = WaveformLoadSource(track)
         guard waveformWork[source] == nil, loadedWaveforms[source] == nil else { return }
@@ -2782,6 +2849,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 let hydrated: Track
                 if let preview, Self.matchesSavedWaveform(preview, track) {
                     hydrated = preview
+                } else if waitsForNativeRepair {
+                    hydrated = try await storage.readSavedWaveform(track)
                 } else {
                     hydrated = try await storage.hydrateAsync(track)
                 }
@@ -2790,7 +2859,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 else { return }
                 self.cacheWaveform(hydrated.analysis, for: source)
             } catch is CancellationError {} catch {
-                if let self, self.waveformRequests[source] == request,
+                if !waitsForNativeRepair, let self, self.waveformRequests[source] == request,
                     DeckID.allCases.contains(where: { self.waveformSource(for: $0) == source })
                 {
                     self.status = "Waveform unavailable: \(error.localizedDescription)"

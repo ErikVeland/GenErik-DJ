@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, saved waveform repair on a stopped deck.** A verified Music recording can restore its missing or damaged native waveform after both decks stop. The private probe restored all 39,484 bins and kept the preparation and complete colour cache. The peer matched every tested audio frame while it played. [R1561](r1561-parked-waveform-repair.md)
+
 **24 December, saved waveform revision at handoff.** The deck checks the saved waveform identity before it inherits a preview read. The private R1235 probe now restores all 388,443 bins while an earlier read is still held. All eight ordinary mounted loads kept the playing deck exact. [R1560](r1560-waveform-read-revision.md)
 
 **24 December, tablet Load knob return.** The Mac replay can now exercise the tablet spring. Skipping it after the live browser closed brought forward the slowest full waveform in all four comparisons. Cue results changed direction, so we archived the trial. All 32 timed loads kept peer audio sample-exact. [R1559](r1559-clipped-loader-return.md)

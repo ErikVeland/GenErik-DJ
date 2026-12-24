@@ -106,6 +106,11 @@ struct OpeningWaveformPreview {
 }
 
 extension NativePlaybackOpening {
+    func matchesFullWaveformClock(_ saved: AudioAnalysis) -> Bool {
+        analysis.frameCount == saved.frameCount && analysis.sampleRate == saved.sampleRate
+            && analysis.channelCount == saved.channelCount
+    }
+
     /**
      * Returns the opening bins in the saved waveform's frame and bin units.
      */
@@ -743,9 +748,7 @@ extension ReplicaModel {
         let (_, opening) = try await NativeSourceOpening.open(item, source: source)
         guard opening.matchesRegisteredSource(of: track)
                 || opening.matchesLinkedMusic(of: track, item: item, catalog: musicLibraryCatalog),
-            opening.analysis.frameCount == track.analysis.frameCount,
-            opening.analysis.sampleRate == track.analysis.sampleRate,
-            opening.analysis.channelCount == track.analysis.channelCount
+            opening.matchesFullWaveformClock(track.analysis)
         else { throw TransportError.nativeSourceChanged }
         let core = playback.core
         let full = try await opening.waveform(
