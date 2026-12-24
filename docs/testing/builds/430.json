@@ -1,0 +1,25 @@
+{
+  "notes": "Remove cover-specific load restriction; either stopped deck accepts recommendations. Retain playing/queued protection. Consolidate other Mac through R1538.",
+  "sourceCommit": "2da70591d68e233027237aa190f8df3852f04948",
+  "sourceSHA256": "c57f6fe59538bb6863144739fc711f496fbbc8ea31338221a6cc7f7b14c70875",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 169.9,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-430.log",
+  "build": 430,
+  "app": "TestBuilds/ipad/430/GenErikDJ.app",
+  "appSHA256": "e2e78ecc30a363314bae09c991aa126b84f96a7c5a6ad38b31a794507ea8eec4",
+  "state": "installed",
+  "createdUTC": "2026-12-24T02:03:40.344206+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/430/GenErikDJ.app.dSYM",
+    "sha256": "d1780f3a6165216791afd704c6d70eb2bd4462b38d42e72be4fab020a5cf3573",
+    "uuids": {
+      "arm64": "29EF41B6-3F8E-37F5-9DD0-3DCFBCEBEAEE"
+    }
+  },
+  "installedUTC": "2026-12-24T02:04:55.361481+00:00",
+  "launchVerification": "Installed bundle version 430 read back on iPad. Remote launch twice denied by iPadOS Security; verified valid signature, same developer certificate, entitlements and byte-identical unexpired embedded profile as build 429. Await manual launch by Erik."
+}
