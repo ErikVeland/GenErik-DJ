@@ -163,6 +163,20 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         func matches(_ track: Track) -> Bool { WaveformLoadSource(track) == source }
     }
 
+    struct NativeWaveformRead {
+        private let source: WaveformLoadSource?
+        let task: Task<Track?, Never>
+
+        init(track: Track, task: Task<Track?, Never>) {
+            source = track.analysis.waveformDecodedFrames == nil ? .init(track) : nil
+            self.task = task
+        }
+
+        func matches(_ track: Track) -> Bool {
+            track.analysis.waveformDecodedFrames == nil && source == WaveformLoadSource(track)
+        }
+    }
+
     @ObservationIgnored private var loadedWaveforms: [WaveformLoadSource: AudioAnalysis] = [:]
     private let deckTrackIDs = DeckLoadValues<String>(same: ==)
     private let waveformRevisions = DeckLoadValues<UInt64>()
@@ -689,7 +703,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     public let pendingNativeWaveforms = DeckLoadValues<Track>()
     let pendingNativeSavedOpening = DeckLoadValues<SavedWaveformOpening>()
-    @ObservationIgnored var nativePreviewTasks: [DeckID: Task<Track?, Never>] = [:]
+    @ObservationIgnored var nativePreviewReads: [DeckID: NativeWaveformRead] = [:]
     public let pendingNativeSelection = DeckLoadValues<MusicLibraryItem>(same: ==)
     public let trackLoadFailures = DeckLoadValues<String>(same: ==)
     var preparingNativeMusic: Set<DeckID> = [] {
@@ -2335,7 +2349,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     pendingNativeSelection[deck] = nil
                     pendingNativeWaveforms[deck] = nil
                     pendingNativeSavedOpening[deck] = nil
-                    nativePreviewTasks.removeValue(forKey: deck)?.cancel()
+                    nativePreviewReads.removeValue(forKey: deck)?.task.cancel()
                     preparingNativeMusic.remove(deck)
                     performanceHealth.markLoad(nativeLoadOwner, "deckPresentationPublished")
                     performanceHealth.markLoad(nativeLoadOwner, "transportRequested")
@@ -2722,7 +2736,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         await preparationWrites?.value
         await flushHistoryWrites()
     }
-    func flushNativeWaveformPreviews() async { for task in Array(nativePreviewTasks.values) { _ = await task.value } }
+    func flushNativeWaveformPreviews() async {
+        for read in Array(nativePreviewReads.values) { _ = await read.task.value }
+    }
     public func flushWaveforms() async { for work in Array(waveformWork.values) { await work.value } }
     private static func matchesSavedWaveform(_ preview: Track, _ track: Track) -> Bool {
         !preview.analysis.waveform.isEmpty && track.analysis.waveformReference != nil
@@ -2740,10 +2756,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         let request = UUID()
         let storage = store
-        // Transfer the read before the pending view releases its remaining tasks.
+        // Transfer a read only when it can still supply the loaded waveform.
         let pending = deck.flatMap { deck -> Task<Track?, Never>? in
-            guard track.analysis.waveformDecodedFrames == nil else { return nil }
-            return nativePreviewTasks.removeValue(forKey: deck)
+            guard let read = nativePreviewReads[deck], read.matches(track) else { return nil }
+            nativePreviewReads[deck] = nil
+            return read.task
         }
         waveformRequests[source] = request
         preparingWaveformSources.insert(source)

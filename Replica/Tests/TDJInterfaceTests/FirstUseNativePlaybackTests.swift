@@ -764,7 +764,7 @@ func savedNativeWaveformAppearsWhileItsAudioSourceIsStillHeld(cancelLoad: Bool) 
         provider.openingGate = warmGate.stream
         model.loadNativeMusic(provider.item, deck: .b)
         #expect(model.pendingNativeWaveforms[.b]?.analysis.waveform == preview.analysis.waveform)
-        #expect(model.nativePreviewTasks[.b] == nil)
+        #expect(model.nativePreviewReads[.b] == nil)
         warmGate.continuation.finish()
         await model.flushWrites()
         #expect(model.track(.b)?.analysis.waveform == preview.analysis.waveform)
@@ -981,7 +981,7 @@ private func inlineNativePreviewPublishesOnceWhileAudioOpens(_ scenario: InlineN
     model.loadNativeMusic(provider.item, deck: .b)
     try #require(model.pendingNativeWaveforms[.b]?.analysis.waveform == analysis.waveform)
     #expect(model.browserVisible == (scenario == .openPartial || scenario == .openShort))
-    #expect((model.nativePreviewTasks[.b] != nil) == (scenario == .openShort))
+    #expect((model.nativePreviewReads[.b] != nil) == (scenario == .openShort))
     let publications = BrowserFreezeCounter()
     withObservationTracking { _ = model.pendingNativeWaveforms[.b] } onChange: { publications.increment() }
     await model.flushNativeWaveformPreviews()
@@ -1105,11 +1105,17 @@ func savedNativeOpeningBridgesTheFirstWaveformRead(staleRead: Bool) async throws
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
     let compact = try #require(model.library.track(id: saved.id))
     try #require(compact.analysis.waveform.isEmpty && compact.analysis.waveformReference != nil)
-    var preview = try store.hydrate(compact)
+    let preview: Track
     if staleRead {
-        preview.analysis.waveformReference = "older.tdjwave"
-        preview.analysis = preview.analysis.replacingWaveform(opening.analysis.waveform)
+        let previous = try WorkspaceStore(root: root.appendingPathComponent("previous"))
+        var older = library
+        older.tracks[0].analysis = analysis.replacingWaveform(
+            analysis.waveform, configurationID: "previous-waveform", frameCount: analysis.frameCount, decodedFrames: nil)
+        let previousSnapshot = try previous.save(older)
+        preview = try previous.hydrate(#require(previousSnapshot.track(id: saved.id)))
+        try #require(preview.analysis.waveformReference != compact.analysis.waveformReference)
     } else {
+        preview = try store.hydrate(compact)
         let reference = try #require(compact.analysis.waveformReference)
         try FileManager.default.removeItem(at: store.waveformDirectory.appendingPathComponent(reference))
     }
@@ -1117,30 +1123,43 @@ func savedNativeOpeningBridgesTheFirstWaveformRead(staleRead: Bool) async throws
     let waveformRead = AsyncStream<Void>.makeStream()
     defer { waveformRead.continuation.finish() }
     model.nativeMusic.loadOwners[.b] = owner
-    model.nativePreviewTasks[.b] = Task { [preview] in
+    let heldRead = Task { [preview] in
         for await _ in waveformRead.stream {}
         return preview
     }
+    let read = Task<Track?, Never> { @MainActor in await heldRead.value }
+    model.nativePreviewReads[.b] = .init(track: preview, task: read)
     let openings = BrowserFreezeCounter()
     model.playback.loadCheckpoint = { [weak model] checkpoint in
         guard let model, case .decoded = checkpoint else { return }
-        defer { waveformRead.continuation.finish() }
         openings.increment()
-        #expect(model.nativePreviewTasks[.b] == nil)
+        #expect(model.nativePreviewReads[.b] == nil)
         let first = try #require(model.waveformTrack(.b))
-        #expect(first.analysis.waveform == opening.analysis.waveform)
-        #expect(first.analysis.waveformDecodedFrames == opening.analysis.waveformDecodedFrames)
+        if !staleRead {
+            #expect(first.analysis.waveform == opening.analysis.waveform)
+            #expect(first.analysis.waveformDecodedFrames == opening.analysis.waveformDecodedFrames)
+            #expect(model.track(.b)?.analysis.waveform.isEmpty == true)
+            #expect(model.cachedNativePreview(for: compact) == nil)
+        }
         #expect(first.analysis.contentSHA256 == analysis.contentSHA256)
-        #expect(model.track(.b)?.analysis.waveform.isEmpty == true)
-        #expect(model.cachedNativePreview(for: compact) == nil)
     }
     let load = try #require(model.loadPreparedTrack(
         trackID: saved.id, deck: .b, sourceURL: url, nativeMetadata: .init(item: provider.item),
         nativeLoadOwner: owner, opening: opening))
-    #expect(model.nativePreviewTasks[.b] != nil)
+    #expect(model.nativePreviewReads[.b] != nil)
     #expect(model.loaded[.b] == nil)
     await load.value
+    if staleRead {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(2)
+        while model.cachedNativePreview(for: compact) == nil, clock.now < deadline {
+            try await clock.sleep(for: .milliseconds(1))
+        }
+        #expect(model.cachedNativePreview(for: compact)?.analysis.waveform == analysis.waveform,
+                "The current waveform must appear while the earlier read still waits.")
+    }
     waveformRead.continuation.finish()
+    _ = await heldRead.value
     #expect(openings.value == 1)
     await model.flushWaveforms()
     #expect(model.waveformTrack(.b)?.analysis.waveform == analysis.waveform)

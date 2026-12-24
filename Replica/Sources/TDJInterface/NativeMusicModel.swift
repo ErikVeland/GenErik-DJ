@@ -1019,9 +1019,9 @@ extension ReplicaModel {
                 && known.analysis.waveformDecodedFrames == nil
                 && libraryPresentation != nil && libraryPresentation == currentLibraryLoadPresentation(explicit: libraryPresentation?.explicit == true)
             if needsRead || needsIndex || (canReveal && !known.analysis.waveform.isEmpty) {
-                nativePreviewTasks[deck] = Task { [weak self] in
+                let task = Task<Track?, Never> { [weak self] in
                     guard let self else { return nil }
-                    defer { if state.loadOwners[deck] == token { nativePreviewTasks[deck] = nil } }
+                    defer { if state.loadOwners[deck] == token { nativePreviewReads[deck] = nil } }
                     let hydrated: Track? = if needsRead { try? await store.hydrateAsync(known) } else { cached ?? known }
                     guard let hydrated, !Task.isCancelled else { return nil }
                     if (needsRead || needsIndex), indexes.savedOverviewNeedsPreparation(for: hydrated) {
@@ -1039,6 +1039,7 @@ extension ReplicaModel {
                     if canReveal, !hydrated.analysis.waveform.isEmpty { revealDeck(for: libraryPresentation, deck: deck) }
                     return hydrated
                 }
+                nativePreviewReads[deck] = .init(track: known, task: task)
             }
         }
         if !recalling { status = selection.map { "Preparing \($0.title)…" } ?? "Preparing track…" }
@@ -1056,7 +1057,7 @@ extension ReplicaModel {
                     pendingNativeSelection[deck] = nil
                     pendingNativeWaveforms[deck] = nil
                     pendingNativeSavedOpening[deck] = nil
-                    nativePreviewTasks.removeValue(forKey: deck)?.cancel()
+                    nativePreviewReads.removeValue(forKey: deck)?.task.cancel()
                     preparingNativeMusic.remove(deck)
                     if Task.isCancelled { cancelDeckLoadIntent(deck: deck) }
                     if !recalling { scheduleDeckAnalysis(deck: deck) }
@@ -1215,7 +1216,7 @@ extension ReplicaModel {
                 return
             }
         } else {
-            nativePreviewTasks.removeValue(forKey: deck)?.cancel()
+            nativePreviewReads.removeValue(forKey: deck)?.task.cancel()
             pendingNativeSavedOpening[deck] = nil
         }
         var preview = try Track(
@@ -1291,7 +1292,7 @@ extension ReplicaModel {
         pendingNativeSelection[deck] = nil
         pendingNativeWaveforms[deck] = nil
         pendingNativeSavedOpening[deck] = nil
-        nativePreviewTasks.removeValue(forKey: deck)?.cancel()
+        nativePreviewReads.removeValue(forKey: deck)?.task.cancel()
         preparingNativeMusic.remove(deck)
         nativeMusic.loads[old]?.cancel()
         nativeMusic.rootLoads[old]?.cancel()
@@ -1304,8 +1305,8 @@ extension ReplicaModel {
         pendingNativeSelection.removeAll()
         pendingNativeWaveforms.removeAll()
         pendingNativeSavedOpening.removeAll()
-        for task in nativePreviewTasks.values { task.cancel() }
-        nativePreviewTasks.removeAll()
+        for read in nativePreviewReads.values { read.task.cancel() }
+        nativePreviewReads.removeAll()
         preparingNativeMusic.removeAll()
     }
 
