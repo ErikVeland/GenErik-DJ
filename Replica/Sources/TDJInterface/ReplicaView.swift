@@ -1475,7 +1475,10 @@ extension EnvironmentValues {
     @Environment(\.touchSurfaceInterruption) private var touchInterruption
     private var maximumTravel: Double { tall ? TallLoadSliderMetrics.maximumTravel : 18 }
     #if os(macOS)
-        private static let replaysTabletSpring = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_LOADER_SPRING"] == "1"
+        static let replaysTabletSpring: Bool = {
+            let replay = ProcessInfo.processInfo.environment
+            return (replay["TDJ_MIX_REPLAY_LOADER_SPRING"] ?? replay["TDJ_MIX_REPLAY_TABLET"]) == "1"
+        }()
     #endif
     private var springLoaded: Bool {
         #if os(macOS)

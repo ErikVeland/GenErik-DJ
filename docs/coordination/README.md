@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, tablet Load spring in the Mac replay.** The replay now includes the tablet spring by default. The 96 consecutive-load comparison kept the peer audio exact. The spring added about 25,500 host layout calls after cue entry. Every early cue still exceeded 16.67 ms. [R1562](r1562-tablet-load-spring-profile.md)
+
 **24 December, saved waveform repair on a stopped deck.** A verified Music recording can restore its missing or damaged native waveform after both decks stop. The private probe restored all 39,484 bins and kept the preparation and complete colour cache. The peer matched every tested audio frame while it played. [R1561](r1561-parked-waveform-repair.md)
 
 **24 December, saved waveform revision at handoff.** The deck checks the saved waveform identity before it inherits a preview read. The private R1235 probe now restores all 388,443 bins while an earlier read is still held. All eight ordinary mounted loads kept the playing deck exact. [R1560](r1560-waveform-read-revision.md)

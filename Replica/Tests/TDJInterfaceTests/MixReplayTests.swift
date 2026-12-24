@@ -1973,6 +1973,7 @@ private final class ReplayRead: @unchecked Sendable {
         view.usesTabletPanelPolicy = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_TABLET"] == "1"
         try #require(model.controlDisplay[.b].phase.active)
         print("Replay tablet panel policy=\(view.usesTabletPanelPolicy)")
+        print("Replay tablet Load spring=\(LoadSlider.replaysTabletSpring)")
         let root = view.frame(width: size.width, height: size.height)
         @ViewBuilder func content<Content: View>(_ view: Content) -> some View {
             if let waveform {
