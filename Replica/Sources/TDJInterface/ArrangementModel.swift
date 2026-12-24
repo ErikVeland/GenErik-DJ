@@ -66,9 +66,14 @@ struct SectionColourCache {
 }
 
 struct DeckArrangementRead {
+    struct Value: Sendable {
+        let cache: ArrangementCache
+        let fromSavedReply: Bool
+    }
+
     let source: ArrangementSource
     let load: UUID?
-    let task: Task<ArrangementCache?, Never>
+    let task: Task<Value?, Never>
 }
 
 extension ReplicaModel {
@@ -152,6 +157,10 @@ extension ReplicaModel {
     }
 
     private func readArrangementCache(track: Track) async -> ArrangementCache? {
+        await readArrangement(track: track, allowSavedReply: false)?.cache
+    }
+
+    private func readArrangement(track: Track, allowSavedReply: Bool) async -> DeckArrangementRead.Value? {
         guard let source = track.arrangementSource else { return nil }
         let url = arrangementURL(track.id)
         let root = store.root
@@ -159,7 +168,15 @@ extension ReplicaModel {
         return await nativeMusic.arrangementFiles.run {
             let primary = Self.matchingArrangementCache(try? Data(contentsOf: url), source: source)
             let retained = native ? Self.retainedArrangementURL(root: root, source: source) : nil
-            return Self.latestArrangementCache(primary, url: url, retainedURL: retained, source: source).cache
+            if let cache = Self.latestArrangementCache(primary, url: url, retainedURL: retained, source: source).cache {
+                return .init(cache: cache, fromSavedReply: false)
+            }
+            guard allowSavedReply else { return nil }
+            let pending = PendingSharedArrangement(root: root, track: track)
+            guard let saved = pending.savedReply() else { return nil }
+            var cache = pending.cache(for: saved)
+            cache.automaticCues = nil
+            return .init(cache: cache, fromSavedReply: true)
         }
     }
 
@@ -318,11 +335,18 @@ extension ReplicaModel {
         arrangementVersions[source] = 1
     }
 
-    func prepareArrangement(deck: DeckID) async {
-        await prepareArrangement(deck: deck, readCache: readArrangementCache)
+    func prepareArrangement(
+        deck: DeckID, useSavedSharedReply: @escaping @MainActor () -> Bool = {
+            UserDefaults.standard.bool(forKey: ReplicaModel.useGlobalAnalysisKey)
+        }
+    ) async {
+        await prepareArrangement(deck: deck, readCache: readArrangement, useSavedSharedReply: useSavedSharedReply)
     }
 
-    func prepareArrangement(deck: DeckID, readCache: @escaping @MainActor (Track) async -> ArrangementCache?) async {
+    func prepareArrangement(
+        deck: DeckID, readCache: @escaping @MainActor (Track, Bool) async -> DeckArrangementRead.Value?,
+        useSavedSharedReply: @escaping @MainActor () -> Bool
+    ) async {
         guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck), let track = track(deck),
             let source = track.arrangementSource
         else { return }
@@ -337,20 +361,28 @@ extension ReplicaModel {
             installSectionCues(value, track: canonical)
             return
         }
-        let read: Task<ArrangementCache?, Never>
+        let read: Task<DeckArrangementRead.Value?, Never>
         if let pending = deckArrangementReads[deck], pending.source == source, pending.load == token
         {
             read = pending.task
         } else {
             // A waveform update can cancel the view task while the file read waits.
-            read = Task { await readCache(track) }
+            read = Task { await readCache(canonical, !nativeMusic.backgrounded && useSavedSharedReply()) }
             deckArrangementReads[deck] = .init(source: source, load: token, task: read)
         }
-        let old = await read.value
+        let result = await read.value
         if deckArrangementReads[deck]?.task == read { deckArrangementReads[deck] = nil }
         guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck),
-            loadIdentity(deck) == token, self.track(deck)?.arrangementSource == source
+            loadIdentity(deck) == token, let mounted = self.track(deck), mounted.arrangementSource == source
         else { return }
+        let currentMetadata = arrangementMetadata(for: mounted, source: source)
+        if let result, result.fromSavedReply,
+            !result.cache.isUsable(for: mounted.analysis, context: .init(track: currentMetadata))
+        {
+            return
+        }
+        let old = result?.fromSavedReply == true && (nativeMusic.backgrounded || !useSavedSharedReply())
+            ? nil : result?.cache
         if arrangements[source] == nil, let old {
             arrangements[source] = old.arrangement
             arrangementContexts[source] = old.context
@@ -406,7 +438,7 @@ extension ReplicaModel {
             arrangementTasks[source] = task
             arrangementTaskContexts[source] = context
         }
-        let result = await withTaskCancellationHandler {
+        let prepared = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             Task { @MainActor [weak self] in
@@ -425,7 +457,7 @@ extension ReplicaModel {
             loadIdentity(deck) == token, let current = self.track(deck), current.arrangementSource == source,
             MusicalStructureContext(track: arrangementMetadata(for: current, source: source)) == context
         else { return }
-        switch result {
+        switch prepared {
         case .ready(var value):
             if let previous = arrangements[source] { value.retainCorrections(from: previous) }
             guard value.isValid(fileEnd: Double(analysis.frameCount)) else {

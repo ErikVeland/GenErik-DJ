@@ -151,7 +151,7 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
     let gate = WorkGate()
     let observations = WorkObservations()
     var reads = 0
-    let read: @MainActor (Track) async -> ArrangementCache? = { candidate in
+    let read: @MainActor (Track, Bool) async -> DeckArrangementRead.Value? = { candidate, _ in
         reads += 1
         let request = reads
         let name = reload && request == 1 ? "Old break" : "Break"
@@ -163,13 +163,14 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
         return await model.nativeMusic.arrangementFiles.run {
             observations.record(request)
             if request == 1 { gate.pause() }
-            return ArrangementCache(
+            let cache = ArrangementCache(
                 version: MusicalStructureAnalyzer.version, content: candidate.analysis.contentSHA256,
                 configuration: candidate.analysis.configurationID, context: .init(track: candidate),
                 arrangement: arrangement)
+            return .init(cache: cache, fromSavedReply: false)
         }
     }
-    let first = Task { await model.prepareArrangement(deck: .a, readCache: read) }
+    let first = Task { await model.prepareArrangement(deck: .a, readCache: read, useSavedSharedReply: { false }) }
     await gate.waitUntilPaused()
 
     if reload {
@@ -183,7 +184,7 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
     let restart = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     let second = Task {
         restart.continuation.finish()
-        await model.prepareArrangement(deck: .a, readCache: read)
+        await model.prepareArrangement(deck: .a, readCache: read, useSavedSharedReply: { false })
     }
     for await _ in restart.stream {}
     gate.release()

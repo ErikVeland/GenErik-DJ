@@ -199,17 +199,24 @@ struct PendingSharedArrangement: Sendable {
         try result.source.write(to: url, options: .atomic)
     }
 
+    func savedReply(excluding recordName: String? = nil) -> SharedTrackArrangement.Resolution? {
+        for name in SharedTrackArrangement.lookupNames(for: track.analysis) where name != recordName {
+            guard let data = try? Data(contentsOf: file(name), options: .mappedIfSafe),
+                let saved = SharedTrackArrangement.resolve([name: data], for: track) else { continue }
+            return saved
+        }
+        return nil
+    }
+
     func resolve(
         _ replies: [String: Data], checkWorkAllowed: () throws -> Void
     ) throws -> SharedTrackArrangement.Resolution? {
         let remote = SharedTrackArrangement.resolve(replies, for: track)
         // A load can interrupt the cache write after the original reply reaches disk.
-        if remote?.version != MusicalStructureAnalyzer.version {
-            for name in SharedTrackArrangement.lookupNames(for: track.analysis) where name != remote?.recordName {
-                guard let data = try? Data(contentsOf: file(name), options: .mappedIfSafe),
-                    let saved = SharedTrackArrangement.resolve([name: data], for: track) else { continue }
-                if saved.version > (remote?.version ?? 0) { return saved }
-            }
+        if remote?.version != MusicalStructureAnalyzer.version,
+            let saved = savedReply(excluding: remote?.recordName), saved.version > (remote?.version ?? 0)
+        {
+            return saved
         }
         if let remote {
             try checkWorkAllowed()

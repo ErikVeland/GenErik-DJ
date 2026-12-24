@@ -325,6 +325,88 @@ import Testing
 }
 
 @Test(arguments: [6, 8], [false, true]) @MainActor
+func deckReopensSavedSharedSectionsDuringPeerPlayback(version: Int, hasExistingCache: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let analysis = AudioAnalysis(
+        implementation: "fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
+        sampleRate: 44100, frameCount: 441000, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    var track = try Track(title: "Prepared", mediaFilename: "prepared.caf", analysis: analysis)
+    track.preparation.gridLocked = true
+    track.preparation.correctedKey = .init(tonic: 4, mode: .minor)
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let shared = SharedTrackArrangement(analysis: analysis, arrangement: .init(sections: [
+        .init(start: 0, end: 88200, role: .intro),
+        .init(start: 88200, end: 441000, role: .verse),
+    ], landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
+    var fields = try #require(JSONSerialization.jsonObject(with: shared.encoded()) as? [String: Any])
+    fields["version"] = version
+    let data = try JSONSerialization.data(withJSONObject: fields)
+    let name = try #require(SharedTrackArrangement.lookupNames(for: analysis).first { $0.hasPrefix("structure-v\(version)-") })
+    let reply = try #require(SharedTrackArrangement.resolve([name: data], for: track))
+    let pending = PendingSharedArrangement(root: root, track: track)
+    try pending.retain(reply)
+    let directory = root.appendingPathComponent(".shared-analysis-pending")
+    let original = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
+    let core = model.playback.core
+    let peer = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 65536), sampleRate: 44100)
+    let generation = try core.load(peer, deck: .b, grid: nil, synced: false)
+    try core.play(deck: .b, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    try #require(core.snapshot()?.b.phase == .playing)
+    model.loaded[.a] = track.id
+    let manualCue = PerformanceCue(frame: 22050, sectionName: "Manual")
+    model.performance.cues[track.id] = [3: manualCue]
+    let cacheURL = model.arrangementURL(track.id)
+
+    let expected: TrackArrangement
+    let cacheBytes: Data?
+    if hasExistingCache {
+        expected = .init(sections: [.init(start: 0, end: 441000, role: .intro, name: "My section", locked: true)],
+                         landmarks: [], musicalEnd: 441000, rhythmicEnd: nil)
+        let cache = ArrangementCache(
+            version: MusicalStructureAnalyzer.version, content: analysis.contentSHA256,
+            configuration: analysis.configurationID, context: .init(track: track), arrangement: expected,
+            automaticCues: [:])
+        try cache.write(to: cacheURL)
+        cacheBytes = try Data(contentsOf: cacheURL)
+    } else {
+        expected = reply.arrangement
+        cacheBytes = nil
+        await model.prepareArrangement(deck: .a, useSavedSharedReply: { false })
+        #expect(model.arrangements[track] == nil)
+
+        var different = try #require(fields["audio"] as? [String: Any])
+        different["sha256"] = String(repeating: "b", count: 64)
+        fields["audio"] = different
+        try JSONSerialization.data(withJSONObject: fields).write(to: original)
+        await model.prepareArrangement(deck: .a, useSavedSharedReply: { true })
+        #expect(model.arrangements[track] == nil)
+        try data.write(to: original)
+    }
+
+    #expect(await model.hasCurrentLibraryArrangement(track) == hasExistingCache)
+    await model.prepareArrangement(deck: .a, useSavedSharedReply: { true })
+    #expect(model.arrangements[track] == expected)
+    let cues = try #require(model.performance.cues[track.id])
+    #expect(cues[3] == manualCue)
+    if !hasExistingCache { #expect(cues.values.contains { $0.frame == 88200 }) }
+    #expect(model.library.track(id: track.id)?.preparation == track.preparation)
+    #expect((try? Data(contentsOf: cacheURL)) == cacheBytes)
+    #expect(try Data(contentsOf: original) == data)
+    #expect(model.nativeMusic.loads.isEmpty && model.arrangementTasks.isEmpty)
+    #expect(core.snapshot()?.a.phase == .empty && core.snapshot()?.b.phase == .playing)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [6, 8], [false, true]) @MainActor
 func sharedCatalogueRepairsEmptySectionsAndKeepsManualEdits(version: Int, empty: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
