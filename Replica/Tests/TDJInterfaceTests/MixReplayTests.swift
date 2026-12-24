@@ -2950,7 +2950,7 @@ private enum ReplayBrowserStart: String {
                 return try #require(ReplayCueDispatch(rawValue: value))
             }
             let cueRoute = try environment["TDJ_MIX_REPLAY_CUE_ROUTE"].map { value in
-                try #require(clockedSelectionCue && cueDispatch == .main)
+                try #require(clockedAudio != nil && cueDispatch == .main)
                 return try #require(ReplayCueRoute(rawValue: value))
             }
             try #require(clockedAudio == nil || cueDispatch != nil)
