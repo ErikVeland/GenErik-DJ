@@ -11,6 +11,9 @@ public struct LibraryBrowserEntry: Sendable, Identifiable {
     }
     private let prepared: PreparedTrack?
     public var track: Track? { prepared?.value }
+    public var gridClassification: TrackGridClassification {
+        track.map(TrackGridClassification.init(track:)) ?? .unanalysed
+    }
     public let title: String
     public let artist: String
     public let album: String

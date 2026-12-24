@@ -565,6 +565,7 @@ struct BrowserView: View {
                                 PerformancePalette.text
                             ).lineLimit(1)
                             if entry.isMix { MixBadge(size: 12) }
+                            LibraryGridEvidenceBadge(classification: entry.gridClassification)
                         }
                         Text(entry.artist).font(.system(size: 15)).foregroundStyle(PerformancePalette.secondaryText)
                             .lineLimit(1)
@@ -1075,6 +1076,7 @@ extension BrowserView {
         let metadata = entry ?? retainedDetailSelection
         return VStack(alignment: .leading, spacing: 0) {
             detailHeader(entry: entry, metadata: metadata, layout: header)
+            if let metadata { LibraryGridEvidenceDetail(classification: metadata.gridClassification) }
             LibraryPaneContent { detailRecommendations }
         }.background(PerformancePalette.panel).task(id: recommendationKey) { await refreshRecommendations() }
     }

@@ -299,6 +299,7 @@ struct FrontBrowserView: View {
                             Text(entry.title).font(.body.weight(.semibold)).foregroundStyle(PerformancePalette.text)
                                 .lineLimit(1)
                             if entry.isMix { MixBadge(size: 12) }
+                            LibraryGridEvidenceBadge(classification: entry.gridClassification)
                         }
                         Text(entry.artist).font(.subheadline).foregroundStyle(PerformancePalette.secondaryText)
                             .lineLimit(1)
@@ -829,6 +830,7 @@ extension FrontBrowserView {
                         entry?.id
                     ).disabled(entry?.canLoad != true).padding(.leading, 14).protectsFrontDeckSwipe()
                 }.padding(14).frame(height: TallLoadSliderMetrics.height + 8 + 28)
+                if let entry = currentSelection { LibraryGridEvidenceDetail(classification: entry.gridClassification) }
             }
         }
     }
