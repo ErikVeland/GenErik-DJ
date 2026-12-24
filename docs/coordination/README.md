@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, Load knob spring trial archived.** Scoping the spring increased layout calls after cue entry in all four Mac pairs. All 32 early cues missed 16.67 ms. The replay points to work before cue entry for the next touch investigation. [R1580](r1580-scoped-load-knob-spring.md)
+
 **24 December, verified Music export reuse.** The 64-minute mix reached Ready 1.56 to 1.67 seconds sooner in paired Mac replays. The deck reused verification of the same read-only export. A warm reload verified a fresh export, and the peer loop stayed sample-exact. [R1579](r1579-verified-music-export.md)
 
 **24 December, fallback stream timing.** Complete source verification took 1.55 to 1.77 seconds on the Mac worker. Finishing the asset took about 7 ms after verification. The full waveform was already available in the deck model. [R1578](r1578-fallback-stream-timing.md)
