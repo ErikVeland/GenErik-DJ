@@ -73,6 +73,7 @@
         let acceptedNames = Set(rhythmReplies.keys).subtracting([mismatchName])
         #expect(pending.read(mismatchName) == nil)
         for name in acceptedNames { #expect(pending.read(name) == rhythmReplies[name]) }
+        let libraryBytes = try Data(contentsOf: store.libraryURL)
         let recovered = try ReplicaModel(root: store.root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
         recovered.musicLibraryCatalog = catalogue
         try await recovered.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
@@ -81,6 +82,7 @@
         }
         await recovered.finishForShutdown()
 
+        #expect(try Data(contentsOf: store.libraryURL) == libraryBytes)
         let reopened = try store.load()
         for before in baseline.tracks {
             let after = try #require(reopened.track(id: before.id))

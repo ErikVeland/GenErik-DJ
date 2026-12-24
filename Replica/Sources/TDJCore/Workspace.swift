@@ -590,7 +590,9 @@ public actor LibraryService {
         func libraryFileNumber() throws -> UInt64? {
             let path = store.libraryURL.path
             guard FileManager.default.fileExists(atPath: path) else { return nil }
-            return try FileManager.default.attributesOfItem(atPath: path)[.systemFileNumber] as? UInt64
+            let attributes = try FileManager.default.attributesOfItem(atPath: path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+            return attributes[.systemFileNumber] as? UInt64
         }
 
         let checkPlayback: @Sendable () throws -> Void = {
@@ -1093,7 +1095,7 @@ public actor LibraryService {
         }
         try checkIdle()
         var changed = library
-        var adopted = false
+        var trackUpdates: [(index: Int, track: Track)] = []
         for index in changed.tracks.indices {
             try Task.checkCancellation()
             let original = changed.tracks[index]
@@ -1106,29 +1108,20 @@ public actor LibraryService {
             let track = try original.adoptingDeepAnalysis(result)
             if track != original {
                 changed.replaceTrack(at: index, with: track)
-                adopted = true
+                trackUpdates.append((index, track))
             }
         }
-        guard adopted else { return library }
+        guard !trackUpdates.isEmpty else { return library }
         changed.revision += 1
-        try checkIdle()
         guard let workGate else {
             library = try store.save(changed, checkWorkAllowed: checkIdle)
             return library
         }
-        let span = AnalysisMeasurement.begin("persistence")
-        defer { span?.finish() }
-        let revision = library.revision
-        let prepared = try await Self.sharedSaveWorker.run { [store, changed] check in
-            try store.prepareSave(changed, sharedAnalysis: true) {
-                try check()
-                if workGate.isProtected { throw CancellationError() }
-            }
+        guard let saved = try await commitPreparedChanges(changed, trackUpdates: trackUpdates, workGate: workGate)
+        else {
+            throw CancellationError()
         }
-        // A load or edit can advance the library while the worker encodes the previous revision.
-        guard library.revision == revision else { throw CancellationError() }
-        library = try store.commit(prepared, checkWorkAllowed: checkIdle)
-        return library
+        return saved
     }
 
     public func applySharedGrid(

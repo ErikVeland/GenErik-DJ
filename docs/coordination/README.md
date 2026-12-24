@@ -2,6 +2,8 @@
 
 **Browser performance.** Use the [first graph update trace](r1587-first-graph-attribution.md) to find avoidable work before layout. Require evidence of the cause before another change to dismissal. Check the first cue and the slowest repeat cue, display gap, full waveform and transport together. Compare both browser heights with the same mix and source conditions. The [search focus](r1589-scoped-search-focus.md) and [waveform handoff](r1586-export-waveform-handoff.md) trials show why a gain in one stage is insufficient.
 
+**25 December, shared rhythm saves.** Four exact replies saved in 30 to 32 ms through the library journal. The baseline took 2.42 to 2.44 seconds to rewrite the library. An interrupted save recovered all four replies after an offline restart. [R1597](r1597-shared-rhythm-journal.md)
+
 **25 December, arrangement saves.** The app releases each arrangement writer when its queue drains. The private Mac replay retained zero writers after 100 edits across 99 recordings. The baseline retained 99. Both runs reopened identical edits and kept the looping deck sample-exact. [R1596](r1596-arrangement-writer-lifetime.md)
 
 **25 December, cue fade readback.** All 1,435 captured headphone buffers after the one-callback fade matched their target across both software buffer sizes. One late threshold crossed 5.34 ms after exact headphone output, at the same time as the independent peer reference. [R1595](r1595-cue-fade-readback.md)

@@ -167,6 +167,7 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
     let service = try LibraryService(store: store)
     let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: track.id)
     let recorded = try await service.record(event)
+    let libraryBytes = try Data(contentsOf: store.libraryURL)
     let gate = PerformanceWorkGate()
     let matches = [track.id: sharedDeep(track.analysis)]
     gate.setProtected(true)
@@ -180,6 +181,7 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
     #expect(saved.events == [event])
     #expect(saved.track(id: track.id)?.analysis.deepBeatAnalysis == matches[track.id])
     #expect(saved.track(id: track.id)?.grid == track.grid)
+    #expect(try Data(contentsOf: store.libraryURL) == libraryBytes)
     #expect(try store.load(includeWaveforms: false) == saved)
     let retry = try await service.adoptDeepAnalyses(matches, onlyMissing: true, workGate: gate)
     #expect(retry == saved)
