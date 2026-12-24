@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, cue timing with verified Music streams.** Both software buffer sizes missed the cue deadline before the handler ran in all 32 mounted loads. The synchronous close took at most 0.158 ms. All 16 held cues changed the headphone signal before Music replied. The replay now checks that both decks stream. [R1569](r1569-mounted-streaming-replay.md)
+
 **24 December, exact Music section recovery.** Idle preparation reopened 17 sections and eight automatic cues from the verified export of an authorised MP3. It kept the saved cue loop and preparation. A crossed file produced no arrangement. Waveform, playback and shared-rhythm checks passed. [R1568](r1568-native-structure-export.md)
 
 **24 December, exact Music waveform recovery.** Idle matching restored all 21,985 saved waveform bins from the Music export of an authorised MP3. It kept the grid, key, deep rhythm and cues. A crossed recording left the cache untouched. The R1235 playback and shared rhythm checks also passed. [R1567](r1567-waveform-export-recovery.md)

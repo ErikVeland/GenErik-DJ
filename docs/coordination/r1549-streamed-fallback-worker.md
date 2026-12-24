@@ -27,6 +27,6 @@ A follow-up sought 16 seconds into the loaded recording after export cleanup. Th
 
 Five Mac Release tests passed across eleven cases. They cover managed and verified stream opens, whole-file cache writes, channel order after seeks and source-mismatch rejection. They also check fallback loads with held Music workers. The changed Swift file parsed with the iOS SDK.
 
-The mounted direct Music replay used its usual offline cache path. Eight loads of the 64-minute mix restored all 388,443 waveform bins, 168 sections and eight cues. The playing deck matched 2,119,168 stereo frames with zero stream faults. All eight early cue signals took 40.33–55.06 ms, above the 16.67 ms limit.
+The mounted replay rendered the direct Music stream offline. Eight loads of the 64-minute mix restored all 388,443 waveform bins, 168 sections and eight cues. The playing deck matched 2,119,168 stereo frames with zero stream faults. All eight early cue signals took 40.33–55.06 ms, above the 16.67 ms limit.
 
 `TestBuilds/r1549` holds the source patch, executable digests, queue probe and replay logs. The repository check found the same ten historical broken links. The reported freeze, physical A10X acceptance and eight-hour set remain open.

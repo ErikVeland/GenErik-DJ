@@ -32,7 +32,7 @@ All 32 early cues exceeded 16.67 ms. For the handoff cue, the changed buffer mis
 
 At a fixed 48 ms after selection, three control loads and one trial load missed the first-buffer limit. The full waveform and display gap grew in the slowest repeats. A cue tied to the deck request moves with that request, so the fixed-time pair checks the same point after selection.
 
-All 56 loads restored 388,443 waveform bins, 168 sections and eight cues. The looping deck matched 14,892,544 stereo frames with zero stream faults. This mounted replay uses the offline cache path. [Streamed fallback check](r1549-streamed-fallback-worker.md)
+All 56 loads restored 388,443 waveform bins, 168 sections and eight cues. The looping deck matched 14,892,544 stereo frames with zero stream faults. The mounted replay renders the direct Music stream offline. [Streamed fallback check](r1549-streamed-fallback-worker.md)
 
 ## Focused checks
 

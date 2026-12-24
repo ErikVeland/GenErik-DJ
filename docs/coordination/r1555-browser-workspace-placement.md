@@ -29,7 +29,7 @@ In both immediate early-cue comparisons, the first pending mount used an extra 3
 
 All 32 early cues from the partly open browser missed the first-buffer limit. At a fixed 48 ms, misses rose from one to two of four, while the slowest repeat buffer finished 0.87 ms sooner. From the expanded browser, misses fell from four to three of four. The first cue in that pair took 5.84 ms longer.
 
-All 48 loads used the mounted Load slider and restored 388,443 waveform bins, 168 sections and eight cues. The looping deck matched 12,755,456 stereo frames with zero stream faults. This replay uses the offline cache path. [Streamed fallback check](r1549-streamed-fallback-worker.md)
+All 48 loads used the mounted Load slider and restored 388,443 waveform bins, 168 sections and eight cues. The looping deck matched 12,755,456 stereo frames with zero stream faults. The replay renders the direct Music stream offline. [Streamed fallback check](r1549-streamed-fallback-worker.md)
 
 ## Focused checks
 

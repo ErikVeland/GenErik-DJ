@@ -25,7 +25,7 @@ Each cell shows the first load and the slowest repeat. Times are solid minus gra
 
 The first cue handler ran 1.24–2.18 ms sooner after layout in all four comparisons. The slowest repeat shortened 0.57–2.78 ms. The first changed buffer also arrived sooner on the first load and slowest repeat in all four comparisons. The cue threshold took 3.79 ms longer on the slowest immediate repeat with the gradient first.
 
-The 32 timed loads kept 8,519,680 peer stereo frames sample-exact. Every early cue exceeded 16.67 ms. The mounted replay uses the offline cache path. The explicit streaming path has a separate check. [R1549](r1549-streamed-fallback-worker.md)
+The 32 timed loads kept 8,519,680 peer stereo frames sample-exact. Every early cue exceeded 16.67 ms. The mounted replay renders the direct Music stream offline. The Music fallback has a separate check. [R1549](r1549-streamed-fallback-worker.md)
 
 ## Layer inventory and render checks
 

@@ -31,7 +31,7 @@ The first cue handler runs 1.26–1.90 ms sooner after layout in all four pairs.
 
 One vector repeat reaches the audible threshold at 80.39 ms, when the reference also reaches that threshold. The buffer with the first change finishes at 46.85 ms.
 
-The 32 ordinary loads match 8,510,976 peer stereo frames. All 32 early cues exceed 16.67 ms. The mounted replay uses the offline cache path. [Streaming check](r1549-streamed-fallback-worker.md)
+The 32 ordinary loads match 8,510,976 peer stereo frames. All 32 early cues exceed 16.67 ms. The mounted replay renders the direct Music stream offline. [Music fallback check](r1549-streamed-fallback-worker.md)
 
 ## Layer inventory
 

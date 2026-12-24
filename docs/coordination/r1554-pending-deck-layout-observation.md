@@ -32,7 +32,7 @@ Each cell shows the trial minus the control in milliseconds. The first value is 
 
 The handoff cue missed the first-buffer limit in five of eight control loads and six of eight trial loads. The fixed-time cue missed in three of four loads on each path. The replay records the changed buffer and the audible threshold separately. For the fixed-time cue, the audible threshold missed in four control loads and three trial loads.
 
-All 56 loads restored 388,443 waveform bins, 168 sections and eight cues. The looping deck matched 14,874,624 stereo frames with zero stream faults. The mounted replay uses the offline cache path. [Streamed fallback check](r1549-streamed-fallback-worker.md)
+All 56 loads restored 388,443 waveform bins, 168 sections and eight cues. The looping deck matched 14,874,624 stereo frames with zero stream faults. The mounted replay renders the direct Music stream offline. [Streamed fallback check](r1549-streamed-fallback-worker.md)
 
 ## Focused checks
 

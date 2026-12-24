@@ -2854,6 +2854,8 @@ private enum ReplayBrowserStart: String {
         model.refreshPlayback()
         let before = try #require(playback.core.snapshot()?.b)
         try #require(before.phase == .playing && before.loopEnabled)
+        try #require(playback.core.asset(generation: before.generation)?.isStreamed == true)
+        print("Replay audio streamed=true")
         #if os(macOS)
             var clockedAudio: ClockedPeerReplay?
             var clockedReference: ReplicaModel?
@@ -2888,6 +2890,7 @@ private enum ReplayBrowserStart: String {
                 _ = referencePlayback.core.renderOffline(frames: 512)
                 let peerState = try #require(referencePlayback.core.snapshot()?.b)
                 try #require(peerState.phase == .playing && peerState.loopEnabled && peerState.sourceFrame == before.sourceFrame)
+                try #require(referencePlayback.core.asset(generation: peerState.generation)?.isStreamed == true)
                 try #require(referencePlayback.core.renderedOutputFrame == playback.core.renderedOutputFrame)
                 for core in [playback.core, referencePlayback.core] {
                     try core.setMixer(.crossfader, value: 1)
@@ -3353,6 +3356,7 @@ private enum ReplayBrowserStart: String {
             let state = try #require(playback.core.snapshot())
             let report = try #require(model.performanceHealth.report.nativeLoads.last)
             try #require(state.a.phase == .ready && report.deck == .a)
+            try #require(playback.core.asset(generation: state.a.generation)?.isStreamed == true)
             #if os(macOS)
                 if checkContactsThisLoad { try #require(checkedContacts) }
                 if withPads { #expect(model.hotcuePadsVisible.contains(.a)) }
