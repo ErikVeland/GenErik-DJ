@@ -2587,18 +2587,27 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 }
                 try Task.checkCancellation()
                 guard self.loadTokens[deck] == token else { return }
-                let full = try await opening.waveform(
-                    cache: colourCache, matching: track.analysis, includeWaveform: includeWaveform || repairsCache,
-                    waitUntilIdle: { try await WaveformWork.waitUntilIdle(core, scope: scope) }
-                ) { [weak self] value in
-                    guard includeWaveform else { return }
-                    Task { @MainActor in
-                        guard let self, self.loadTokens[deck] == token, !WaveformWork.isPaused(core, scope: scope),
-                            let pin = self.loadPreparations[deck], WaveformLoadSource(pin.track) == source
-                        else { return }
-                        var value = value
-                        value.waveformReference = track.analysis.waveformReference
-                        self.cacheWaveform(value, for: source)
+                let full: AudioAnalysis
+                do {
+                    let previews: NativeWaveformPreviewDelivery? = if includeWaveform {
+                        NativeWaveformPreviewDelivery { [weak self] value in
+                            guard let self, self.loadTokens[deck] == token, !WaveformWork.isPaused(core, scope: scope),
+                                let pin = self.loadPreparations[deck], WaveformLoadSource(pin.track) == source
+                            else { return }
+                            var value = value
+                            value.waveformReference = track.analysis.waveformReference
+                            self.cacheWaveform(value, for: source)
+                        }
+                    } else {
+                        nil
+                    }
+                    let updates = previews?.continuation
+                    defer { previews?.finish() }
+                    full = try await opening.waveform(
+                        cache: colourCache, matching: track.analysis, includeWaveform: includeWaveform || repairsCache,
+                        waitUntilIdle: { try await WaveformWork.waitUntilIdle(core, scope: scope) }
+                    ) { value in
+                        _ = updates?.yield(value)
                     }
                 }
                 try await WaveformWork.waitUntilIdle(core, scope: scope)

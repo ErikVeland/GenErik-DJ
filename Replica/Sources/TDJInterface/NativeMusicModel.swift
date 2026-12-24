@@ -59,6 +59,33 @@ import TDJCore
 
 @MainActor private final class NativeMusicLoadAttempt { var failure: Error? }
 
+/**
+ * Keeps only the newest waiting snapshot from a progressive waveform decode.
+ */
+@MainActor struct NativeWaveformPreviewDelivery {
+    let continuation: AsyncStream<AudioAnalysis>.Continuation
+    private let reader: Task<Void, Never>
+
+    init(publish: @escaping @MainActor @Sendable (AudioAnalysis) -> Void) {
+        let (values, continuation) = AsyncStream<AudioAnalysis>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        self.continuation = continuation
+        reader = Task {
+            for await value in values {
+                guard !Task.isCancelled else { return }
+                publish(value)
+            }
+        }
+    }
+
+    /**
+     * Discards waiting snapshots before the full waveform can replace the preview.
+     */
+    func finish() {
+        reader.cancel()
+        continuation.finish()
+    }
+}
+
 private struct NativeSourceOpening: Sendable {
     typealias Playback = (source: PreparedMusicLibraryAudio, opening: NativePlaybackOpening)
     let stages: [NativeLoadStage]
