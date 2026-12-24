@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, waveform bitmap release.** The background release trial brought the slowest repeat waveform forward in all four Mac pairs. Both immediate-reply first cues took longer, so the trial is archived. All 40 private mix loads kept the peer audio exact. [R1565](r1565-waveform-bitmap-retirement.md)
+
 **24 December, Music load dismissal timing.** Native load reports now time the browser close and search focus release. In 20 Mac loads, dismissal took at most 0.105 ms. The cue handler waited up to 44.51 ms after dismissal returned. All 40 paired loads kept the peer audio exact. [R1564](r1564-browser-dismissal-timing.md)
 
 **24 December, clipped browser animation.** Clearing the clipped browser’s transaction increased the layout count in three of four pairs. Both held-reply first cues took longer. The trial is archived. All 24 captures matched and all 32 real mix loads kept the peer audio exact. [R1563](r1563-clipped-browser-transaction.md)
