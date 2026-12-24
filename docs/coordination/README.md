@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, clipped browser animation.** Clearing the clipped browser’s transaction increased the layout count in three of four pairs. Both held-reply first cues took longer. The trial is archived. All 24 captures matched and all 32 real mix loads kept the peer audio exact. [R1563](r1563-clipped-browser-transaction.md)
+
 **24 December, tablet Load spring in the Mac replay.** The replay now includes the tablet spring by default. The 96 consecutive-load comparison kept the peer audio exact. The spring added about 25,500 host layout calls after cue entry. Every early cue still exceeded 16.67 ms. [R1562](r1562-tablet-load-spring-profile.md)
 
 **24 December, saved waveform repair on a stopped deck.** A verified Music recording can restore its missing or damaged native waveform after both decks stop. The private probe restored all 39,484 bins and kept the preparation and complete colour cache. The peer matched every tested audio frame while it played. [R1561](r1561-parked-waveform-repair.md)
