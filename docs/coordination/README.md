@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, waveform handoff trials archived.** Passing exact saved bins into the deck at presentation delayed transport in all four Mac pairs. Passing them after acceptance gave mixed total waveform times and delayed transport in three of four pairs. R1585 remains the baseline. [R1586](r1586-export-waveform-handoff.md)
+
 **24 December, exact Music export aliases.** A new Music entry for the prepared 64-minute mix reached Ready 1.62 to 1.84 seconds sooner in the Mac replay. The app checked the complete PCM export and kept the saved grid, key, cue loop and waveform. [R1585](r1585-exact-export-waveform-reuse.md)
 
 **24 December, stereo waveform bins.** The revised first Music export reached Ready 169 to 208 ms sooner than the two controls in the Mac recheck. All seven exports kept the saved waveform exact and the peer audio sample-exact. [R1584](r1584-stereo-waveform-bins.md)
