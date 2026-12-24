@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, dock paint during browser dismissal.** Solid paint shortened the wait from layout return to the first cue handler by 1.24–2.18 ms in all four unprofiled comparisons. It removed the 52 sampled gradient-shading stacks after layout. The earlier SwiftUI graph work remained. All 56 private loads kept the looping deck sample-exact. [R1551](r1551-dock-paint-probe.md)
+
 **24 December, native catalogue scroll reports.** A mounted scroll burst reported the same final row 224 times. The trial reported it once. The slowest repeat cue took longer in all three immediate-reply comparisons, so the trial is archived. All 56 private loads kept the looping deck sample-exact. [R1550](r1550-native-catalogue-scroll.md)
 
 **24 December, streamed Music fallback.** The private Mac replay reached Ready in 168–181 ms with the PCM writer still held. The baseline took about 1.67 seconds. With an actual cache write, Ready took 178–180 ms, down from 314–370 ms. All eight comparisons kept the looping deck sample-exact. [R1549](r1549-streamed-fallback-worker.md)
