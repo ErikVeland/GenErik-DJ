@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, overview cue flags.** Reusing labels shortened the slowest repeat asset wait by 0.48–0.70 ms in each pair. The first expanded Cue took longer in both orders. The patch stays archived. All 32 loads kept peer audio exact. [R1630](r1630-overview-cue-labels.md)
+
 **25 December, Load contact state.** The first partly open Cue improved by 17.68–19.79 ms. The slowest repeat Cue changed direction and expanded transport commit took longer in both orders. The trial stays archived. All 32 loads kept peer audio exact. [R1629](r1629-load-contact-state.md)
 
 **25 December, graph update before dismissal.** Setting the destination deck's preparing flag makes SwiftUI flush queued updates before browser close. The same call site appears with both list renderers and with the Load spring disabled. All 12 profiled loads kept peer audio exact. [R1628](r1628-pre-dismissal-graph.md)
