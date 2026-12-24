@@ -1,6 +1,6 @@
 # Current work
 
-**Browser performance.** In the partly open cache-hit profiles, SwiftUI graph updates occupy most of the 20.64 to 23.45 ms before host layout. The deck height callback trial delayed the slowest repeat Cue in both matched orders. Use the exact-cache profiles to find work that can be removed before first layout. [R1602](r1602-cache-hit-layout-profile.md) · [R1601](r1601-playing-waveform-resize-trace.md) · [Comparison criteria](r1600-verified-load-work.md)
+**Browser performance.** After the loop return cache change, SwiftUI graph work appeared in 720 of 744 samples between partly open dismissal and first layout. Only seven samples included waveform code. Use the retained browser and waveform paths as the control. Identify a repeated operation and its cost before changing the layout. [R1608](r1608-load-trial-evidence.md) · [Comparison criteria](r1600-verified-load-work.md)
 
 **25 December, loop return cache priority.** The previous-height cache kept both exact views in 179 of 396 private cases, up from 129 within the same 8 MiB limit. All 12 viewport captures matched. All 64 mounted loads kept the peer sample-exact. Cue timings stayed mixed. [R1607](r1607-visible-loop-cache-priority.md)
 
