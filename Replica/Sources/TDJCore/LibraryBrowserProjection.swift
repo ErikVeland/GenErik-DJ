@@ -320,6 +320,14 @@ public struct LibraryBrowserProjection: Sendable {
                         let order = lhs.localizedStandardCompare(rhs)
                         return reversed ? order == .orderedDescending : order == .orderedAscending
                     }
+                case .duration:
+                    let lhs = left.duration
+                    let rhs = right.duration
+                    if lhs != rhs {
+                        guard let lhs else { return false }
+                        guard let rhs else { return true }
+                        return reversed ? lhs > rhs : lhs < rhs
+                    }
                 case .bpm:
                     let lhs = left.bpm
                     let rhs = right.bpm

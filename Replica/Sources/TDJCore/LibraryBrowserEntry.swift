@@ -17,6 +17,9 @@ public struct LibraryBrowserEntry: Sendable, Identifiable {
     public let genre: String?
     public let key: MusicalKey?
     public let bpm: Double?
+    public var duration: Double? {
+        CollectionSort.validDuration(track?.analysis.duration) ?? CollectionSort.validDuration(nativeItem?.duration)
+    }
     let energyLevel: Int?
     public let canLoad: Bool
     /// Longer than the mix threshold, shown with a mix icon.

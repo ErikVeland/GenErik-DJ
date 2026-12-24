@@ -7,6 +7,24 @@ public enum CollectionSort: String, CaseIterable, Sendable {
     case key = "Key"
     case bpm = "BPM"
     case dateAdded = "Date Added"
+    case duration = "Duration"
+
+    public var symbolName: String {
+        switch self {
+        case .title: "record.circle"
+        case .artist: "person.fill"
+        case .album: "square.stack"
+        case .key: "music.note"
+        case .bpm: "waveform.path.ecg"
+        case .dateAdded: "calendar"
+        case .duration: "clock"
+        }
+    }
+
+    static func validDuration(_ duration: Double?) -> Double? {
+        guard let duration, duration.isFinite, duration > 0 else { return nil }
+        return duration
+    }
 }
 public enum CollectionBrowser {
     public static func tracks(_ tracks: [Track], search: String, sort: CollectionSort?) -> [Track] {
@@ -51,6 +69,10 @@ public enum CollectionBrowser {
                     guard let right else { return true }
                     return left.localizedStandardCompare(right) == .orderedAscending
                 }
+            case .duration:
+                let left = CollectionSort.validDuration(first.analysis.duration) ?? .infinity
+                let right = CollectionSort.validDuration(second.analysis.duration) ?? .infinity
+                if left != right { return left < right }
             case .bpm:
                 let left = first.bpm ?? .infinity
                 let right = second.bpm ?? .infinity

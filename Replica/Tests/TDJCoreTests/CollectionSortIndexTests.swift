@@ -33,6 +33,10 @@ private enum LegacyCollectionBrowser {
                     guard let right else { return true }
                     return left.localizedStandardCompare(right) == .orderedAscending
                 }
+            case .duration:
+                let left = a.element.analysis.duration
+                let right = b.element.analysis.duration
+                if left != right { return left < right }
             case .bpm:
                 let left = a.element.bpm ?? .infinity
                 let right = b.element.bpm ?? .infinity
