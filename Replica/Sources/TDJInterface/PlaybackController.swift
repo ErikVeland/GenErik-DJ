@@ -1,6 +1,7 @@
 import AVFoundation
 import CTDJAudioSource
 import Foundation
+import os
 import TDJCore
 #if os(iOS)
     import UIKit
@@ -437,10 +438,20 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             reportStages?(stages)
             asset = try result.get()
         } else {
+            let stages = reportStages.map { _ in OSAllocatedUnfairLock(initialState: [NativeLoadStage]()) }
+            let capture: (@Sendable (NativeLoadStage) -> Void)? = if let stages {
+                { stage in stages.withLock { $0.append(stage) } }
+            } else {
+                nil
+            }
+            defer {
+                if let stages { reportStages?(stages.withLock { $0 }) }
+            }
             asset = try await PCMCache.prepareAsync(
                 track: track, store: store, streamed: streamingPlayback, outputSampleRate: core.sampleRate,
                 maximumOutputFrames: core.configuredMaximumOutputFrames == 0
-                    ? 4096 : core.configuredMaximumOutputFrames, sourceURL: sourceURL, compactPool: deck.transportIndex >= 2)
+                    ? 4096 : core.configuredMaximumOutputFrames, sourceURL: sourceURL, compactPool: deck.transportIndex >= 2,
+                reportStage: capture)
         }
         reportStages?([NativeLoadStage("transportAssetReady")])
         try Task.checkCancellation()

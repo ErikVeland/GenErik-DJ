@@ -61,6 +61,7 @@ public enum PCMCache {
     public static func prepareAsync(
         track: Track, store: WorkspaceStore, streamed: Bool = false, outputSampleRate: Double = 48000,
         maximumOutputFrames: UInt32 = 4096, sourceURL: URL? = nil, compactPool: Bool = false,
+        reportStage: (@Sendable (NativeLoadStage) -> Void)? = nil,
         checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
     ) async throws -> PCMAsset {
         let worker: AnalysisWorker
@@ -72,9 +73,12 @@ public enum PCMCache {
         for attempt in 0..<40 {
             do {
                 return try await worker.run { check in
-                    try prepare(
+                    reportStage?(NativeLoadStage("transportAssetWorkerStarted"))
+                    defer { reportStage?(NativeLoadStage("transportAssetWorkerFinished")) }
+                    return try prepare(
                         track: track, store: store, streamed: streamed, outputSampleRate: outputSampleRate,
                         maximumOutputFrames: maximumOutputFrames, sourceURL: sourceURL, compactPool: compactPool,
+                        reportStage: reportStage,
                         checkCancellation: {
                             try check()
                             try checkWorkAllowed()
@@ -91,6 +95,7 @@ public enum PCMCache {
     public static func prepare(
         track: Track, store: WorkspaceStore, streamed: Bool = false, outputSampleRate: Double = 48000,
         maximumOutputFrames: UInt32 = 4096, sourceURL: URL? = nil, compactPool: Bool = false,
+        reportStage: (@Sendable (NativeLoadStage) -> Void)? = nil,
         checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
     ) throws -> PCMAsset {
         try checkCancellation()
@@ -102,8 +107,10 @@ public enum PCMCache {
         let frames = track.analysis.frameCount
         guard frames > 0, frames <= Int64.max / 8 else { throw TransportError.invalid }
         if let sourceURL {
+            reportStage?(NativeLoadStage("transportSourceVerificationStarted"))
             try verifyNativeSource(
                 sourceURL, identity: track.analysis.contentSHA256, checkCancellation: checkCancellation)
+            reportStage?(NativeLoadStage("transportSourceVerified"))
         }
         let source = sourceURL ?? store.mediaDirectory.appendingPathComponent(track.mediaFilename)
         let expectedBytes = frames * 8

@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, fallback stream timing.** Complete source verification took 1.55 to 1.77 seconds on the Mac worker. Finishing the asset took about 7 ms after verification. The full waveform was already available in the deck model. [R1578](r1578-fallback-stream-timing.md)
+
 **24 December, first Music export.** The 64-minute mix reached Ready in 5.12 to 5.22 seconds after export release, down from 5.85 to 5.96 seconds in paired Mac replays. The load saved the exact waveform and kept the playing deck sample-exact. [R1577](r1577-first-music-fallback-save.md)
 
 **24 December, matching saves.** A Music registration during background matching took 24 to 28 ms in the private Mac replay. The baseline took 2.08 seconds. With a full journal, the registration took 24 ms after matching was cancelled. The idle retry kept the verified preparation. [R1576](r1576-background-matching-saves.md)

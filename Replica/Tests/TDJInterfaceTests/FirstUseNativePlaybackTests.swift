@@ -547,7 +547,10 @@ func nativeHandoffShowsTheIncomingClockBeforeTransportAccepts(deck: DeckID) asyn
     #expect(trace.deck == .b && trace.peerPlaying)
     #expect(trace.audioFingerprint != nil)
     let stages = trace.stages.map(\.name)
-    #expect(stages.starts(with: ["selection", "pendingPublished", "providerRequested", "sourceResolved"]))
+    #expect(stages.starts(with: [
+        "selection", "pendingPublished", "browserDismissalStarted", "browserSearchReleaseStarted",
+        "browserDismissalReturned", "providerRequested", "sourceResolved",
+    ]))
     let transportStages = trace.stages.filter { $0.name.hasPrefix("transport") }
     #expect(transportStages.map(\.name) == [
         "transportRequested", "transportAssetWorkerStarted", "transportAssetWorkerFinished", "transportAssetReady",

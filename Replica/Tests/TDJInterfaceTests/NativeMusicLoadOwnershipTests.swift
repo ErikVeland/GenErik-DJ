@@ -415,6 +415,16 @@ func fallbackNativeLoadCompletesWhileBackgroundMusicWorkIsBusy(holdingFileWorker
     #expect(model.playback.core.snapshot()?.a.generation == peer.generation)
     #expect(model.playback.core.snapshot()?.a.phase == .playing)
 
+    let report = try #require(model.performanceHealth.report.nativeLoads.last { $0.deck == .b })
+    let names = [
+        "transportAssetWorkerStarted", "transportSourceVerificationStarted", "transportSourceVerified",
+        "transportAssetWorkerFinished", "transportAssetReady",
+    ]
+    let stages = report.stages.filter { names.contains($0.name) }
+    #expect(stages.map(\.name) == names)
+    #expect(stages.dropLast().allSatisfy { !$0.mainThread && $0.thread == stages.first?.thread })
+    #expect(stages.last?.mainThread == true)
+
     watchdog.cancel()
     gate.signal()
     await held.value
