@@ -330,48 +330,69 @@ public actor LibraryService {
     /// interrupted pass resumes from saved state; tracks already holding the same reference are skipped.
     public func reuseTraktorPreparationForExistingTracks(
         preservePreparationFor protectedTracks: Set<String> = [], batchSize: Int = 250,
-        progress: (@Sendable (Int, Int) -> Void)? = nil, checkWorkAllowed: @Sendable () throws -> Void = {}
-    ) throws -> LibrarySnapshot {
+        progress: (@Sendable (Int, Int) -> Void)? = nil, checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
+    ) async throws -> LibrarySnapshot {
         guard let catalog = traktorCatalog else { return library }
-        var changed = library
-        var pending: [(Int, MusicLibrarySource, TraktorPreparationRecord)] = []
-        for index in changed.tracks.indices {
-            try checkWorkAllowed()
-            let matches = (changed.tracks[index].musicLibrarySources ?? []).compactMap { source in
-                catalog.match(source).map { (source, $0) }
-            }
-            guard let (source, record) = matches.first, Set(matches.map { $0.1.entryIndex }).count == 1 else {
-                continue
-            }
-            pending.append((index, source, record))
+        let digest = catalog.summary.sourceSHA256
+        func checkCollection() throws {
+            guard activeCollectionDigest() == digest else { throw CoreError.staleContext }
         }
-        progress?(0, pending.count)
-        var unsaved = 0
-        for (done, (index, source, record)) in pending.enumerated() {
-            try checkWorkAllowed()
-            var track = changed.tracks[index]
-            do {
-                let original = try catalog.bind(record, source: source, analysis: track.analysis)
-                if track.traktorPreparation != original {
-                    track.traktorPreparation = original
-                    changed.tracks[index] = track
-                    unsaved += 1
+        let limit = max(1, batchSize)
+        refresh: while true {
+            try checkCollection()
+            let original = library
+            let (updates, warning) = try await Self.importWorker.run { check in
+                func checkPreparation() throws {
+                    try check()
+                    try checkWorkAllowed()
                 }
-            } catch { traktorReferenceWarning = error.localizedDescription }
-            if unsaved >= max(1, batchSize) {
-                try checkWorkAllowed()
-                changed.revision += 1
-                library = try store.save(changed)
-                changed = library
-                unsaved = 0
+                var pending: [(Int, MusicLibrarySource, TraktorPreparationRecord)] = []
+                for (index, track) in original.tracks.enumerated() {
+                    try checkPreparation()
+                    let matches = (track.musicLibrarySources ?? []).compactMap { source in
+                        catalog.match(source).map { (source, $0) }
+                    }
+                    if let (source, record) = matches.first, Set(matches.map { $0.1.entryIndex }).count == 1 {
+                        pending.append((index, source, record))
+                    }
+                }
+                progress?(0, pending.count)
+                var updates: [(index: Int, track: Track)] = []
+                var warning: String?
+                for (done, (index, source, record)) in pending.enumerated() {
+                    try checkPreparation()
+                    var track = original.tracks[index]
+                    do {
+                        let reference = try catalog.bind(record, source: source, analysis: track.analysis)
+                        if track.traktorPreparation != reference {
+                            track.traktorPreparation = reference
+                            updates.append((index, track))
+                        }
+                    } catch { warning = error.localizedDescription }
+                    progress?(done + 1, pending.count)
+                }
+                return (updates, warning)
             }
-            progress?(done + 1, pending.count)
+            try Task.checkCancellation()
+            try checkWorkAllowed()
+            try checkCollection()
+            if let warning { traktorReferenceWarning = warning }
+            if updates.isEmpty { return library }
+            var revision = original.revision
+            for start in stride(from: 0, to: updates.count, by: limit) {
+                guard library.revision == revision else { continue refresh }
+                let batch = Array(updates[start..<(start + min(limit, updates.count - start))])
+                var changed = library
+                for (index, track) in batch { changed.replaceTrack(at: index, with: track) }
+                changed.revision += 1
+                guard let saved = try await commitPreparedChanges(
+                    changed, trackUpdates: batch, workGate: nil, checkWorkAllowed: checkWorkAllowed,
+                    checkContext: checkCollection)
+                else { continue refresh }
+                revision = saved.revision
+            }
+            return library
         }
-        guard unsaved > 0 || changed.tracks != library.tracks else { return library }
-        try checkWorkAllowed()
-        changed.revision += 1
-        library = try store.save(changed)
-        return library
     }
 
     public init(
@@ -585,6 +606,8 @@ public actor LibraryService {
 
     private func commitPreparedChanges(
         _ changed: LibrarySnapshot, trackUpdates: [(index: Int, track: Track)], workGate: PerformanceWorkGate?,
+        checkWorkAllowed: @escaping @Sendable () throws -> Void = {},
+        checkContext: () throws -> Void = {},
         prepare: TrackSavePreparation = { try await $0() }
     ) async throws -> LibrarySnapshot? {
         func libraryFileNumber() throws -> UInt64? {
@@ -597,13 +620,15 @@ public actor LibraryService {
 
         let checkPlayback: @Sendable () throws -> Void = {
             if workGate?.isProtected == true { throw CancellationError() }
+            try checkWorkAllowed()
         }
-        func checkWorkAllowed() throws {
+        func checkCommit() throws {
             try Task.checkCancellation()
             try checkPlayback()
         }
 
-        try checkWorkAllowed()
+        try checkCommit()
+        try checkContext()
         let revision = changed.revision - 1
         guard library.revision == revision else { return nil }
         let savedLibrary = try libraryFileNumber()
@@ -635,16 +660,17 @@ public actor LibraryService {
                 return .full(try store.prepareSave(snapshot, sharedAnalysis: true, checkWorkAllowed: checkSave))
             }
         }
-        try checkWorkAllowed()
+        try checkCommit()
+        try checkContext()
         guard library.revision == revision else { return nil }
         guard try libraryFileNumber() == savedLibrary, try store.playbackHistoryData() == history else {
             throw CoreError.staleContext
         }
         switch prepared {
         case .full(let save):
-            library = try store.commit(save, checkWorkAllowed: checkWorkAllowed)
+            library = try store.commit(save, checkWorkAllowed: checkCommit)
         case .journal(let snapshot, let data):
-            try checkWorkAllowed()
+            try checkCommit()
             try store.commitPlaybackChanges(data)
             AnalysisMeasurement.current?.count("libraryBytesWritten", Int64(data.count))
             library = snapshot

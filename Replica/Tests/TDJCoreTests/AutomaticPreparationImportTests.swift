@@ -106,6 +106,35 @@ private func importedLibrary() async throws -> (URL, WorkspaceStore, URL, Librar
     #expect(try await resumed.reuseTraktorPreparationForExistingTracks().revision == saved.revision)
 }
 
+@Test(.timeLimit(.minutes(1))) func traktorRefreshKeepsAnEditMadeDuringReferencePreparation() async throws {
+    let (root, store, _, service) = try await importedLibrary()
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = try await service.refreshTraktorReferences()
+    let track = try #require(await service.snapshot().tracks.first)
+    let ready = AsyncStream<Void>.makeStream()
+    let permit = DispatchSemaphore(value: 0)
+    defer { permit.signal() }
+    let refresh = Task {
+        try await service.reuseTraktorPreparationForExistingTracks(progress: { done, _ in
+            if done == 0, case .enqueued = ready.continuation.yield(()) {
+                ready.continuation.finish()
+                _ = permit.wait(timeout: .now() + 3)
+            }
+        })
+    }
+    var arrival = ready.stream.makeAsyncIterator()
+    _ = await arrival.next()
+    var preparation = track.preparation
+    preparation.correctedKey = .init(tonic: 9, mode: .minor)
+    let edited = try await service.updatePreparation(trackID: track.id, preparation: preparation)
+    permit.signal()
+    let saved = try await refresh.value
+    #expect(saved.revision > edited.revision)
+    #expect(saved.tracks.first?.traktorPreparation != nil)
+    #expect(saved.tracks.first?.preparation == edited.tracks.first?.preparation)
+    #expect(try store.load(includeWaveforms: false) == saved)
+}
+
 @Test func missingAutomaticSourceReportsNothingAndChangesNothing() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
