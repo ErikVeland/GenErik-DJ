@@ -2,6 +2,8 @@
 
 **Browser performance.** Time Profiler put the partly open browser close to first layout at 20.58–23.89 ms. SwiftUI trace formatting accounted for 45 of 46 samples through the pending waveform setter in the earlier recording. Use Time Profiler with Cue signposts to identify avoidable layout work. [R1614](r1614-browser-profile-baseline.md) · [Comparison criteria](r1600-verified-load-work.md)
 
+**25 December, full library save.** The worker writes the staging file before the library queue checks and replaces the workspace. In the private Mac comparison, registration at the final commit finished 9.80–15.12 ms sooner. The four-second peer loop stayed sample-exact during a full save. [R1620](r1620-stage-library-replacement.md)
+
 **25 December, Traktor refresh during Music selection.** The private Mac replay cut registration from 2.42–2.49 seconds to 18–19 ms while the refresh restored 32 references. A separate full-save check registered in 15.51 ms and reopened all 250 eligible references. [R1619](r1619-traktor-reference-registration.md)
 
 **25 December, Music registration during a mix hint save.** The second deck registered 17.12 to 19.72 ms sooner at the median in paired private Mac runs. All 48 revised registrations finished before the hint save. The saved grids and Music links reopened correctly. [R1618](r1618-mix-hint-history.md)

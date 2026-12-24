@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct WorkspaceStore: Sendable {
@@ -116,13 +117,34 @@ public struct WorkspaceStore: Sendable {
     }
 
     struct PreparedSave: Sendable {
+        enum Payload: Sendable {
+            case encoded(Data)
+            case staged(StagedLibraryFile)
+        }
+
         let originalSchema: Int
         let compact: LibrarySnapshot
-        let data: Data
+        let payload: Payload
+    }
+
+    /**
+     * Owns the staged file until the library commits it or discards the save.
+     */
+    final class StagedLibraryFile: Sendable {
+        let url: URL
+        let byteCount: Int
+
+        init(url: URL, byteCount: Int) {
+            self.url = url
+            self.byteCount = byteCount
+        }
+
+        deinit { try? FileManager.default.removeItem(at: url) }
     }
 
     fileprivate func prepareSave(
-        _ snapshot: LibrarySnapshot, sharedAnalysis: Bool = false, checkWorkAllowed: () throws -> Void
+        _ snapshot: LibrarySnapshot, sharedAnalysis: Bool = false, stageWrite: Bool = false,
+        checkWorkAllowed: () throws -> Void
     ) throws -> PreparedSave {
         var compact = try metadataSnapshot(snapshot, checkWorkAllowed: checkWorkAllowed)
         try checkWorkAllowed()
@@ -132,7 +154,42 @@ public struct WorkspaceStore: Sendable {
         let data = try sharedAnalysis
             ? compact.encodeForSharedAnalysis(using: encoder, check: checkWorkAllowed)
             : encoder.encode(compact)
-        return PreparedSave(originalSchema: snapshot.schemaVersion, compact: compact, data: data)
+        let payload: PreparedSave.Payload = if stageWrite {
+            .staged(try stageLibraryFile(data, checkWorkAllowed: checkWorkAllowed))
+        } else { .encoded(data) }
+        return PreparedSave(originalSchema: snapshot.schemaVersion, compact: compact, payload: payload)
+    }
+
+    private func stageLibraryFile(_ data: Data, checkWorkAllowed: () throws -> Void) throws -> StagedLibraryFile {
+        try checkWorkAllowed()
+        let staged = StagedLibraryFile(
+            url: root.appendingPathComponent(".library-save-" + UUID().uuidString + ".partial"),
+            byteCount: data.count)
+        let files = FileManager.default
+        let original = try? files.attributesOfItem(atPath: libraryURL.path)
+        #if os(iOS)
+            let preserved: [FileAttributeKey] = [.posixPermissions, .protectionKey]
+        #else
+            let preserved: [FileAttributeKey] = [.posixPermissions]
+        #endif
+        var attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o600]
+        for key in preserved {
+            if let value = original?[key] { attributes[key] = value }
+        }
+        guard files.createFile(atPath: staged.url.path, contents: nil, attributes: attributes) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let file = try FileHandle(forWritingTo: staged.url)
+        defer { try? file.close() }
+        let blockSize = 1_048_576
+        for start in stride(from: data.startIndex, to: data.endIndex, by: blockSize) {
+            try checkWorkAllowed()
+            let end = start + min(blockSize, data.endIndex - start)
+            try file.write(contentsOf: data[start..<end])
+        }
+        try checkWorkAllowed()
+        try file.synchronize()
+        return staged
     }
 
     fileprivate func commit(_ prepared: PreparedSave, checkWorkAllowed: () throws -> Void) throws -> LibrarySnapshot {
@@ -144,9 +201,23 @@ public struct WorkspaceStore: Sendable {
             try FileManager.default.copyItem(at: libraryURL, to: backup)
         }
         try checkWorkAllowed()
-        try prepared.data.write(to: libraryURL, options: .atomic)
+        let byteCount: Int
+        switch prepared.payload {
+        case .encoded(let data):
+            try data.write(to: libraryURL, options: .atomic)
+            byteCount = data.count
+        case .staged(let file):
+            let failure = file.url.withUnsafeFileSystemRepresentation { source in
+                libraryURL.withUnsafeFileSystemRepresentation { destination in
+                    guard let source, let destination else { return EINVAL }
+                    return rename(source, destination) == 0 ? 0 : errno
+                }
+            }
+            guard failure == 0 else { throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO) }
+            byteCount = file.byteCount
+        }
         try? FileManager.default.removeItem(at: historyURL)
-        AnalysisMeasurement.current?.count("libraryBytesWritten", Int64(prepared.data.count))
+        AnalysisMeasurement.current?.count("libraryBytesWritten", Int64(byteCount))
         return prepared.compact
     }
     func metadataSnapshot(
@@ -657,7 +728,8 @@ public actor LibraryService {
                         return .journal(snapshot.preparingTrackLookup(), data)
                     }
                 }
-                return .full(try store.prepareSave(snapshot, sharedAnalysis: true, checkWorkAllowed: checkSave))
+                return .full(try store.prepareSave(
+                    snapshot, sharedAnalysis: true, stageWrite: true, checkWorkAllowed: checkSave))
             }
         }
         try checkCommit()

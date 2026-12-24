@@ -316,6 +316,7 @@ func preparationSaveYieldsToRegistrationAndKeepsEditOrder(largeJournal: Bool) as
     let initial = try await service.registerNativePlayback(
         analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
     let track = try #require(initial.track(for: item.source))
+    let libraryBeforeSave = try Data(contentsOf: store.libraryURL)
     if largeJournal {
         var history = Data(#"{"baseRevision":0,"events":[]}"#.utf8)
         history.append(Data(repeating: 0x20, count: 1024 * 1024))
@@ -345,6 +346,10 @@ func preparationSaveYieldsToRegistrationAndKeepsEditOrder(largeJournal: Bool) as
     }
     var attempts = encoded.stream.makeAsyncIterator()
     try #require(await attempts.next() == largeJournal)
+    let staged = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        .filter { $0.hasPrefix(".library-save-") }
+    #expect(staged.count == (largeJournal ? 1 : 0))
+    #expect(try Data(contentsOf: store.libraryURL) == libraryBeforeSave)
     let newer = Task { try await service.updatePreparation(trackID: track.id, preparation: second) }
 
     let other = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "grid-save-registration"),
@@ -367,6 +372,8 @@ func preparationSaveYieldsToRegistrationAndKeepsEditOrder(largeJournal: Bool) as
     #expect(latest.revision == firstSaved.revision + 1)
     #expect(latest.track(id: track.id)?.preparation == second)
     #expect(try store.load(includeWaveforms: false) == latest)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path)
+        .allSatisfy { !$0.hasPrefix(".library-save-") })
     let reopened = try store.load()
     #expect(reopened.events == [event])
     #expect(reopened.track(id: track.id)?.analysis.waveform == opening.analysis.waveform)
