@@ -2,6 +2,8 @@
 
 **24 December, manual analysis Resume (R1539-resume).** Build 431 reported no visible response while deck preparation ran. Its Resume handler returned requested even when the startup guard rejected it. Add visible wait reasons and a single cancellable retry, preserving the playback, power and thermal guards. Hide the idle iPad analysis row when the known download catalogue is fully deep analysed; restore it when new work appears.
 
+**24 December, three-mix waveform index.** The compact index kept three long mixes within 16 MiB and reused 57 of 60 requests in each rotation. All checked columns matched exactly. The worst repeat display gap grew in all four immediate-reply comparisons, so we archived the trial. All 64 private loads kept the playing deck sample-exact. [R1541](r1541-three-mix-waveform-index.md)
+
 **24 December, cover-origin load choice (R1538-cover).** Erik reproduced a rejected load on build 429 after opening the browser from that deck’s cover. Remove the separate cover-destination restriction. Preserve the tapped reference, suggestion target, and real playing/queued-deck protection. Seven focused offline cases passed (all four cover and stopped target combinations, both playing deck orders and queued-start protection). Physical acceptance is pending.
 
 **24 December, closed FX drawer input.** Seven drawer captures matched pixel for pixel. The first waveform appeared sooner in all four immediate comparisons. Cue and display results changed direction on recheck, so we archived the trial. All 48 private loads kept the playing deck sample-exact. [R1540](r1540-stable-effects-drawer.md)
