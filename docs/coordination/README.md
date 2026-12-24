@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, pending waveform views.** Blanking both pending waveforms increased main CPU to pending mount on the first load and slowest repeat in all four comparisons. Keep the waveform path. All 32 loads kept peer audio exact. [R1632](r1632-pending-waveform-attribution.md)
+
 **25 December, first Cue budget.** In 20 of 32 control loads, Cue was already late before the first host layout. The second layout took 0.78–2.32 ms of a 7.00–36.43 ms shortfall. Focus on the graph work before the pending deck mounts. [R1631](r1631-first-cue-budget.md)
 
 **25 December, overview cue flags.** Reusing labels shortened the slowest repeat asset wait by 0.48–0.70 ms in each pair. The first expanded Cue took longer in both orders. The patch stays archived. All 32 loads kept peer audio exact. [R1630](r1630-overview-cue-labels.md)

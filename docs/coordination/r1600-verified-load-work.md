@@ -64,6 +64,8 @@ The [R1628 trace](r1628-pre-dismissal-graph.md) resolves a separate synchronous 
 
 In the 32 latest matched control loads, 20 had already missed the Cue budget when the first layout started. The second layout took 0.78–2.32 ms, while the signal missed its budget by 7.00–36.43 ms. Prioritise the graph work before the pending mount. [R1631](r1631-first-cue-budget.md)
 
+Replacing both pending waveform views with same-size blank views increased main CPU to pending mount on the first load and slowest repeat in all four comparisons. Keep both waveform views and trace the browser and deck update around their mount. [R1632](r1632-pending-waveform-attribution.md)
+
 ## Next check
 
 1. Use the held Music reply to isolate the first Cue from source preparation. Trace the wait before and after first layout. Prioritise work that accounts for a substantial part of the missed frame. Revisit an archived change only when a new trace identifies what caused its regression. [R1628](r1628-pre-dismissal-graph.md)
