@@ -2,6 +2,8 @@
 
 **Browser performance.** Time Profiler put the partly open browser close to first layout at 20.58–23.89 ms. SwiftUI trace formatting accounted for 45 of 46 samples through the pending waveform setter in the earlier recording. Use Time Profiler with Cue signposts to identify avoidable layout work. [R1614](r1614-browser-profile-baseline.md) · [Comparison criteria](r1600-verified-load-work.md)
 
+**25 December, shared arrangement writes.** When one file write failed, the other three verified arrangements on the page still saved with automatic cues. The failed reply reopened after an offline restart. [R1616](r1616-independent-arrangement-saves.md)
+
 **25 December, ready waveform strips.** The probe found 131 complete window hits in 808 resize requests. Skipping index preparation lengthened the longest expanded-browser repeat display gap by 7.18–7.72 ms in both comparisons. Archive the guard. [R1615](r1615-ready-raster-window.md)
 
 **25 December, progressive waveform delivery.** With the Mac main actor held, eight previews from the private mix now produce one publication with the newest bins exact. Physical Cue response remains open. [R1613](r1613-waveform-preview-delivery.md)

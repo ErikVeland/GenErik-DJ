@@ -661,14 +661,25 @@ extension ReplicaModel {
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
         let payloads = retainedRhythm.merging(downloaded) { saved, _ in saved }
         addArrangementsAffectedByRhythm(delivered)
+        var firstArrangementSaveError: Error?
         for candidate in candidates {
             if let saved = recoveredVersions[candidate.id] {
                 let currentName = SharedTrackArrangement.recordName(for: candidate.analysis)
                 if saved == MusicalStructureAnalyzer.version || payloads[currentName] == nil { continue }
             }
-            _ = try await saveArrangement(for: candidate, replies: payloads, beforeLookup: false)
+            do {
+                _ = try await saveArrangement(for: candidate, replies: payloads, beforeLookup: false)
+            } catch {
+                try Task.checkCancellation()
+                guard !(error is CancellationError), canReadSharedAnalysis, version == musicLibraryCatalogVersion else {
+                    throw error
+                }
+                // Save the rest of this page before reporting the failed write.
+                firstArrangementSaveError = firstArrangementSaveError ?? error
+            }
         }
         try Task.checkCancellation()
+        if let firstArrangementSaveError { throw firstArrangementSaveError }
         guard lookupSucceeded, canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
         try await cloudFiles.run {
             Result { try JSONEncoder().encode(page.nextIndex).write(to: cursor, options: .atomic) }

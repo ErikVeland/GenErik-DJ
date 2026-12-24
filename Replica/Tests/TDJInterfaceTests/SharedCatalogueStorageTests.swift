@@ -51,6 +51,24 @@
         try store.save(baseline)
         let first = try ReplicaModel(root: store.root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
         first.musicLibraryCatalog = catalogue
+        let blocked = first.arrangementURL(verified.id)
+        let cursor = store.root.appendingPathComponent(".shared-analysis-offset-v1.json")
+        try files.createDirectory(at: blocked, withIntermediateDirectories: true)
+        let started = Date()
+        await #expect(throws: CocoaError.self) {
+            try await first.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+                sectionReplies.filter { names.contains($0.key) }
+            }
+        }
+        #expect(!files.fileExists(atPath: cursor.path))
+        #expect(first.sharedAnalysisRetryAt >= started.addingTimeInterval(300))
+        for track in baseline.tracks.dropFirst() {
+            let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: first.arrangementURL(track.id)))
+            #expect(saved.isUsable(for: track.analysis, context: .init(track: track)))
+            #expect(saved.automaticCues != nil)
+        }
+        try files.removeItem(at: blocked)
+        first.sharedAnalysisRetryAt = .distantPast
         try await first.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
             sectionReplies.filter { names.contains($0.key) }
         }
@@ -78,7 +96,6 @@
             try files.removeItem(at: CloudPreparationVault.arrangementURL(root: store.root, trackID: track.id))
         }
         let libraryBytes = try Data(contentsOf: store.libraryURL)
-        let cursor = store.root.appendingPathComponent(".shared-analysis-offset-v1.json")
         let cursorBeforeRecovery = try? Data(contentsOf: cursor)
         let recovered = try ReplicaModel(root: store.root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
         recovered.musicLibraryCatalog = catalogue
