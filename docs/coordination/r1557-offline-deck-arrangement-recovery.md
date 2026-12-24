@@ -39,3 +39,11 @@ Some recordings appear in more than one crate. This checks deck preparation afte
 The usual partly open browser replay loaded the authorised 64-minute R1235 mix four times with immediate Music replies and four times with 100 ms held replies. Each load restored the saved waveform, 168 sections and eight cues. The peer matched 2,120,704 stereo frames with zero stream faults. All eight early cues still exceeded 16.67 ms.
 
 `TestBuilds/r1557` holds the source patch, build digests, verified fixture inputs and replay logs. The repository check found the same ten historical broken links. The reported freeze, physical A10X acceptance and eight-hour set remain open.
+
+## Recheck with the build 433 browser source
+
+The Mac Release recheck used `f278cb914ce276336800c42fa9ba3171053974ca`. It includes the browser source recorded for build 433. Eight focused recovery tests and three browser tests passed. The private readback reproduced all 99 recordings, 1,131 sections, 737 generated cues and 203,264 exact peer frames.
+
+The mounted playlist replay stopped before the first load. It set the selected ID directly. The new browser opens playlist detail when the user selects a song, so the Load slider was absent. The first alternate configuration also failed because the test requires the gesture route for playlist loading and mounted headphone input. The mounted playlist replay still needs to select the song through the browser.
+
+The replay then used the Songs command route and scheduled the headphone cue through the model. Four immediate and four held loads restored the exact mix, 388,443 bins, 168 sections and eight cues. The peer matched 2,049,536 stereo frames with zero stream faults. All eight early cue changes exceeded 16.67 ms. These results cover the command route. The merged readback, both failed replay attempts and the two passing command runs are in `TestBuilds/r1557/merged`.
