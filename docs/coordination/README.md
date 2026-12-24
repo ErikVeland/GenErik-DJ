@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, cue recovery after dismissal.** All 4 ms cues had passed their response deadline before the first measured host layout. At 44 and 64 ms after release, every cue changed the next headphone signal within 16.67 ms. Four output threshold checks still ran late. [R1594](r1594-dismissal-cue-recovery.md)
+
 **25 December, Music export clock check.** A temporary export with a different frame count goes straight to full verification. The relink reached Ready 1.72 to 1.74 seconds sooner on the private mix. A warm load still checked the complete export, and both paths kept the saved waveform and playing deck exact. [R1593](r1593-export-clock-preflight.md)
 
 **24 December, journalled Music relinks.** The app saves both recording links together without rewriting the library when the journal has room. The private mix reached Ready 2.13 to 2.23 seconds sooner across both run orders. The waveform, saved edits and playing deck stayed exact. [R1592](r1592-journal-music-relinks.md)
