@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, browser dismissal in isolation.** The first headphone buffer missed 16.67 ms on all 16 native-list closes before deck A started loading. The partly open close took 13.04–23.50 ms to reach the first host layout after close returned. The peer loop stayed sample-exact. [R1639](r1639-isolated-browser-dismissal.md)
+
 **25 December, first Music export waveform.** The stereo decode took 240–438 ms less on the private 64-minute mix. Ready arrived 12–419 ms sooner. All 388,437 saved bins matched and the peer stayed sample-exact. [R1638](r1638-stereo-waveform-power-check.md)
 
 **25 December, native load publication.** A single preparing and selection update brought the first partly open Cue forward by 5.69–15.63 ms. The worst repeat display gap grew in both partly open pairs, and the slowest repeat reached transport later in all four pairs. The candidate stays archived. [R1637](r1637-native-load-presentation.md)

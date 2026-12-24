@@ -67,6 +67,8 @@ In the 32 latest matched control loads, 20 had already missed the Cue budget whe
 
 Replacing both pending waveform views with same-size blank views increased main CPU to pending mount on the first load and slowest repeat in all four comparisons. Keep both waveform views and trace the browser and deck update around their mount. [R1632](r1632-pending-waveform-attribution.md)
 
+The dismissal-only replay reproduced late headphone output before deck A began loading. The partly open browser still spent 13.04–23.50 ms from close return to first layout. Use the isolated close to check for a reduction in that work, then verify the whole Load gesture. [R1639](r1639-isolated-browser-dismissal.md)
+
 ## Next check
 
 1. Use the held Music reply to isolate the first Cue from source preparation. Trace the wait before and after first layout. Prioritise work that accounts for a substantial part of the missed frame. Revisit an archived change only when a new trace identifies what caused its regression. [R1628](r1628-pre-dismissal-graph.md)
