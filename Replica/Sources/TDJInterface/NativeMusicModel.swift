@@ -42,7 +42,11 @@ import TDJCore
         analysisCatalogVersion = catalogVersion
     }
 
-    let projection = BackgroundFileWork(label: "org.generikdj.native-music-index")
+    /**
+     * Keeps fallback load lookups independent of catalogue and coverage scans.
+     */
+    let loadLookup = BackgroundFileWork(label: "org.generikdj.native-music-load-lookup")
+    let analysisProjection = BackgroundFileWork(label: "org.generikdj.native-music-analysis-index")
     let files = BackgroundFileWork(label: "org.generikdj.native-music-files")
     var waveformIndexes = WaveformIndexes.shared
     // Keep saved sections in write order. A deck can read them while other library files are busy.
@@ -397,7 +401,7 @@ extension ReplicaModel {
         }
         let queue = NativeMusicAnalysisQueue(
             catalog: musicLibraryCatalog ?? .init(items: [], playlists: []), tracks: library.tracks,
-            loaded: priorityTracks, mediaDirectory: store.mediaDirectory, worker: state.projection,
+            loaded: priorityTracks, mediaDirectory: store.mediaDirectory, worker: state.analysisProjection,
             includeDeep: AnalysisExecution.supportsAcceleration && !state.backgrounded)
         state.resumeAnalysis(catalogVersion: version)
         libraryAnalysisOwner = token
@@ -847,7 +851,7 @@ extension ReplicaModel {
             return (updated, .fresh)
         case .native(let item, let known):
             var track = known.flatMap { library.track(id: $0.id) }
-            if track == nil { track = await preparedNativeTrack(item) }
+            if track == nil { track = await preparedNativeTrack(item, worker: nativeMusic.analysisProjection) }
             lookup?.finish()
             if let track, CloudPreparationArchive.hasAudioIdentity(track), !track.needsCurrentLibraryAnalysis {
                 let prepared = try await prepareLibraryWaveform(track, item: item)
@@ -860,7 +864,9 @@ extension ReplicaModel {
                     url: prepared.url, musicLibrary: prepared.metadata, sourceChanged: needsFullSource,
                     configuration: self.analysisConfiguration)
                 self.adoptLibrary(snapshot)
-                guard let updated = await self.preparedNativeTrack(item) else { throw MusicLibraryError.missingAudio }
+                guard let updated = await self.preparedNativeTrack(item, worker: nativeMusic.analysisProjection) else {
+                    throw MusicLibraryError.missingAudio
+                }
                 let ready = try await self.prepareLibraryWaveform(updated, item: item)
                 return (ready, reusedTraktor ? .init(reusing: ready) : .fresh)
             }
@@ -943,9 +949,9 @@ extension ReplicaModel {
         while !nativeMusic.loads.isEmpty { for task in Array(nativeMusic.loads.values) { await task.value } }
     }
 
-    func preparedNativeTrack(_ item: MusicLibraryItem) async -> Track? {
+    private func preparedNativeTrack(_ item: MusicLibraryItem, worker: BackgroundFileWork) async -> Track? {
         let source = libraryReadSource()
-        return await nativeMusic.projection.run {
+        return await worker.run {
             source.withValue { $0.track(for: item.source) }
         }
     }
@@ -1120,14 +1126,14 @@ extension ReplicaModel {
                         opening: opening, libraryPresentation: libraryPresentation, recalling: recalling)
                 } else if item.isOnDevice {
                     try await withNativeAudio(item) { prepared in
-                        var track = await self.preparedNativeTrack(item)
+                        var track = await self.preparedNativeTrack(item, worker: state.loadLookup)
                         if recalling, track?.id != recalledTrackID { throw TransportError.nativeSourceChanged }
                         if track == nil {
                             self.adoptLibrary(
                                 try await self.service.analyzeNativeMusic(
                                     url: prepared.url, musicLibrary: prepared.metadata,
                                     preservePreparationFor: Set(self.loaded.values), quickLoad: true))
-                            track = await self.preparedNativeTrack(item)
+                            track = await self.preparedNativeTrack(item, worker: state.loadLookup)
                         }
                         try Task.checkCancellation()
                         guard state.loadOwners[deck] == token, let track else { throw CancellationError() }
@@ -1144,7 +1150,7 @@ extension ReplicaModel {
                                 try await self.service.analyzeNativeMusic(
                                     url: prepared.url, musicLibrary: prepared.metadata,
                                     preservePreparationFor: Set(self.loaded.values), quickLoad: true))
-                            guard let replacement = await self.preparedNativeTrack(item) else {
+                            guard let replacement = await self.preparedNativeTrack(item, worker: state.loadLookup) else {
                                 throw TransportError.stale
                             }
                             try await self.loadOwnedNativeTrack(
@@ -1152,7 +1158,8 @@ extension ReplicaModel {
                                 token: token, libraryPresentation: libraryPresentation, recalling: recalling)
                         }
                     }
-                } else if !recalling, let track = await preparedNativeTrack(item), track.nativeLibraryOnly != true {
+                } else if !recalling, let track = await preparedNativeTrack(item, worker: state.loadLookup),
+                          track.nativeLibraryOnly != true {
                     try Task.checkCancellation()
                     guard state.loadOwners[deck] == token else { throw CancellationError() }
                     try await loadOwnedNativeTrack(

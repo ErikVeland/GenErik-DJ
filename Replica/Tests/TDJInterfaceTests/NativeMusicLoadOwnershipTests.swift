@@ -264,13 +264,66 @@ import Testing
     model.loadNativeMusic(provider.item, deck: .b)
     await model.flushWrites()
     #expect(model.playback.core.snapshot()?.b.phase == .ready)
-    #expect(provider.preparedURLs.count == 1)
-    #expect(provider.preparedURLs.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
-    #expect(
-        try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy { !$0.hasPrefix(".native-source-") })
+    #expect(model.performanceHealth.report.nativeLoads.count == 1)
+    let loadSource = try #require(provider.preparedURLs.first)
+    #expect(!FileManager.default.fileExists(atPath: loadSource.path))
     model.pressPlay(deck: .b)
     await model.flushTransportRequests()
     #expect(model.playback.core.renderOffline(frames: 1024).left.contains { $0 != 0 })
+    await model.finishForShutdown()
+    #expect(provider.preparedURLs.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+    #expect(
+        try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy { !$0.hasPrefix(".native-source-") })
+}
+
+@Test @MainActor func fallbackNativeLoadCompletesWhileAnalysisProjectionIsBusy() async throws {
+    let (model, provider, root, managed) = try await nativeOwnershipFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let native = try #require(model.preparedTrack(for: provider.item))
+    provider.held = false
+    provider.temporary = true
+    model.load(trackID: managed, deck: .a)
+    await model.flushWrites()
+    model.pressPlay(deck: .a)
+    await model.flushTransportRequests()
+    _ = model.playback.core.renderOffline(frames: 512)
+    let peer = try #require(model.playback.core.snapshot()?.a)
+    #expect(peer.phase == .playing)
+
+    let entered = AsyncStream<Void>.makeStream()
+    let gate = DispatchSemaphore(value: 0)
+    let held = Task {
+        await model.nativeMusic.analysisProjection.run {
+            entered.continuation.yield(())
+            gate.wait()
+        }
+    }
+    for await _ in entered.stream { break }
+    var releasedByWatchdog = false
+    let watchdog = Task {
+        do {
+            try await Task.sleep(for: .seconds(5))
+            releasedByWatchdog = true
+            gate.signal()
+        } catch {}
+    }
+    defer {
+        watchdog.cancel()
+        gate.signal()
+    }
+
+    model.loadNativeMusic(provider.item, deck: .b)
+    await model.flushNativeMusicLoads()
+    #expect(!releasedByWatchdog)
+    #expect(provider.preparedURLs.count == 1)
+    #expect(model.loaded[.b] == native.id)
+    #expect(model.playback.core.snapshot()?.b.phase == .ready)
+    #expect(model.playback.core.snapshot()?.a.generation == peer.generation)
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+
+    watchdog.cancel()
+    gate.signal()
+    await held.value
     await model.finishForShutdown()
 }
 
@@ -283,7 +336,7 @@ import Testing
     let entered = AsyncStream<Void>.makeStream()
     let gate = DispatchSemaphore(value: 0)
     let held = Task {
-        await model.nativeMusic.projection.run {
+        await model.nativeMusic.loadLookup.run {
             entered.continuation.yield(())
             gate.wait()
         }

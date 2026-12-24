@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, fallback Music lookup isolation.** A lookup queued behind the real analysis coverage scan waited 2.35 to 2.68 seconds on Mac. On the separate worker it started within 0.085 ms in all 16 pairs. The private fallback reached Ready with analysis held and kept the looping deck sample-exact. All eight direct replays also kept the peer exact. [R1542](r1542-isolate-native-load-lookup.md)
+
 **24 December, manual analysis Resume (R1539-resume).** Build 431 reported no visible response while deck preparation ran. Its Resume handler returned requested even when the startup guard rejected it. Add visible wait reasons and a single cancellable retry, preserving the playback, power and thermal guards. Hide the idle iPad analysis row when the known download catalogue is fully deep analysed; restore it when new work appears. Build 432 installed and launched; all four focused ARM64 Release host regressions passed. Physical iPad acceptance remains open.
 
 **24 December, three-mix waveform index.** The compact index kept three long mixes within 16 MiB and reused 57 of 60 requests in each rotation. All checked columns matched exactly. The worst repeat display gap grew in all four immediate-reply comparisons, so we archived the trial. All 64 private loads kept the playing deck sample-exact. [R1541](r1541-three-mix-waveform-index.md)

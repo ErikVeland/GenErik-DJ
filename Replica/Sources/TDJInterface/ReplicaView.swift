@@ -1758,7 +1758,7 @@ extension ReplicaView {
                 guard analysisCoverageKey != nil else { return }
                 let source = model.libraryReadSource()
                 let catalog = model.musicLibraryCatalog
-                let updated = await model.nativeMusic.projection.run {
+                let updated = await model.nativeMusic.analysisProjection.run {
                     source.withValue { LibraryAnalysisCoverage($0.tracks, catalog: catalog) }
                 }
                 if !Task.isCancelled { savedAnalysisCoverage = updated }
