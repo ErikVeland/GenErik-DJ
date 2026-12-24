@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, identical browser panel writes.** The trial suppressed all six redundant notifications in the open and closed checks. The worst repeat display gap grew in all four immediate-reply pairs. We archived the trial. All 48 loads kept the playing deck sample-exact. [R1535](r1535-equal-browser-panel-state.md)
+
 **24 December, zoom observation and first layout.** SwiftUI graph updates appeared in 206 of 213 running samples before pending mount on immediate replies. Deck-local zoom passed its observation checks. Both held-reply rechecks delayed the slowest repeat cue, so we archived the trial. All 48 loads kept the playing deck sample-exact. [R1534](r1534-deck-zoom-observation.md)
 
 **24 December, waveform renderer and opening wait.** With immediate Music replies, the main thread ran for 93–100% of the measured handoff in both renderer modes. Stationary rendering also showed a later surface wait. All 32 profiled loads kept the playing deck sample-exact, and all early cues exceeded the limit. [R1533](r1533-renderer-surface-waits.md)
