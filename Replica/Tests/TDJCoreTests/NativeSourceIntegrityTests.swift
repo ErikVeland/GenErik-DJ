@@ -16,7 +16,8 @@ private func nativeIntegrityAudio(_ url: URL, sample: Float, frames: AVAudioFram
     file = nil
 }
 
-@Test(arguments: [false, true]) func nativeSourceMustMatchAnalysisBeforeCreatingOrReusingPCMCache(cached: Bool) throws {
+@Test(arguments: [false, true], [false, true])
+func nativeSourceMustMatchAnalysisBeforeCreatingOrReusingPCMCache(cached: Bool, streamed: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
@@ -28,7 +29,9 @@ private func nativeIntegrityAudio(_ url: URL, sample: Float, frames: AVAudioFram
     let track = try Track(title: "Source A", mediaFilename: "not-copied.caf", analysis: analysis)
     #expect(try AudioAnalyzer.sha256(url: b) != track.id)
     if cached { _ = try PCMCache.prepare(track: track, store: store, sourceURL: a) }
-    #expect(throws: TransportError.self) { _ = try PCMCache.prepare(track: track, store: store, sourceURL: b) }
+    await #expect(throws: TransportError.nativeSourceChanged) {
+        _ = try await PCMCache.prepareAsync(track: track, store: store, streamed: streamed, sourceURL: b)
+    }
 }
 
 @Test func structurePCMRequiresTheExactAudioSource() async throws {

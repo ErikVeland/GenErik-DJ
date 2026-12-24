@@ -30,7 +30,8 @@ private func openingFixture() -> URL {
     return root.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
 }
 
-@Test(.timeLimit(.minutes(1))) func streamedSourceOpensWhileTheWaveformCacheWorkerIsBusy() async throws {
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func streamedSourceOpensWhileTheWaveformCacheWorkerIsBusy(usesNativeSource: Bool) async throws {
     enum HeldCacheWrite: Error { case released, expired }
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -63,9 +64,11 @@ private func openingFixture() -> URL {
     defer { release.signal() }
     var arrival = entered.stream.makeAsyncIterator()
     try #require(await arrival.next() != nil)
-    let asset = try await PCMCache.prepareAsync(track: track, store: store, streamed: true)
+    let asset = try await PCMCache.prepareAsync(
+        track: track, store: store, streamed: true, sourceURL: usesNativeSource ? source : nil)
     release.signal()
     #expect(asset.isStreamed && asset.frames == 705_600)
+    #expect(!FileManager.default.fileExists(atPath: PCMCache.Identity(track).url(in: store).path))
     #expect(await writer.value)
 }
 

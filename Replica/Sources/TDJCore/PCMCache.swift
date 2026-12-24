@@ -53,14 +53,22 @@ public enum PCMCache {
 
     private static let cacheWorker = AnalysisWorker(label: "org.generikdj.playback-cache")
     private static let localStreamWorker = AnalysisWorker(label: "org.generikdj.playback-open", qos: .userInitiated)
+    private static let nativeStreamWorker = AnalysisWorker(label: "org.generikdj.native-playback-open")
 
-    /// Local streamed opens use a separate serial queue from whole-file cache writes and source verification.
+    /**
+     * Opens streamed sources independently of whole-file cache writes.
+     */
     public static func prepareAsync(
         track: Track, store: WorkspaceStore, streamed: Bool = false, outputSampleRate: Double = 48000,
         maximumOutputFrames: UInt32 = 4096, sourceURL: URL? = nil, compactPool: Bool = false,
         checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
     ) async throws -> PCMAsset {
-        let worker = streamed && sourceURL == nil ? localStreamWorker : cacheWorker
+        let worker: AnalysisWorker
+        if streamed {
+            worker = sourceURL == nil ? localStreamWorker : nativeStreamWorker
+        } else {
+            worker = cacheWorker
+        }
         for attempt in 0..<40 {
             do {
                 return try await worker.run { check in

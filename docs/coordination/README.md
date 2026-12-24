@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, streamed Music fallback.** The private Mac replay reached Ready in 168–181 ms with the PCM writer still held. The baseline took about 1.67 seconds. With an actual cache write, Ready took 178–180 ms, down from 314–370 ms. All eight comparisons kept the looping deck sample-exact. [R1549](r1549-streamed-fallback-worker.md)
+
 **24 December, fallback Music file access.** A fallback load issued its request within 0.44 ms while the 7,208-entry catalogue write ran. The baseline waited 97 to 105 ms. Both patched loads also reached Ready with the general file worker held. All eight comparison loads kept the looping deck sample-exact. [R1548](r1548-fallback-music-file-access.md)
 
 **24 December, Music export cleanup.** The private replay reproduced a failed deck load when queued cleanup removed its new export. After the fix, all three runs cleared the interrupted files, loaded the new export and kept the looping deck sample-exact. [R1547](r1547-protect-active-music-exports.md)
