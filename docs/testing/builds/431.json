@@ -10,7 +10,7 @@
   "build": 431,
   "app": "TestBuilds/ipad/431/GenErikDJ.app",
   "appSHA256": "37f2074bb83bed58a8e496ec9a385ce99068653ce950eb0494e817bddfc7cde8",
-  "state": "installed",
+  "state": "testing",
   "createdUTC": "2026-12-24T02:08:23.064295+00:00",
   "debugSymbols": {
     "path": "TestBuilds/ipad/431/GenErikDJ.app.dSYM",
@@ -20,5 +20,6 @@
     }
   },
   "installedUTC": "2026-12-24T02:09:09.573575+00:00",
-  "launchVerification": "Installed successfully. SpringBoard console at 12:11:23 Brisbane reported Profile Needs Network Validation (Requires Network Validation) during a time-matched launch. Existing certificate active; new device-specific profile active. User advised to try another internet connection. Physical acceptance pending."
+  "launchVerification": "Installed successfully. SpringBoard console at 12:11:23 Brisbane reported Profile Needs Network Validation (Requires Network Validation) during a time-matched launch. Existing certificate active; new device-specific profile active. User advised to try another internet connection. Physical acceptance pending. Restart alone did not resolve. Erik connected the iPad to his Duo hotspot and devicectl accepted launch at 12:15 Brisbane. Physical gameplay acceptance remains pending.",
+  "launchedUTC": "2026-12-24T02:15:51Z"
 }
