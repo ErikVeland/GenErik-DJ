@@ -198,7 +198,7 @@ extension ReplicaModel {
     }
 
     func prepareLibraryArrangement(
-        track: Track, source: URL?, useSavedSharedReply: @escaping () -> Bool = {
+        track: Track, source: URL?, allowMusicExport: Bool = false, useSavedSharedReply: @escaping () -> Bool = {
             UserDefaults.standard.bool(forKey: ReplicaModel.useGlobalAnalysisKey)
         }
     ) async throws -> ArrangementCache? {
@@ -237,7 +237,8 @@ extension ReplicaModel {
             let directory = MusicTemporaryDirectory.source.url(in: store.root)
             let pcm = directory.appendingPathComponent("structure.pcm")
             let result = await withStructurePCM(
-                source: source, pcm: pcm, matching: analysis, context: context, files: files)
+                source: source, pcm: pcm, matching: analysis, context: context, files: files,
+                allowMusicExport: allowMusicExport)
             switch result {
             case .ready(let arrangement): value = arrangement
             case .failed(let message): throw CoreError.invalidAudio(message)
@@ -268,7 +269,7 @@ extension ReplicaModel {
 
     private func withStructurePCM(
         source: URL, pcm: URL, matching analysis: AudioAnalysis, context: MusicalStructureContext,
-        files: BackgroundFileWork
+        files: BackgroundFileWork, allowMusicExport: Bool
     ) async -> ArrangementPreparationResult {
         let directory = pcm.deletingLastPathComponent()
         let result: ArrangementPreparationResult
@@ -279,7 +280,15 @@ extension ReplicaModel {
             do {
                 let span = AnalysisMeasurement.begin("structurePCM")
                 defer { span?.finish() }
-                try await PCMCache.writeStructurePCM(source: source, destination: pcm, matching: analysis)
+                do {
+                    try await PCMCache.writeStructurePCM(source: source, destination: pcm, matching: analysis)
+                } catch TransportError.nativeSourceChanged where allowMusicExport && source.isFileURL {
+                    // The saved identity can belong to Music's lossless export of this file.
+                    try Task.checkCancellation()
+                    let export = directory.appendingPathComponent("source.caf")
+                    try await MusicLibraryAudio.decodeAsset(url: source, destination: export)
+                    try await PCMCache.writeStructurePCM(source: export, destination: pcm, matching: analysis)
+                }
             }
             do {
                 let span = AnalysisMeasurement.begin("structureAnalysis")

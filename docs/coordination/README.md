@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, exact Music section recovery.** Idle preparation reopened 17 sections and eight automatic cues from the verified export of an authorised MP3. It kept the saved cue loop and preparation. A crossed file produced no arrangement. Waveform, playback and shared-rhythm checks passed. [R1568](r1568-native-structure-export.md)
+
 **24 December, exact Music waveform recovery.** Idle matching restored all 21,985 saved waveform bins from the Music export of an authorised MP3. It kept the grid, key, deep rhythm and cues. A crossed recording left the cache untouched. The R1235 playback and shared rhythm checks also passed. [R1567](r1567-waveform-export-recovery.md)
 
 **24 December, clipped native catalogue.** Hiding the mounted list brought forward the slowest repeat cue in all six timed Mac pairs. The first held-reply cue took longer in all four pairs, so the trial is archived. All 56 private mix loads kept the peer audio exact. [R1566](r1566-clipped-native-catalogue.md)

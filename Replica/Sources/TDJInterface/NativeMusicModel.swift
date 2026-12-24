@@ -958,7 +958,8 @@ extension ReplicaModel {
             return try await withNativeAudio(item) { prepared in
                 guard
                     let arrangement = try await self.prepareLibraryArrangement(
-                        track: track, source: prepared.url, useSavedSharedReply: useSavedSharedReply)
+                        track: track, source: prepared.url, allowMusicExport: !prepared.temporary,
+                        useSavedSharedReply: useSavedSharedReply)
                 else { throw MusicLibraryError.missingAudio }
                 return arrangement
             }

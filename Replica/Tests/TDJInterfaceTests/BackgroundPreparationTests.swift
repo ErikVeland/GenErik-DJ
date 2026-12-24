@@ -770,6 +770,72 @@ private struct SavedMusicWaveformExportFixture: Decodable {
     let savedPerformance = try JSONDecoder().decode(PerformancePreparation.self, from: Data(contentsOf: performanceURL))
     #expect(savedPerformance.cues[track.id] == [0: cue])
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_SAVED_STRUCTURE_EXPORT_FIXTURE"] != nil))
+@MainActor func libraryPreparesSectionsFromExactMusicExport() async throws {
+    let fixturePath = try #require(ProcessInfo.processInfo.environment["TDJ_SAVED_STRUCTURE_EXPORT_FIXTURE"])
+    let fixture = try JSONDecoder().decode(SavedMusicWaveformExportFixture.self,
+        from: Data(contentsOf: URL(fileURLWithPath: fixturePath)))
+    let archive = try WorkspaceStore(root: fixture.workspace)
+    let track = try #require(try archive.load().track(id: fixture.trackID))
+    try #require(!track.analysis.waveform.isEmpty && track.analysis.deepBeatAnalysis != nil)
+    try #require(!track.needsCurrentLibraryAnalysis)
+    let source = try #require(track.musicLibrarySources?.first)
+
+    for (url, isExact) in [(fixture.crossedSource, false), (fixture.source, true)] {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try WorkspaceStore(root: root)
+        var snapshot = LibrarySnapshot()
+        snapshot.tracks = [track]
+        let baseline = try store.save(snapshot)
+        let cue = PerformanceCue(frame: 1_024, loopEnd: 2_048)
+        var performance = PerformancePreparation()
+        performance.cues[track.id] = [0: cue]
+        let performanceURL = root.appendingPathComponent("performance.json")
+        try JSONEncoder().encode(performance).write(to: performanceURL)
+
+        let item = MusicLibraryItem(source: source, title: track.title, artist: track.artist,
+                                    duration: track.analysis.duration, assetURL: url, availability: .available)
+        let provider = ClockMusicLibrary([item])
+        let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true),
+                                     musicLibraryProvider: provider, automaticTraktorSources: [])
+        model.updateLibraryAnalysisConditions(.init(externalPower: true, thermalState: .nominal))
+        model.musicLibraryCatalog = provider.snapshot
+        model.nativeMusic.wanted = true
+        model.startNativeMusicAnalysis(useSavedSharedReply: { false })
+        await model.flushNativeMusicAnalysis()
+
+        #expect(provider.preparations == 1)
+        #expect(try store.load(includeWaveforms: false) == baseline)
+        #expect(model.performance.cues[track.id] == [0: cue])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy { !$0.hasPrefix(".native-source-") })
+        let cache = await model.currentLibraryArrangement(track)
+        #expect(FileManager.default.fileExists(atPath: model.arrangementURL(track.id).path) == isExact)
+        await model.finishForShutdown()
+
+        if isExact {
+            let saved = try #require(cache)
+            #expect(!saved.arrangement.sections.isEmpty)
+            #expect(saved.arrangement.isValid(fileEnd: Double(track.analysis.frameCount)))
+            let cues = try #require(saved.automaticCues)
+            #expect(!cues.isEmpty)
+            #expect(cues.values.allSatisfy { $0.fits(before: Double(track.analysis.frameCount)) })
+            let offline = ClockMusicLibrary([])
+            let reopened = try ReplicaModel(root: root, playback: PlaybackController(offline: true),
+                                            musicLibraryProvider: offline, automaticTraktorSources: [])
+            let reopenedCache = try #require(await reopened.currentLibraryArrangement(track))
+            #expect(reopenedCache.arrangement == saved.arrangement)
+            #expect(reopenedCache.automaticCues == cues)
+            #expect(reopened.performance.cues[track.id] == [0: cue])
+            #expect(offline.preparations == 0)
+            print("Exact Music export restored sections=\(saved.arrangement.sections.count) cues=\(cues.count)")
+            await reopened.finishForShutdown()
+        } else {
+            #expect(cache == nil)
+        }
+    }
+}
 #endif
 
 @Test(arguments: [false, true], [false, true]) @MainActor
