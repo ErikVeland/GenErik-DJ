@@ -5,7 +5,14 @@
   "developerAccess": true,
   "uncommittedAppChanges": "",
   "checks": "Fresh device-specific profile; runtime framework and strict signing checks passed. Same executable UUID as build 430.",
-  "feedback": [],
+  "feedback": [
+    {
+      "reportedUTC": "2026-12-24T02:17:10Z",
+      "report": "Resume on analysis did not visibly respond. Also requested hide the complete and idle analysis row to recover deck space.",
+      "fixCommit": "c41be2ecb",
+      "nextBuild": 432
+    }
+  ],
   "resignedFrom": 430,
   "build": 431,
   "app": "TestBuilds/ipad/431/GenErikDJ.app",

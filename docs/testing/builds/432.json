@@ -1,0 +1,26 @@
+{
+  "notes": "Queue Resume requests safely with explicit wait reasons and live progress; hide idle analysis row once all downloaded tracks are fully deep analysed. Includes cover-load fix and R1540 documentation.",
+  "sourceCommit": "308513804ac9988f5dbc27d75985d836f56cac6c",
+  "sourceSHA256": "bac14ee8472b11f86f9327ed0bbb0565992dcca02d09f4e7ce28975906721551",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 111.65,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-432.log",
+  "build": 432,
+  "app": "TestBuilds/ipad/432/GenErikDJ.app",
+  "appSHA256": "7ccc83fbf84c4dbe600fb2ae43976d9df8399da0f84a2f1ecb3f81c933d895be",
+  "state": "testing",
+  "createdUTC": "2026-12-24T02:24:40.393825+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/432/GenErikDJ.app.dSYM",
+    "sha256": "17d7bfb11e69a04c001a518bf95c9791f2c9d423be00d65a955204aa47484907",
+    "uuids": {
+      "arm64": "29450122-396C-3577-AAC6-B858F785279D"
+    }
+  },
+  "installedUTC": "2026-12-24T02:24:55.226966+00:00",
+  "launchedUTC": "2026-12-24T02:24:55.686615+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
