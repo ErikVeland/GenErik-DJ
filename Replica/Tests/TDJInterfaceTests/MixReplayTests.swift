@@ -543,7 +543,7 @@ private final class ReplayRead: @unchecked Sendable {
     }
 
     @MainActor private func clickReplayBrowserRow(
-        window: NSWindow, index: Int, count: Int, leadingInset: Double? = nil
+        window: NSWindow, index: Int, count: Int, restoredSong: Bool = false
     ) async throws {
         let host = try #require(window.contentView)
         let rowHeight = LibraryBrowserRowWindow.rowHeight
@@ -555,7 +555,10 @@ private final class ReplayRead: @unchecked Sendable {
                 let height = document.bounds.height
                 let viewport = scroll.contentView.bounds.size
                 listGeometry.append("rows=\(table?.numberOfRows ?? 0) height=\(height) viewport=\(viewport)")
-                let matches = table.map { $0.numberOfRows == count } ?? (abs(height - Double(count) * rowHeight) < 1)
+                let expectedHeight = Double(count) * rowHeight
+                // Lazy song rows report an estimate until they enter the viewport.
+                let matches = table.map { $0.numberOfRows == count }
+                    ?? (restoredSong ? abs(height - expectedHeight) < expectedHeight / 4 : abs(height - expectedHeight) < 1)
                 if matches && viewport.width > 0 && viewport.height > 0 {
                     return scroll
                 }
@@ -579,13 +582,21 @@ private final class ReplayRead: @unchecked Sendable {
         let scroll = try #require(mountedList, "The replay list must be mounted before it selects a row.")
         let document = try #require(scroll.documentView)
         let clip = scroll.contentView
+        if restoredSong {
+            let visible = scroll.documentVisibleRect
+            if let table = document as? NSTableView {
+                try #require(table.row(at: CGPoint(x: visible.midX, y: visible.minY + rowHeight / 2)) == index)
+            }
+            try clickReplayBrowser(window: window, point: document.convert(
+                CGPoint(x: visible.minX + 32, y: visible.minY + rowHeight / 2), to: nil))
+            return
+        }
         let rowCentre = (document as? NSTableView)?.rect(ofRow: index).midY ?? (Double(index) + 0.5) * rowHeight
         let offset = min(max(0, rowCentre - clip.bounds.height / 2), max(0, document.bounds.height - clip.bounds.height))
         clip.scroll(to: CGPoint(x: clip.bounds.minX, y: offset))
         scroll.reflectScrolledClipView(clip)
         host.layoutSubtreeIfNeeded()
-        let x = leadingInset.map { clip.bounds.minX + min($0, clip.bounds.width / 2) } ?? clip.bounds.midX
-        try clickReplayBrowser(window: window, point: document.convert(CGPoint(x: x, y: rowCentre), to: nil))
+        try clickReplayBrowser(window: window, point: document.convert(CGPoint(x: clip.bounds.midX, y: rowCentre), to: nil))
     }
 
     @MainActor private func openReplayPlaylist(
@@ -599,12 +610,14 @@ private final class ReplayRead: @unchecked Sendable {
         let groups = try await LibraryGroupProjection.build(source: projection.groupSource, search: "").groups
         let index = try #require(groups.firstIndex { $0.id == "music:" + playlist.id })
         let songIndex = try #require(projection.entries.firstIndex { $0.nativeItem?.id == item.id })
+        let songID = projection.entries[songIndex].id
+        model.playlistScrollHistory.remember(songID, in: "music:" + playlist.id)
 
         // The second rail button sits below the search bar and Songs button.
         try clickReplayBrowser(window: window, point: CGPoint(x: 32, y: browserHeight - 56 - 14 - 60 - 23))
         try await clickReplayBrowserRow(window: window, index: index, count: groups.count)
         print("Replay playlist selected groups=\(groups.count) entries=\(projection.entries.count) index=\(index)")
-        return (projection.entries[songIndex].id, songIndex, projection.entries.count)
+        return (songID, songIndex, projection.entries.count)
     }
 
     @MainActor private struct ReplayLoadSlider {
@@ -3179,7 +3192,7 @@ private enum ReplayBrowserStart: String {
                     if let playlistRow, let window {
                         // Enter from the artwork so the row's separate Load menu cannot take the click.
                         try await clickReplayBrowserRow(
-                            window: window, index: playlistRow.index, count: playlistRow.count, leadingInset: 32)
+                            window: window, index: playlistRow.index, count: playlistRow.count, restoredSong: true)
                         try #require(model.selectedTrackID == playlistRow.id)
                         print("Replay playlist song selected load=\(ordinal) index=\(playlistRow.index)")
                     } else {
