@@ -34,7 +34,8 @@ public struct VerifiedMusicExport: Sendable {
     }
 
     static func analyse(
-        url: URL, temporaryDirectory: URL, checkCancellation: @Sendable () throws -> Void
+        url: URL, temporaryDirectory: URL, savedWaveform: (String) throws -> AudioAnalysis? = { _ in nil },
+        checkCancellation: @Sendable () throws -> Void
     ) throws -> (AudioAnalysis, VerifiedMusicExport?) {
         try checkCancellation()
         let source = url.standardizedFileURL
@@ -42,7 +43,8 @@ public struct VerifiedMusicExport: Sendable {
             source.deletingLastPathComponent().path == temporaryDirectory.standardizedFileURL.path,
             let (file, stamp) = openReadOnly(source, in: temporaryDirectory)
         else { return (try AudioAnalyzer.waveformOnly(url: url, checkCancellation: checkCancellation), nil) }
-        let analysis = try AudioAnalyzer.waveformOnly(url: source, sourceFile: file, checkCancellation: checkCancellation)
+        let analysis = try AudioAnalyzer.waveformOnly(
+            url: source, sourceFile: file, savedWaveform: savedWaveform, checkCancellation: checkCancellation)
         let verified = Self(url: source, file: file, stamp: stamp, identity: AnalysisAudioIdentity(analysis))
         try verified.checkUnchanged()
         return (analysis, verified)

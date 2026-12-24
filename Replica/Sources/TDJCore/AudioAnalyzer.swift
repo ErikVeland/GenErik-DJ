@@ -263,7 +263,8 @@ public enum AudioAnalyzer {
     }
 
     static func waveformOnly(
-        url: URL, sourceFile: FileHandle?, checkCancellation: @Sendable () throws -> Void
+        url: URL, sourceFile: FileHandle?, savedWaveform: (String) throws -> AudioAnalysis? = { _ in nil },
+        checkCancellation: @Sendable () throws -> Void
     ) throws -> AudioAnalysis {
         let before = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         AnalysisMeasurement.current?.update { $0.sourceSizeBytes = before.fileSize }
@@ -273,8 +274,14 @@ public enum AudioAnalyzer {
         } else {
             hash = try sha256(url: url, checkCancellation: checkCancellation)
         }
-        let decoded = try decode(
-            url: url, waveformFramesPerBin: nil, analyzeMusic: false, checkCancellation: checkCancellation)
+        let decoded: DecodedAudio
+        if let saved = try savedWaveform(hash), let reused = try matchingPCMExportWaveform(saved, hash: hash, url: url) {
+            decoded = reused
+            AnalysisMeasurement.current?.cacheHit("savedExportWaveform")
+        } else {
+            decoded = try decode(
+                url: url, waveformFramesPerBin: nil, analyzeMusic: false, checkCancellation: checkCancellation)
+        }
         try checkUnchanged(url: url, before: before)
         var result = AudioAnalysis(
             implementation: "Waveform-only import; original TDJ preparation is retained separately.",
@@ -286,6 +293,25 @@ public enum AudioAnalyzer {
         try checkCancellation()
         AnalysisMeasurement.current?.capture(result)
         return result
+    }
+
+    /**
+     * Reuses complete bins when the checked PCM export has the saved decoder dimensions.
+     */
+    private static func matchingPCMExportWaveform(_ saved: AudioAnalysis, hash: String, url: URL) throws -> DecodedAudio? {
+        guard saved.contentSHA256 == hash, saved.waveformDecodedFrames == nil,
+              saved.waveformFramesPerBin > 0, saved.frameCount > 0,
+              saved.waveform.count == 1 + (saved.frameCount - 1) / Int64(saved.waveformFramesPerBin)
+        else { return nil }
+        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let rate = file.processingFormat.sampleRate
+        let channels = Int(file.processingFormat.channelCount)
+        guard file.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatLinearPCM,
+              rate == saved.sampleRate, file.length == saved.frameCount, channels == saved.channelCount,
+              saved.waveformFramesPerBin == max(1, Int((rate / 100).rounded()))
+        else { return nil }
+        return .init(sampleRate: rate, channelCount: channels, frameCount: saved.frameCount,
+                     binFrames: saved.waveformFramesPerBin, waveform: saved.waveform, pulses: nil, spectrum: nil)
     }
 
     public static func rebuildWaveform(

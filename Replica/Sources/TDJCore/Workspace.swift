@@ -711,8 +711,23 @@ public actor LibraryService {
         var analysis: AudioAnalysis
         let verifiedExport: VerifiedMusicExport?
         if quickLoad, let temporaryDirectory {
+            let snapshot = library
+            let waveformDirectory = store.waveformDirectory
             (analysis, verifiedExport) = try await waveformWorker.run { check in
-                try VerifiedMusicExport.analyse(url: url, temporaryDirectory: temporaryDirectory, checkCancellation: check)
+                try VerifiedMusicExport.analyse(
+                    url: url, temporaryDirectory: temporaryDirectory,
+                    savedWaveform: { hash in
+                        guard let index = Self.importedTrackIndex(in: snapshot, source: musicLibrary?.source, hash: hash)
+                        else { return nil }
+                        let track = snapshot.tracks[index]
+                        guard track.analysis.contentSHA256 == hash, track.nativeSourceNeedsAnalysis != true,
+                              track.analysis.waveformDecodedFrames == nil
+                        else { return nil }
+                        do {
+                            return try WaveformStorage.hydrate(track, directory: waveformDirectory, checkCancellation: check)
+                                .analysis
+                        } catch is CancellationError { throw CancellationError() } catch { return nil }
+                    }, checkCancellation: check)
             }
         } else {
             verifiedExport = nil
@@ -756,16 +771,7 @@ public actor LibraryService {
         musicLibrary: MusicLibraryImportMetadata?, protectedTracks: Set<String>, copyMedia: Bool,
         loadingNativePlayback: Bool, workGate: PerformanceWorkGate?
     ) async throws -> LibrarySnapshot? {
-        if let index = musicLibrary.flatMap({ metadata in
-            library.tracks.firstIndex(where: {
-                $0.nativePlaybackIdentity != nil && $0.musicLibrarySources?.contains(metadata.source) == true
-            })
-        })
-            ?? library.tracks.firstIndex(where: {
-                $0.id == analysis.contentSHA256
-                    || ($0.nativePlaybackIdentity != nil && $0.analysis.contentSHA256 == analysis.contentSHA256)
-            })
-        {
+        if let index = Self.importedTrackIndex(in: library, source: musicLibrary?.source, hash: analysis.contentSHA256) {
             if copyMedia, library.tracks[index].nativeLibraryOnly == true {
                 let filename = library.tracks[index].mediaFilename
                 let existingID = library.tracks[index].id
@@ -797,10 +803,7 @@ public actor LibraryService {
             try await Self.copyVerifiedAudio(url: url, destination: destination, sourceIdentity: sourceIdentity)
         }
         try Task.checkCancellation()
-        if let index = library.tracks.firstIndex(where: {
-            $0.id == analysis.contentSHA256
-                || ($0.nativePlaybackIdentity != nil && $0.analysis.contentSHA256 == analysis.contentSHA256)
-        }) {
+        if let index = Self.importedTrackIndex(in: library, source: nil, hash: analysis.contentSHA256) {
             return try await commitExisting(
                 analysis: analysis, original: original, metadata: musicLibrary, index: index,
                 preservePreparation: protectedTracks.contains(analysis.contentSHA256),
@@ -835,6 +838,18 @@ public actor LibraryService {
         return try await saveAnalysisChanges(
             changed, trackUpdate: previousOwner == nil ? (index, track) : nil,
             loadingNativePlayback: loadingNativePlayback, workGate: workGate)
+    }
+
+    private nonisolated static func importedTrackIndex(
+        in snapshot: LibrarySnapshot, source: MusicLibrarySource?, hash: String
+    ) -> Int? {
+        source.flatMap { source in
+            snapshot.tracks.firstIndex {
+                $0.nativePlaybackIdentity != nil && $0.musicLibrarySources?.contains(source) == true
+            }
+        } ?? snapshot.tracks.firstIndex {
+            $0.id == hash || ($0.nativePlaybackIdentity != nil && $0.analysis.contentSHA256 == hash)
+        }
     }
 
     private func apply(_ original: ImportedTraktorPreparation, to track: inout Track, preservePreparation: Bool) {

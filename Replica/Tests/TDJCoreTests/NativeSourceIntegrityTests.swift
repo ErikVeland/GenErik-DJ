@@ -76,6 +76,85 @@ func verifiedMusicExportRejectsSameSizeChanges(replacing: Bool) throws {
     }
 }
 
+private enum SavedExportMatch: CaseIterable {
+    case exact, differentRecording, differentFrameCount, missingWaveform
+}
+
+@Test(arguments: SavedExportMatch.allCases)
+private func musicExportReusesOnlyAnExactCompleteSavedWaveform(match: SavedExportMatch) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let original = root.appendingPathComponent("original.caf")
+    try nativeIntegrityAudio(original, sample: 0.125, frames: 65_536)
+    let exact = try AudioAnalyzer.waveformOnly(url: original)
+    let saved = match == .differentFrameCount
+        ? exact.replacingWaveform(exact.waveform, configurationID: exact.configurationID,
+                                  frameCount: exact.frameCount + 1, decodedFrames: nil)
+        : exact
+    let prior = MusicLibrarySource(platform: .iosMusic, persistentID: "prepared-export")
+    var track = try Track(title: "Prepared", mediaFilename: "original.caf", analysis: saved)
+    track.nativeLibraryOnly = true
+    track.musicLibrarySources = [prior]
+    track.preparation.grid = try BeatGrid(bpm: 123, anchorFrame: 480, sampleRate: saved.sampleRate)
+    track.preparation.gridIsManual = true
+    track.preparation.correctedKey = MusicalKey(tonic: 1, mode: .minor)
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    let savedLibrary = try store.save(library)
+    if match == .missingWaveform {
+        let reference = try #require(savedLibrary.track(id: track.id)?.analysis.waveformReference)
+        try FileManager.default.removeItem(at: store.waveformDirectory.appendingPathComponent(reference))
+    }
+    let manualCue = PerformanceCue(frame: 960)
+    var performance = PerformancePreparation()
+    performance.cues[track.id] = [1: manualCue]
+    let performanceURL = root.appendingPathComponent("performance.json")
+    try performance.save(to: performanceURL)
+
+    let directory = root.appendingPathComponent("Exports", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    let export = directory.appendingPathComponent("original.caf")
+    if match == .differentRecording {
+        try nativeIntegrityAudio(export, sample: 0.25, frames: 65_536)
+    } else {
+        try FileManager.default.copyItem(at: original, to: export)
+    }
+    let item = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "new-export-alias"), title: track.title, artist: track.artist,
+        duration: exact.duration, assetURL: export, availability: .available)
+    let service = try LibraryService(store: store)
+    let measurement = AnalysisMeasurement(runID: "test", jobID: "musicExport", pass: "load", duration: exact.duration)
+    let result = try await AnalysisMeasurement.$current.withValue(measurement) {
+        try await service.analyzeNativeMusicForPlayback(
+            url: export, musicLibrary: .init(item: item), temporaryDirectory: directory, preservePreparationFor: [])
+    }
+    let record = measurement.finish(outcome: "ready")
+    #expect(record.stageCalls["sourceHash"] == 1)
+    #expect(record.cacheHits.contains("savedExportWaveform") == (match == .exact))
+    #expect(record.stageCalls["decodeWaveform"] == (match == .exact ? nil : 1))
+
+    let verified = try #require(result.verifiedExport)
+    let decoded = try AudioAnalyzer.waveformOnly(url: export)
+    #expect(verified.matches(decoded, at: export))
+    let reopened = try store.load(includeWaveforms: false)
+    let selected = try #require(reopened.track(for: item.source))
+    #expect(selected.analysis.contentSHA256 == decoded.contentSHA256)
+    #expect(reopened.track(for: prior)?.preparation == track.preparation)
+    #expect(try PerformancePreparation.load(from: performanceURL).cues[track.id] == [1: manualCue])
+    if match == .differentRecording {
+        #expect(selected.id != track.id)
+        #expect(reopened.tracks.count == 2)
+    } else {
+        #expect(selected.id == track.id)
+        #expect(selected.preparation == track.preparation)
+        #expect(reopened.tracks.count == 1)
+    }
+    if match == .exact {
+        #expect(try store.hydrate(selected).analysis.waveform == exact.waveform)
+    }
+}
+
 @Test func structurePCMRequiresTheExactAudioSource() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

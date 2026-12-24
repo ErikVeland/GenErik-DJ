@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, exact Music export aliases.** A new Music entry for the prepared 64-minute mix reached Ready 1.62 to 1.84 seconds sooner in the Mac replay. The app checked the complete PCM export and kept the saved grid, key, cue loop and waveform. [R1585](r1585-exact-export-waveform-reuse.md)
+
 **24 December, stereo waveform bins.** The revised first Music export reached Ready 169 to 208 ms sooner than the two controls in the Mac recheck. All seven exports kept the saved waveform exact and the peer audio sample-exact. [R1584](r1584-stereo-waveform-bins.md)
 
 **24 December, stereo waveform scan.** The first Music export of the 64-minute mix reached Ready 222 to 266 ms sooner in paired Mac replays. The saved waveform matched the control and the peer stayed sample-exact. [R1583](r1583-stereo-waveform-scan.md)
