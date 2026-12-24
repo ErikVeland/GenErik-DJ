@@ -314,10 +314,14 @@ private func displayAnalysis(
         #expect(root.sublayers == slots)
         for (strip, bitmap) in next.strips {
             let slot = slots[strip.presentationSlot]
-            #expect(slot.contents as AnyObject? === bitmap)
+            #expect(slot.contents as AnyObject? === bitmap?.image)
             #expect(slot.animationKeys()?.isEmpty != false)
             #expect(slot.contentsRect == next.layout.contentsRect)
-            #expect(slot.frame.size == CGSize(width: next.layout.width, height: next.layout.height))
+            let inset = (bitmap?.verticalInset ?? 0) * next.layout.height
+            // Core Animation stores layer geometry at single precision.
+            #expect(Float(slot.frame.minY) == Float(inset))
+            #expect(Float(slot.frame.width) == Float(next.layout.width))
+            #expect(Float(slot.frame.height) == Float(next.layout.height - 2 * inset))
             let x = slot.frame.midX + root.sublayerTransform.m41
             let expected = next.size.width / 2 + (strip.anchor - center) / 96_000 * next.size.width / 1.5
             #expect(abs(x - expected) < 0.0001)
@@ -329,7 +333,7 @@ private func displayAnalysis(
     try check(first, 23_999)
     let next = window(24_001, size)
     try check(next, 24_001)
-    let common = first.strips.filter { prior in next.strips.contains { $0.1 === prior.1 } }
+    let common = first.strips.filter { prior in next.strips.contains { $0.1?.image === prior.1?.image } }
     #expect(common.count == 4)
     try check(window(336_000, size), 336_000)
     try check(first, 0)
@@ -375,7 +379,8 @@ private func displayAnalysis(
     looping.retain(retained, configuration: configuration)
     #expect(looping.coversViewport(of: tile, configuration: configuration))
     for strip in tile.visibleStrips {
-        #expect(looping.image(for: strip, configuration: configuration) === cache.image(for: strip, configuration: configuration))
+        #expect(looping.bitmap(for: strip, configuration: configuration)?.image
+                === cache.bitmap(for: strip, configuration: configuration)?.image)
     }
     looping.retain(end.preparationWindow(loopStart: nil), configuration: configuration)
     #expect(!looping.coversViewport(of: tile, configuration: configuration))
@@ -385,12 +390,12 @@ private func displayAnalysis(
     #expect(cache.coversViewport(of: forward, configuration: configuration))
     #expect(cache.coversViewport(of: backward, configuration: configuration))
     let distant = try #require(window.last)
-    let stale = try #require(cache.image(for: distant, configuration: configuration))
+    let stale = try #require(cache.bitmap(for: distant, configuration: configuration))
     cache.retain(forward.preparationWindow, configuration: configuration)
     cache.store(stale, for: distant, configuration: configuration)
     #expect(cache.coversViewport(of: forward, configuration: configuration))
-    #expect(cache.image(for: tile, configuration: configuration) != nil)
-    #expect(cache.image(for: distant, configuration: configuration) == nil)
+    #expect(cache.bitmap(for: tile, configuration: configuration) != nil)
+    #expect(cache.bitmap(for: distant, configuration: configuration) == nil)
 }
 
 @Test func waveformRasterReusesTheExactHeightAfterBrowserDismissal() throws {
@@ -418,7 +423,7 @@ private func displayAnalysis(
                                                      pixelWidth: strip.bitmapPixels))
             cache.store(image, for: candidate, configuration: configuration)
         }
-        return try #require(cache.image(for: tile, configuration: configuration))
+        return try #require(cache.bitmap(for: tile, configuration: configuration)).image
     }
 
     let closedImage = try prepare(closed)
@@ -427,23 +432,23 @@ private func displayAnalysis(
     let openImage = try prepare(open)
     #expect(openImage.height < closedImage.height)
     #expect(cache.coversViewport(of: tile, configuration: closed))
-    #expect(cache.image(for: tile, configuration: closed) === closedImage)
+    #expect(cache.bitmap(for: tile, configuration: closed)?.image === closedImage)
     #expect(!cache.coversViewport(of: tile, configuration: differentWidth))
 
     cache.retain(tile.preparationWindow, configuration: closed, keepsPreviousHeight: true)
     #expect(cache.coversViewport(of: tile, configuration: closed))
-    #expect(cache.image(for: tile, configuration: open) === openImage)
+    #expect(cache.bitmap(for: tile, configuration: open)?.image === openImage)
     cache.discardPreviousHeight()
-    #expect(cache.image(for: tile, configuration: closed) === closedImage)
-    #expect(cache.image(for: tile, configuration: open) == nil)
+    #expect(cache.bitmap(for: tile, configuration: closed)?.image === closedImage)
+    #expect(cache.bitmap(for: tile, configuration: open) == nil)
 
     cache.retain(tile.preparationWindow, configuration: open, keepsPreviousHeight: true)
-    #expect(cache.image(for: tile, configuration: closed) === closedImage)
+    #expect(cache.bitmap(for: tile, configuration: closed)?.image === closedImage)
     var widthChanged = cache
     widthChanged.retain(tile.preparationWindow, configuration: differentWidth, keepsPreviousHeight: true)
-    #expect(widthChanged.image(for: tile, configuration: closed) == nil)
+    #expect(widthChanged.bitmap(for: tile, configuration: closed) == nil)
     cache.retain(tile.preparationWindow, configuration: open)
-    #expect(cache.image(for: tile, configuration: closed) == nil)
+    #expect(cache.bitmap(for: tile, configuration: closed) == nil)
 }
 
 @Test func waveformRasterKeepsPreviousHeightWithinItsByteBudget() throws {
@@ -461,12 +466,44 @@ private func displayAnalysis(
     var cache = WaveformRasterWindow()
     cache.retain(window, configuration: closed, keepsPreviousHeight: true)
     for strip in window {
-        cache.store(bitmap, for: strip, configuration: closed)
+        cache.store(.init(image: bitmap), for: strip, configuration: closed)
     }
     cache.retain(window, configuration: open, keepsPreviousHeight: true)
-    #expect(window.prefix(2).allSatisfy { cache.image(for: $0, configuration: closed) === bitmap })
-    #expect(window.dropFirst(2).allSatisfy { cache.image(for: $0, configuration: closed) == nil })
+    #expect(window.prefix(2).allSatisfy { cache.bitmap(for: $0, configuration: closed)?.image === bitmap })
+    #expect(window.dropFirst(2).allSatisfy { cache.bitmap(for: $0, configuration: closed) == nil })
     #expect(!cache.coversViewport(of: tile, configuration: closed))
+}
+
+@Test(arguments: [false, true])
+func compactWaveformKeepsBothLoopViewportsAcrossAHeightChange(opening: Bool) throws {
+    let analysis = displayAnalysis(count: opening ? 50 : 640, level: 0.6)
+    let index = WaveformRangeIndex(analysis.waveform)
+    let decodedFrames: Int64? = opening ? 24_000 : nil
+    let source = WaveformRasterSource(signal: .peaks(index, framesPerBin: 480), decodedFrames: decodedFrames,
+                                      sections: [])
+    let tail = ScrollingWaveformTile(playhead: 191_999, viewportSpan: 120_000)
+    let entry = ScrollingWaveformTile(playhead: 0, viewportSpan: 120_000)
+    let closed = WaveformRasterWindow.Configuration(
+        analysis: WaveformIndexKey(analysis), decodedFrames: decodedFrames, bandMaximum: nil,
+        sections: [], size: CGSize(width: 1506, height: 259), scale: 2, span: tail.span)
+    var open = closed
+    open.size.height = 86
+    let window = tail.preparationWindow(loopStart: 0)
+    let layout = WaveformRasterStripLayout(tile: tail, tileSize: closed.size, scale: closed.scale)
+
+    var cache = WaveformRasterWindow()
+    cache.retain(window, configuration: closed, keepsPreviousHeight: true)
+    for tile in window {
+        let bitmap = try #require(source.rasterise(left: layout.left(of: tile), span: layout.bitmapSpan,
+                                                   size: layout.bitmapSize, scale: closed.scale, pixelWidth: layout.bitmapPixels))
+        cache.store(bitmap, for: tile, configuration: closed)
+    }
+    let original = try #require(cache.bitmap(for: entry, configuration: closed)?.image)
+    cache.retain(window, configuration: open, keepsPreviousHeight: true)
+    cache.retain(entry.preparationWindow(loopStart: 0), configuration: open, keepsPreviousHeight: true)
+    #expect(cache.coversViewport(of: tail, configuration: closed))
+    #expect(cache.coversViewport(of: entry, configuration: closed))
+    #expect(cache.bitmap(for: entry, configuration: closed)?.image === original)
 }
 
 @Test func waveformStripsKeepTheirPositionAndPixelSpacingAcrossAWindowChange() throws {
@@ -511,7 +548,8 @@ private func displayAnalysis(
     let source = WaveformRasterSource(
         signal: .peaks(WaveformRangeIndex(analysis.waveform), framesPerBin: 480), decodedFrames: nil,
         sections: [.init(start: 0, end: 48_000, behaviour: .dropping)])
-    let image = try #require(source.rasterise(left: 0, span: 96_000, size: CGSize(width: 128, height: 80), scale: 2))
+    let image = try #require(source.rasterise(
+        left: 0, span: 96_000, size: CGSize(width: 128, height: 80), scale: 2, compact: false)).image
     let data = try #require(image.dataProvider?.data)
     let bytes = try #require(CFDataGetBytePtr(data))
     func pixel(_ x: Int, _ y: Int) -> [UInt8] {
@@ -523,6 +561,27 @@ private func displayAnalysis(
     #expect(pixel(127, 56) == pixel(32, 56))
     #expect(pixel(128, 56) == pixel(220, 56))
     #expect(pixel(32, 10)[3] == 0)
+}
+
+@Test(arguments: [1.0, 2.0, 3.0], [false, true])
+func compactWaveformPreservesFullStripPixels(scale: Double, opening: Bool) throws {
+    let analysis = displayAnalysis(count: 120)
+    let source = WaveformRasterSource(
+        signal: .peaks(WaveformRangeIndex(analysis.waveform), framesPerBin: 480),
+        decodedFrames: opening ? 57_600 : nil, sections: [.init(start: 0, end: 48_000, behaviour: .dropping)])
+    let size = CGSize(width: 128, height: 81.25)
+    let left = opening ? 96_000.0 : 0
+    let full = try #require(source.rasterise(left: left, span: 96_000, size: size, scale: scale, compact: false)).image
+    let compact = try #require(source.rasterise(left: left, span: 96_000, size: size, scale: scale))
+    let colourSpace = try #require(full.colorSpace)
+    let context = try #require(CGContext(data: nil, width: full.width, height: full.height, bitsPerComponent: 8,
+                                         bytesPerRow: full.bytesPerRow, space: colourSpace,
+                                         bitmapInfo: full.bitmapInfo.rawValue))
+    let inset = Double(full.height) * compact.verticalInset
+    context.draw(compact.image, in: CGRect(x: 0, y: inset, width: Double(full.width), height: Double(full.height) - 2 * inset))
+    let rebuilt = try #require(context.makeImage())
+    #expect(compact.image.height < full.height)
+    #expect(try #require(rebuilt.dataProvider?.data) as Data == #require(full.dataProvider?.data) as Data)
 }
 
 @Test func growingWaveformKeepsItsLastDrawingUntilTheReplacementIsReady() {
@@ -569,9 +628,9 @@ private func displayAnalysis(
         let indexes = WaveformIndexes()
         let source = await WaveformRasterSource.prepare(track: track, band: band, sections: sections, indexes: indexes)
         #expect(await indexes.cachedBytes == 0)
-        let image = try #require(source.rasterise(left: 0, span: 48_000, size: size, scale: 2))
+        let image = try #require(source.rasterise(left: 0, span: 48_000, size: size, scale: 2)).image
         let expected = WaveformRasterSource(signal: .bands(band), decodedFrames: nil, sections: sections)
-        let reference = try #require(expected.rasterise(left: 0, span: 48_000, size: size, scale: 2))
+        let reference = try #require(expected.rasterise(left: 0, span: 48_000, size: size, scale: 2)).image
         let pixels = try #require(image.dataProvider?.data) as Data
         #expect(try #require(reference.dataProvider?.data) as Data == pixels)
 
@@ -581,7 +640,7 @@ private func displayAnalysis(
         #expect(overview.indexRequest == WaveformIndexKey(track))
         let peak = await WaveformRasterSource.prepare(track: track, band: nil, sections: sections, indexes: indexes)
         #expect(await indexes.cachedBytes > 0)
-        let fallback = try #require(peak.rasterise(left: 0, span: 48_000, size: size, scale: 2))
+        let fallback = try #require(peak.rasterise(left: 0, span: 48_000, size: size, scale: 2)).image
         #expect(try #require(fallback.dataProvider?.data) as Data != pixels)
     }
 

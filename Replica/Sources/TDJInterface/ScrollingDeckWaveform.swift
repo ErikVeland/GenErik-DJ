@@ -259,7 +259,7 @@ private struct WaveformTileOffset: ViewModifier {
         ZStack {
             if snapshotIndexes.isEmpty, cache.coversViewport(of: tile, configuration: configuration) {
                 WaveformRasterSurface(presentation: WaveformRasterPresentation(tile: tile, layout: strip, size: size) {
-                    cache.image(for: $0, configuration: configuration)
+                    cache.bitmap(for: $0, configuration: configuration)
                 })
                 if let grid {
                     Canvas { context, bounds in
@@ -287,7 +287,7 @@ private struct WaveformTileOffset: ViewModifier {
                 let source = await WaveformRasterSource.prepare(track: track, band: usableBand, sections: sections)
                 for candidate in window {
                     guard !Task.isCancelled else { return }
-                    if cache.image(for: candidate, configuration: configuration) != nil { continue }
+                    if cache.bitmap(for: candidate, configuration: configuration) != nil { continue }
                     let bitmap = await WaveformRasterWorker.shared.render(
                         source, left: strip.left(of: candidate), span: strip.bitmapSpan,
                         size: strip.bitmapSize, scale: configuration.scale, pixelWidth: strip.bitmapPixels)

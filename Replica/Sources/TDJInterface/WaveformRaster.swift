@@ -1,3 +1,4 @@
+import CoreFoundation
 import CoreGraphics
 import QuartzCore
 import TDJCore
@@ -132,24 +133,36 @@ struct WaveformRasterStripLayout {
     func left(of tile: ScrollingWaveformTile) -> Double { tile.anchor - span / 2 - span / Double(pixels) }
 }
 
+struct WaveformRasterBitmap: Sendable {
+    let image: CGImage
+    /// The fraction of the full strip omitted from each vertical edge.
+    let verticalInset: Double
+
+    init(image: CGImage, verticalInset: Double = 0) {
+        self.image = image
+        self.verticalInset = verticalInset
+    }
+}
+
 final class WaveformRasterPresentation {
     let tile: ScrollingWaveformTile
     let layout: WaveformRasterStripLayout
     let size: CGSize
-    let strips: [(ScrollingWaveformTile, CGImage?)]
+    let strips: [(ScrollingWaveformTile, WaveformRasterBitmap?)]
 
     init(tile: ScrollingWaveformTile, layout: WaveformRasterStripLayout, size: CGSize,
-         image: (ScrollingWaveformTile) -> CGImage?) {
+         bitmap: (ScrollingWaveformTile) -> WaveformRasterBitmap?) {
         self.tile = tile
         self.layout = layout
         self.size = size
-        strips = tile.presentationWindow.map { ($0, image($0)) }
+        strips = tile.presentationWindow.map { ($0, bitmap($0)) }
     }
 }
 
 @MainActor final class WaveformRasterLayers {
     let root = CALayer()
     private let slots = (0..<ScrollingWaveformTile.presentationSlotCount).map { _ in CALayer() }
+    private var frames = [CGRect](repeating: .zero, count: ScrollingWaveformTile.presentationSlotCount)
     private var images = [CGImage?](repeating: nil, count: ScrollingWaveformTile.presentationSlotCount)
     private var current: WaveformRasterPresentation?
     private var horizontalTranslation = 0.0
@@ -160,6 +173,7 @@ final class WaveformRasterPresentation {
         root.anchorPoint = .zero
         for slot in slots {
             slot.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull(), "contentsRect": NSNull()]
+            slot.anchorPoint = .zero
             root.addSublayer(slot)
         }
     }
@@ -178,13 +192,18 @@ final class WaveformRasterPresentation {
         current = next
         let crop = layout.contentsRect
         let origin = (next.size.width - layout.width) / 2
-        for (candidate, image) in next.strips {
+        for (candidate, bitmap) in next.strips {
             let index = candidate.presentationSlot
             let strip = slots[index]
+            let inset = (bitmap?.verticalInset ?? 0) * layout.height
             let frame = CGRect(x: origin + (candidate.index - next.tile.index) * layout.width,
-                               y: 0, width: layout.width, height: layout.height)
-            if strip.frame != frame { strip.frame = frame }
+                               y: inset, width: layout.width, height: layout.height - 2 * inset)
+            if frames[index] != frame {
+                frames[index] = frame
+                strip.frame = frame
+            }
             if strip.contentsRect != crop { strip.contentsRect = crop }
+            let image = bitmap?.image
             if images[index] !== image {
                 images[index] = image
                 strip.contents = image
@@ -219,35 +238,35 @@ struct WaveformRasterWindow {
 
     private static let previousHeightBudget = 8 * 1024 * 1024
     private var configuration: Configuration?
-    private var images: [Double: CGImage] = [:]
+    private var bitmaps: [Double: WaveformRasterBitmap] = [:]
     private var retainedIndices: Set<Double> = []
-    private var previousHeight: (configuration: Configuration, images: [Double: CGImage])?
+    private var previousHeight: (configuration: Configuration, bitmaps: [Double: WaveformRasterBitmap])?
 
-    func image(for tile: ScrollingWaveformTile, configuration: Configuration) -> CGImage? {
-        if configuration == self.configuration { return images[tile.index] }
+    func bitmap(for tile: ScrollingWaveformTile, configuration: Configuration) -> WaveformRasterBitmap? {
+        if configuration == self.configuration { return bitmaps[tile.index] }
         guard let previousHeight, previousHeight.configuration == configuration else { return nil }
-        return previousHeight.images[tile.index]
+        return previousHeight.bitmaps[tile.index]
     }
 
     func coversViewport(of tile: ScrollingWaveformTile, configuration: Configuration) -> Bool {
-        tile.visibleStrips.allSatisfy { image(for: $0, configuration: configuration) != nil }
+        tile.visibleStrips.allSatisfy { bitmap(for: $0, configuration: configuration) != nil }
     }
 
     mutating func retain(_ tiles: [ScrollingWaveformTile], configuration: Configuration, keepsPreviousHeight: Bool = false) {
         if !keepsPreviousHeight { discardPreviousHeight() }
         if self.configuration != configuration {
             let saved = previousHeight
-            let restored = saved.flatMap { $0.configuration == configuration ? $0.images : nil }
+            let restored = saved.flatMap { $0.configuration == configuration ? $0.bitmaps : nil }
             previousHeight = nil
             if keepsPreviousHeight, let previous = self.configuration, previous.matchesExceptHeight(configuration) {
                 // Keep the visible strips first and use any remaining space for lookahead.
-                var retained: [Double: CGImage] = [:]
+                var retained: [Double: WaveformRasterBitmap] = [:]
                 var remainingBytes = Self.previousHeightBudget
                 for tile in tiles {
-                    guard let image = images[tile.index] else { continue }
-                    let bytes = image.bytesPerRow * image.height
+                    guard let bitmap = bitmaps[tile.index] else { continue }
+                    let bytes = bitmap.image.bytesPerRow * bitmap.image.height
                     guard bytes <= remainingBytes else { break }
-                    retained[tile.index] = image
+                    retained[tile.index] = bitmap
                     remainingBytes -= bytes
                 }
                 if !retained.isEmpty {
@@ -256,18 +275,18 @@ struct WaveformRasterWindow {
                     previousHeight = saved
                 }
             }
-            images = restored ?? [:]
+            bitmaps = restored ?? [:]
         }
         self.configuration = configuration
         retainedIndices = Set(tiles.map(\.index))
-        images = images.filter { retainedIndices.contains($0.key) }
+        bitmaps = bitmaps.filter { retainedIndices.contains($0.key) }
     }
 
     mutating func discardPreviousHeight() { previousHeight = nil }
 
-    mutating func store(_ image: CGImage, for tile: ScrollingWaveformTile, configuration: Configuration) {
+    mutating func store(_ bitmap: WaveformRasterBitmap, for tile: ScrollingWaveformTile, configuration: Configuration) {
         guard self.configuration == configuration, retainedIndices.contains(tile.index) else { return }
-        images[tile.index] = image
+        bitmaps[tile.index] = bitmap
     }
 }
 
@@ -276,7 +295,7 @@ actor WaveformRasterWorker {
 
     func render(
         _ source: WaveformRasterSource, left: Double, span: Double, size: CGSize, scale: Double, pixelWidth: Int
-    ) -> CGImage? {
+    ) -> WaveformRasterBitmap? {
         source.rasterise(left: left, span: span, size: size, scale: scale, pixelWidth: pixelWidth)
     }
 }
@@ -305,27 +324,17 @@ struct WaveformRasterSource: Sendable {
         return .init(signal: signal, decodedFrames: analysis.waveformDecodedFrames, sections: sections)
     }
 
-    func rasterise(left: Double, span: Double, size: CGSize, scale: Double, pixelWidth: Int? = nil) -> CGImage? {
+    func rasterise(
+        left: Double, span: Double, size: CGSize, scale: Double, pixelWidth: Int? = nil, compact: Bool = true
+    ) -> WaveformRasterBitmap? {
         guard !Task.isCancelled, left.isFinite, span.isFinite, span > 0, scale.isFinite, scale > 0,
             size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
             size.width * scale <= 8192, size.height * scale <= 8192
         else { return nil }
         let width = pixelWidth ?? max(1, Int(size.width * scale))
         let height = max(1, Int(size.height * scale))
-        guard (1...8192).contains(width), width * height <= 3_000_000,
-            let colourSpace = CGColorSpace(name: CGColorSpace.sRGB),
-            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                    space: colourSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
+        guard (1...8192).contains(width), width * height <= 3_000_000 else { return nil }
         let horizontalScale = Double(width) / size.width
-        context.scaleBy(x: horizontalScale, y: Double(height) / size.height)
-        let bounds = CGRect(origin: .zero, size: size)
-        if let decodedFrames {
-            let x = min(size.width, max(0, (Double(decodedFrames) - left) / span * size.width))
-            context.setFillColor(gray: 0.5, alpha: 0.10)
-            context.fill(CGRect(x: x, y: 0, width: size.width - x, height: size.height))
-        }
-
         let heights: [[Double]]
         let banded: Bool
         switch signal {
@@ -341,6 +350,28 @@ struct WaveformRasterSource: Sendable {
         }
         guard !Task.isCancelled else { return nil }
         let paths = heights.map { WaveformSilhouette.path($0, scale: horizontalScale, middle: size.height / 2) }
+        let verticalScale = Double(height) / size.height
+        let flat = compact && paths.allSatisfy(\.isEmpty)
+        var trim = 0
+        if compact, !flat, decodedFrames == nil {
+            // Keep one transparent row beside the waveform for texture interpolation.
+            let peak = heights.reduce(0.0) { max($0, $1.max() ?? 0) }
+            let firstRow = ((size.height / 2 - peak) * verticalScale).rounded(.down)
+            if firstRow > 1 { trim = Int(firstRow) - 1 }
+        }
+        let bitmapHeight = flat ? 1 : height
+        guard let colourSpace = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(data: nil, width: width, height: bitmapHeight, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: colourSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.scaleBy(x: horizontalScale, y: flat ? 1 / size.height : verticalScale)
+        let bounds = CGRect(origin: .zero, size: size)
+        if let decodedFrames {
+            let x = min(size.width, max(0, (Double(decodedFrames) - left) / span * size.width))
+            context.setFillColor(gray: 0.5, alpha: 0.10)
+            context.fill(CGRect(x: x, y: 0, width: size.width - x, height: size.height))
+        }
+        if flat { return context.makeImage().map { .init(image: $0) } }
         let regions = sections.compactMap { section -> (CGRect, WaveformLayerColour)? in
             let start = max(0, (section.start - left) / span * size.width)
             let end = min(size.width, (section.end - left) / span * size.width)
@@ -368,6 +399,19 @@ struct WaveformRasterSource: Sendable {
             }
             context.restoreGState()
         }
-        return context.makeImage()
+        // Copy complete pixel rows so cropping keeps the original antialiasing.
+        let stride = context.bytesPerRow
+        let retainedHeight = height - 2 * trim
+        if trim > 0,
+            let pixels = context.data?.assumingMemoryBound(to: UInt8.self),
+            let rows = CFDataCreate(nil, pixels.advanced(by: trim * stride), retainedHeight * stride),
+            let provider = CGDataProvider(data: rows),
+            let image = CGImage(width: width, height: retainedHeight, bitsPerComponent: 8, bitsPerPixel: 32,
+                                bytesPerRow: stride, space: colourSpace, bitmapInfo: context.bitmapInfo,
+                                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        {
+            return .init(image: image, verticalInset: Double(trim) / Double(height))
+        }
+        return context.makeImage().map { .init(image: $0) }
     }
 }

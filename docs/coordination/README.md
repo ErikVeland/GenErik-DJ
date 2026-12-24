@@ -2,6 +2,8 @@
 
 **Browser performance.** In the partly open cache-hit profiles, SwiftUI graph updates occupy most of the 20.64 to 23.45 ms before host layout. The deck height callback trial delayed the slowest repeat Cue in both matched orders. Use the exact-cache profiles to find work that can be removed before first layout. [R1602](r1602-cache-hit-layout-profile.md) · [R1601](r1601-playing-waveform-resize-trace.md) · [Comparison criteria](r1600-verified-load-work.md)
 
+**25 December, loop return waveform.** The compact strips keep the loop tail and return within the existing 8 MiB cache. The authorised peer replay restores all three return strips for both preview and completed waveforms. Twelve Mac compositor comparisons matched pixel for pixel. All 64 timing loads kept the playing deck exact. Cue timings stayed mixed. [R1603](r1603-loop-return-waveform-strips.md)
+
 **25 December, same-clock Music replacements.** The stream worker now passes its full source check to replacement analysis. Same-clock replacements reached Ready 1.59 to 1.61 seconds sooner in paired Mac replays. Warm loads still published the full waveform in about 10 to 12 ms. [R1599](r1599-same-clock-export-check.md)
 
 **25 December, new Music recording saves.** A replacement export with no registration reached Ready 1.82 to 2.23 seconds sooner in paired Mac replays. The app journalled the old and new Music links together and kept both waveforms and the old recording's edits. [R1598](r1598-journal-new-export-owner.md)
