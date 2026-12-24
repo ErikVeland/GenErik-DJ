@@ -1474,7 +1474,16 @@ extension EnvironmentValues {
     @Environment(\.touchSurfaceAcceptsNewContacts) private var acceptsNewContacts
     @Environment(\.touchSurfaceInterruption) private var touchInterruption
     private var maximumTravel: Double { tall ? TallLoadSliderMetrics.maximumTravel : 18 }
-    private var springLoaded: Bool { trackLoaderFeedback && TactileFeedback.isEnabled }
+    #if os(macOS)
+        private static let replaysTabletSpring = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_LOADER_SPRING"] == "1"
+    #endif
+    private var springLoaded: Bool {
+        #if os(macOS)
+            trackLoaderFeedback && (TactileFeedback.isEnabled || Self.replaysTabletSpring)
+        #else
+            trackLoaderFeedback && TactileFeedback.isEnabled
+        #endif
+    }
     private var requiresKnobContact: Bool {
         #if os(iOS)
             UIDevice.current.userInterfaceIdiom == .pad
