@@ -50,6 +50,12 @@ struct ScrollingWaveformTile {
         return window
     }
 
+    func visibleStripsWithLoopReturn(loopStart: Double?) -> [Self] {
+        guard let loopStart else { return [] }
+        let entry = Self(playhead: loopStart, viewportSpan: viewportSpan)
+        return visibleStrips + entry.visibleStrips
+    }
+
     private func strip(at offset: Int) -> Self {
         .init(index: index + Double(offset), viewportSpan: viewportSpan)
     }
@@ -283,7 +289,9 @@ private struct WaveformTileOffset: ViewModifier {
             .task(id: request, priority: .utility) {
                 guard snapshotIndexes.isEmpty else { return }
                 let window = tile.preparationWindow(loopStart: loopStart)
-                cache.retain(window, configuration: configuration, keepsPreviousHeight: keepsPreviousHeight)
+                cache.retain(window, configuration: configuration, keepsPreviousHeight: keepsPreviousHeight) {
+                    tile.visibleStripsWithLoopReturn(loopStart: loopStart)
+                }
                 let source = await WaveformRasterSource.prepare(track: track, band: usableBand, sections: sections)
                 for candidate in window {
                     guard !Task.isCancelled else { return }

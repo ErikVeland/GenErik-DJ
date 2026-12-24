@@ -2,6 +2,8 @@
 
 **Browser performance.** In the partly open cache-hit profiles, SwiftUI graph updates occupy most of the 20.64 to 23.45 ms before host layout. The deck height callback trial delayed the slowest repeat Cue in both matched orders. Use the exact-cache profiles to find work that can be removed before first layout. [R1602](r1602-cache-hit-layout-profile.md) · [R1601](r1601-playing-waveform-resize-trace.md) · [Comparison criteria](r1600-verified-load-work.md)
 
+**25 December, loop return cache priority.** The previous-height cache kept both exact views in 179 of 396 private cases, up from 129 within the same 8 MiB limit. All 12 viewport captures matched. All 64 mounted loads kept the peer sample-exact. Cue timings stayed mixed. [R1607](r1607-visible-loop-cache-priority.md)
+
 **25 December, library rhythm recovery.** The normal battery preparation pass reopened the private recording with complete retained rhythm, all 20,096 waveform bins and automatic cues. The Music provider received zero preparation requests. The catalogue retry time stayed in place. [R1606](r1606-idle-library-retained-rhythm.md)
 
 **25 December, offline rhythm recovery.** The private restart reopened all four retained rhythm results before the remaining lookup started. The control had saved zero at that point. The replay kept exact waveforms, protected preparation and usable arrangements. [R1605](r1605-retained-rhythm-before-lookup.md)

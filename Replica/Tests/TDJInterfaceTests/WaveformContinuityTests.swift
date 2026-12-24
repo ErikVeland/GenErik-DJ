@@ -475,6 +475,42 @@ private func displayAnalysis(
 }
 
 @Test(arguments: [false, true])
+func waveformRasterReservesLoopReturnWhenBothViewportsFit(fits: Bool) throws {
+    let tail = ScrollingWaveformTile(playhead: 191_999, viewportSpan: 96_000)
+    let entry = ScrollingWaveformTile(playhead: 0, viewportSpan: 96_000)
+    let height = fits ? 300 : 400
+    let closed = WaveformRasterWindow.Configuration(
+        analysis: WaveformIndexKey(displayAnalysis(count: 640)), decodedFrames: nil, bandMaximum: nil,
+        sections: [], size: CGSize(width: 3072, height: height), scale: 1, span: tail.span)
+    var open = closed
+    open.size.height /= 2
+    let context = try #require(CGContext(data: nil, width: 1024, height: height, bitsPerComponent: 8,
+                                         bytesPerRow: 4096, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let image = try #require(context.makeImage())
+    let window = tail.preparationWindow(loopStart: 0)
+    var cache = WaveformRasterWindow()
+    cache.retain(window, configuration: closed, keepsPreviousHeight: true)
+    for strip in window {
+        cache.store(.init(image: image), for: strip, configuration: closed)
+    }
+    var baseline = cache
+    baseline.retain(window, configuration: open, keepsPreviousHeight: true)
+    #expect(!baseline.coversViewport(of: entry, configuration: closed))
+
+    cache.retain(window, configuration: open, keepsPreviousHeight: true) {
+        tail.visibleStripsWithLoopReturn(loopStart: 0)
+    }
+    #expect(cache.coversViewport(of: tail, configuration: closed))
+    #expect(cache.coversViewport(of: entry, configuration: closed) == fits)
+    let retained = window.filter { cache.bitmap(for: $0, configuration: closed)?.image === image }
+    #expect(retained.count * image.bytesPerRow * image.height <= 8 * 1024 * 1024)
+    if !fits {
+        #expect(retained.map(\.index) == window.filter { baseline.bitmap(for: $0, configuration: closed) != nil }.map(\.index))
+    }
+}
+
+@Test(arguments: [false, true])
 func compactWaveformKeepsBothLoopViewportsAcrossAHeightChange(opening: Bool) throws {
     let analysis = displayAnalysis(count: opening ? 50 : 640, level: 0.6)
     let index = WaveformRangeIndex(analysis.waveform)

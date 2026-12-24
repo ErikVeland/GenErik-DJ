@@ -252,23 +252,17 @@ struct WaveformRasterWindow {
         tile.visibleStrips.allSatisfy { bitmap(for: $0, configuration: configuration) != nil }
     }
 
-    mutating func retain(_ tiles: [ScrollingWaveformTile], configuration: Configuration, keepsPreviousHeight: Bool = false) {
+    mutating func retain(
+        _ tiles: [ScrollingWaveformTile], configuration: Configuration, keepsPreviousHeight: Bool = false,
+        visibleLoopStrips: () -> [ScrollingWaveformTile] = { [] }
+    ) {
         if !keepsPreviousHeight { discardPreviousHeight() }
         if self.configuration != configuration {
             let saved = previousHeight
             let restored = saved.flatMap { $0.configuration == configuration ? $0.bitmaps : nil }
             previousHeight = nil
             if keepsPreviousHeight, let previous = self.configuration, previous.matchesExceptHeight(configuration) {
-                // Keep the visible strips first and use any remaining space for lookahead.
-                var retained: [Double: WaveformRasterBitmap] = [:]
-                var remainingBytes = Self.previousHeightBudget
-                for tile in tiles {
-                    guard let bitmap = bitmaps[tile.index] else { continue }
-                    let bytes = bitmap.image.bytesPerRow * bitmap.image.height
-                    guard bytes <= remainingBytes else { break }
-                    retained[tile.index] = bitmap
-                    remainingBytes -= bytes
-                }
+                let retained = previousHeightBitmaps(tiles, visibleLoopStrips: visibleLoopStrips)
                 if !retained.isEmpty {
                     previousHeight = (previous, retained)
                 } else if let saved, saved.configuration != configuration {
@@ -280,6 +274,35 @@ struct WaveformRasterWindow {
         self.configuration = configuration
         retainedIndices = Set(tiles.map(\.index))
         bitmaps = bitmaps.filter { retainedIndices.contains($0.key) }
+    }
+
+    private func previousHeightBitmaps(
+        _ tiles: [ScrollingWaveformTile], visibleLoopStrips: () -> [ScrollingWaveformTile]
+    ) -> [Double: WaveformRasterBitmap] {
+        let baseline = boundedBitmaps(tiles)
+        guard baseline.reachedBudget else { return baseline.bitmaps }
+        let required = Set(visibleLoopStrips().map(\.index))
+        guard !required.allSatisfy({ baseline.bitmaps[$0] != nil }) else { return baseline.bitmaps }
+        let visible = tiles.filter { required.contains($0.index) }
+        let lookahead = tiles.filter { !required.contains($0.index) }
+        let prioritised = boundedBitmaps(visible + lookahead).bitmaps
+        // Give up lookahead only when both positions can draw their entire viewport.
+        return required.allSatisfy { prioritised[$0] != nil } ? prioritised : baseline.bitmaps
+    }
+
+    private func boundedBitmaps(
+        _ tiles: [ScrollingWaveformTile]
+    ) -> (bitmaps: [Double: WaveformRasterBitmap], reachedBudget: Bool) {
+        var retained: [Double: WaveformRasterBitmap] = [:]
+        var remainingBytes = Self.previousHeightBudget
+        for tile in tiles {
+            guard let bitmap = bitmaps[tile.index] else { continue }
+            let bytes = bitmap.image.bytesPerRow * bitmap.image.height
+            guard bytes <= remainingBytes else { return (retained, true) }
+            retained[tile.index] = bitmap
+            remainingBytes -= bytes
+        }
+        return (retained, false)
     }
 
     mutating func discardPreviousHeight() { previousHeight = nil }
