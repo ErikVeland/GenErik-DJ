@@ -58,9 +58,11 @@ The [R1624 debugger trace](r1624-browser-layout-owners.md) captured native playl
 
 The [R1627 comparison](r1627-mounted-playlist-list-comparison.md) exercised the same mounted playlist row with both renderers and at both heights. The native list had two layouts before Cue on all eight loads. The SwiftUI list had one on all eight loads. With SwiftUI, every expanded load reached its first layout later, and the longest repeat display gap grew at both heights. Keep the native list.
 
+The [R1628 trace](r1628-pre-dismissal-graph.md) resolves a separate synchronous graph update before dismissal to the destination deck's preparing flag. The same call site appears in both lists and with the Load spring disabled. More graph work follows browser close, mostly before the pending deck mounts.
+
 ## Next check
 
-1. Trace avoidable work before the first layout as well as the extra native layout. The row probe found zero content requests before the second layout. Measure the wait before and after first layout separately. [R1625](r1625-native-song-row-reuse.md)
+1. Trace the queued state that the preparing notification applies. Check for work that can be removed while keeping the safety gates and the pending deck immediate. Measure the wait before and after first layout separately. [R1628](r1628-pre-dismissal-graph.md)
 2. When a trace identifies avoidable work, check that the change removes it. Compare both browser heights on the mounted R1235 replay. Use immediate and held Music replies, both run orders and the same audio buffer. Check the first load and slowest repeat for cue response, the longest display interval, full waveform and transport commit. Require repeatable gains, exact peer audio and preservation of the saved preparation. Keep the 16.67 ms limit.
 
 At `dae51a0c`, all eight ordinary mounted loads restored the saved waveform, 168 sections and eight cues. The peer matched all captured frames. The early cue took 31.13 to 47.31 ms, over the limit in all eight loads. The reported 13-second freeze still lacks a matching trace. The physical A10X comparison with TDJ1 and the eight-hour set remain open. [R1599](r1599-same-clock-export-check.md) · [R1235](r1235-mix-handoff.md)

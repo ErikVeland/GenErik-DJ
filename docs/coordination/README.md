@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, graph update before dismissal.** Setting the destination deck's preparing flag makes SwiftUI flush queued updates before browser close. The same call site appears with both list renderers and with the Load spring disabled. All 12 profiled loads kept peer audio exact. [R1628](r1628-pre-dismissal-graph.md)
+
 **25 December, mounted playlist comparison.** Native rows recorded two layouts before Cue and SwiftUI rows recorded one at both browser heights. SwiftUI delayed the expanded Cue and increased the longest repeat display gap at both heights. All 16 loads kept peer audio exact. [R1627](r1627-mounted-playlist-list-comparison.md)
 
 **25 December, reviewed preparation save.** Music registration fell from 2.47–2.53 seconds to 19–21 ms while the copied 6,037-track workspace saved an approved grid edit. The edit, Music source and load event survived reopening. [R1626](r1626-reviewed-preparation-save.md)
