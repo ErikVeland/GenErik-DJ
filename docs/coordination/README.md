@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, first Cue budget.** In 20 of 32 control loads, Cue was already late before the first host layout. The second layout took 0.78–2.32 ms of a 7.00–36.43 ms shortfall. Focus on the graph work before the pending deck mounts. [R1631](r1631-first-cue-budget.md)
+
 **25 December, overview cue flags.** Reusing labels shortened the slowest repeat asset wait by 0.48–0.70 ms in each pair. The first expanded Cue took longer in both orders. The patch stays archived. All 32 loads kept peer audio exact. [R1630](r1630-overview-cue-labels.md)
 
 **25 December, Load contact state.** The first partly open Cue improved by 17.68–19.79 ms. The slowest repeat Cue changed direction and expanded transport commit took longer in both orders. The trial stays archived. All 32 loads kept peer audio exact. [R1629](r1629-load-contact-state.md)
