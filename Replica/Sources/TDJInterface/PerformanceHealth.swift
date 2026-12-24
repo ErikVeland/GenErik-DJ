@@ -38,6 +38,7 @@ struct PerformanceHealthReport: Encodable, Sendable {
     }
 
     var nativeLoads: [NativeLoad] = []
+    var olderNativeLoadsWithLongestDisplayGaps: [NativeLoad] = []
     var longestDisplayGaps: [DisplayGap] = []
 
     struct MusicCueTiming: Encodable, Sendable {
@@ -201,6 +202,8 @@ struct PerformanceHealthReport: Encodable, Sendable {
 #endif
 
 @MainActor final class PerformanceHealthRecorder {
+    private static let nativeLoadHistoryLimit = 16
+
     private(set) var report: PerformanceHealthReport
     private let sampleLimit: Int
     private let interval: Double
@@ -300,8 +303,32 @@ struct PerformanceHealthReport: Encodable, Sendable {
     ) {
         waveformOwners[deck] = nil
         windows[deck] = Window(owner: owner, selectionCPUNanoseconds: selectionCPUNanoseconds)
-        if report.nativeLoads.count == 16 { report.nativeLoads.removeFirst() }
+        archiveOldestNativeLoadIfNeeded()
         report.nativeLoads.append(.init(owner: owner, deck: deck, peerPlaying: peerPlaying, stages: [stage]))
+    }
+
+    /**
+     * Keeps the longest display gaps with their load stages after the recent history fills.
+     */
+    private func archiveOldestNativeLoadIfNeeded() {
+        let limit = Self.nativeLoadHistoryLimit
+        guard report.nativeLoads.count == limit,
+            let index = report.nativeLoads.firstIndex(where: { load in
+                windows[load.deck]?.owner != load.owner && waveformOwners[load.deck]?.owner != load.owner
+            })
+        else { return }
+        let expired = report.nativeLoads.remove(at: index)
+        guard let gap = expired.worstDisplayIntervalSeconds, gap >= PerformanceDisplayFrameTiming.longIntervalSeconds
+        else { return }
+
+        let rank = report.olderNativeLoadsWithLongestDisplayGaps.firstIndex {
+            ($0.worstDisplayIntervalSeconds ?? 0) < gap
+        } ?? report.olderNativeLoadsWithLongestDisplayGaps.count
+        guard rank < limit else { return }
+        if report.olderNativeLoadsWithLongestDisplayGaps.count == limit {
+            report.olderNativeLoadsWithLongestDisplayGaps.removeLast()
+        }
+        report.olderNativeLoadsWithLongestDisplayGaps.insert(expired, at: rank)
     }
 
     func markLoad(_ owner: UUID, _ name: String) {

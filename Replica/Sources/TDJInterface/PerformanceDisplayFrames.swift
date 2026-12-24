@@ -18,6 +18,8 @@ enum WaveformDisplayCadence {
 }
 
 struct PerformanceDisplayFrameTiming: Codable, Sendable {
+    static let longIntervalSeconds = 0.05
+
     private(set) var intervals = 0
     private(set) var totalIntervalSeconds = 0.0
     private(set) var maximumIntervalSeconds = 0.0
@@ -27,7 +29,7 @@ struct PerformanceDisplayFrameTiming: Codable, Sendable {
         intervals += 1
         totalIntervalSeconds += interval
         maximumIntervalSeconds = max(maximumIntervalSeconds, interval)
-        if interval >= 0.05 { intervalsAtLeast50Milliseconds += 1 }
+        if interval >= Self.longIntervalSeconds { intervalsAtLeast50Milliseconds += 1 }
     }
 }
 
@@ -52,7 +54,7 @@ struct PlaybackDisplayPhaseTiming: Codable, Sendable {
     var maximumCallbackWorkSeconds = 0.0
 
     mutating func record(_ interval: Double, allWaveforms: Bool, work: Double) {
-        if interval >= 0.05, interval > arrivals.maximumIntervalSeconds {
+        if interval >= PerformanceDisplayFrameTiming.longIntervalSeconds, interval > arrivals.maximumIntervalSeconds {
             longestGapEndedAtUnixSeconds = Date().timeIntervalSince1970 - work
         }
         arrivals.record(interval)
@@ -177,7 +179,7 @@ struct PlaybackDisplayPhaseTiming: Codable, Sendable {
         if isActive, measuredDecks != 0, playingDecks == measuredDecks {
             if let prior = lastPlaybackDelivery, delivery > prior.time {
                 let interval = delivery - prior.time
-                if interval >= 0.05 {
+                if interval >= PerformanceDisplayFrameTiming.longIntervalSeconds {
                     let gap = PerformanceHealthReport.DisplayGap(endUptimeSeconds: delivery, intervalSeconds: interval)
                     if longestGaps.count < 32 {
                         longestGaps.append(gap)

@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, older native load stalls.** The final build 409 export retained seven display gaps whose load stages had expired. The recorder now keeps up to 16 older load traces ranked by display gap. The export test retained a simulated 13.23-second stall through rollover. All 40 private loads kept the looping deck sample-exact. [R1556](r1556-retain-stalled-native-loads.md)
+
 **24 December, tablet browser placement.** Moving the browser out of the deck stack preserved all 22 workspace and waveform captures. The first early cue took longer in both immediate pairs. The slowest repeat early cue took longer in both held pairs. The trial is archived. All 48 private loads kept the looping deck sample-exact. [R1555](r1555-browser-workspace-placement.md)
 
 **24 December, pending deck layout reads.** The slowest repeat wait for the transport task fell by 1–2 ms in all seven pairs. The first early cue took longer in both immediate comparisons. The slowest repeat early cue took longer in both held comparisons. The trial is archived. All 56 private loads kept the looping deck sample-exact. [R1554](r1554-pending-deck-layout-observation.md)

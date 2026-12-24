@@ -1761,9 +1761,27 @@ func replacementDeckKeepsSectionsWithTheOriginalRecording(warm: Bool) async thro
 
 @Test @MainActor func nativeLoadHistoryBoundsEventsAndRejectsStaleWaveformMounts() {
     let health = PerformanceHealthRecorder()
+    let loadingPeer = UUID()
+    let awaitingWaveform = UUID()
+    let peerWaveform = UUID()
+    let start = NativeLoadStage("selection")
+    health.beginLoad(awaitingWaveform, deck: .c, peerPlaying: true, stage: start)
+    health.bindWaveform(peerWaveform, deck: .c, owner: awaitingWaveform)
+    health.finishLoad(awaitingWaveform, deck: .c)
+    #expect(!health.deliveredDuringLoad(at: start.uptimeSeconds, previous: nil))
+    health.beginLoad(loadingPeer, deck: .b, peerPlaying: true, stage: start)
+    let ordinaryLoad = UUID()
+    health.beginLoad(ordinaryLoad, deck: .a, peerPlaying: true, stage: start)
+    health.finishLoad(ordinaryLoad, deck: .a)
+    #expect(health.deliveredDuringLoad(at: start.uptimeSeconds + 0.016, previous: start.uptimeSeconds))
     for _ in 0..<40 {
         health.beginLoad(UUID(), deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))
     }
+    health.markLoad(loadingPeer, "transportCommitted")
+    health.waveformMounted(peerWaveform, deck: .c, coverage: .complete)
+    #expect(health.report.nativeLoads.first { $0.owner == loadingPeer }?.stages.last?.name == "transportCommitted")
+    #expect(health.report.nativeLoads.first { $0.owner == awaitingWaveform }?.stages.last?.name == "fullWaveformMounted")
+    #expect(health.report.olderNativeLoadsWithLongestDisplayGaps.isEmpty)
     let owner = UUID()
     let load = UUID()
     health.beginLoad(owner, deck: .a, peerPlaying: true, stage: NativeLoadStage("selection"))

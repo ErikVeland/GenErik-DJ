@@ -350,6 +350,38 @@ import Testing
     #expect(abs((load.worstTouchToNextDisplaySeconds ?? 0) - 12.99) < 0.0001)
 }
 
+@Test @MainActor func olderNativeLoadGapsSurviveHistoryRolloverAndReportExport() throws {
+    let health = PerformanceHealthRecorder()
+    let start = NativeLoadStage("selection")
+    let loads = ([13.23, 0.016] + (1...24).map { Double($0) * 0.1 }).map { (owner: UUID(), gap: $0) }
+    for load in loads {
+        health.beginLoad(load.owner, deck: .a, peerPlaying: true, stage: start)
+        health.markLoad(load.owner, "pendingMounted")
+        health.finishLoad(load.owner, deck: .a)
+        #expect(!health.deliveredDuringLoad(at: start.uptimeSeconds + load.gap, previous: start.uptimeSeconds))
+    }
+    for _ in 0..<16 { health.beginLoad(UUID(), deck: .a, peerPlaying: true, stage: start) }
+
+    let expected = Array(loads.sorted { $0.gap > $1.gap }.prefix(16))
+    let report = health.report
+    #expect(report.nativeLoads.count == 16)
+    #expect(report.nativeLoads.allSatisfy { $0.worstDisplayIntervalSeconds == nil })
+    #expect(report.olderNativeLoadsWithLongestDisplayGaps.map(\.owner) == expected.map(\.owner))
+    let worst = try #require(report.olderNativeLoadsWithLongestDisplayGaps.first)
+    #expect(worst.stages.map(\.name) == ["selection", "pendingMounted"])
+    #expect(worst.stages.first?.thread == start.thread)
+    #expect(worst.worstDisplayIntervalEndUptimeSeconds == start.uptimeSeconds + 13.23)
+
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let url = root.appendingPathComponent("health.json")
+    try report.write(to: url)
+    let exported = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    let archived = try #require(exported["olderNativeLoadsWithLongestDisplayGaps"] as? [[String: Any]])
+    #expect(archived.count == 16)
+    #expect(archived.first?["owner"] as? String == worst.owner.uuidString)
+}
+
 @Test @MainActor func nativeLoadKeepsTheHandlerForTheTouchWithTheLongestDisplayWait() throws {
     let health = PerformanceHealthRecorder()
     let start = NativeLoadStage("selection")
