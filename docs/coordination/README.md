@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, native load publication.** A single preparing and selection update brought the first partly open Cue forward by 5.69–15.63 ms. The worst repeat display gap grew in both partly open pairs, and the slowest repeat reached transport later in all four pairs. The candidate stays archived. [R1637](r1637-native-load-presentation.md)
+
 **25 December, repeated Cue baseline.** The exact peer loop survived 96 mounted Mac loads with zero stream faults. Cue changed before Music replied on every load. The deadline had already passed at handler entry in 86 loads. The saved profiles place most pre-mount work inside the scheduled SwiftUI transaction after close. [R1636](r1636-repeated-load-baseline.md)
 
 **25 December, transport acknowledgement.** Waking the load task on acknowledgement cut the worst wait after acceptance from 10 ms to 2 ms. The first expanded waveform took longer in both orders. The candidate stays archived. All 32 mounted loads kept the peer loop exact. [R1635](r1635-load-acknowledgement.md)
