@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, Music reader buffer.** Reusing the reader buffer saved 0.53–0.54 seconds of decoder CPU across the private 64-minute mix and matched every PCM bit. The first Cue buffer took 2.34–24.44 ms longer in all four mounted pairs. The candidate stays archived. [R1641](r1641-music-reader-buffer.md) · [Verified load path](r1600-verified-load-work.md)
+
 **25 December, deck observation.** A cached generic key path shortened the first isolated partly open close in both orders. The slowest repeat waveform took 7.02–9.09 ms longer through the full Load gesture. Keep the current observation path. [R1640](r1640-deck-observation-keypath.md)
 
 **25 December, browser dismissal in isolation.** The first headphone buffer missed 16.67 ms on all 16 native-list closes before deck A started loading. The partly open close took 13.04–23.50 ms to reach the first host layout after close returned. The peer loop stayed sample-exact. [R1639](r1639-isolated-browser-dismissal.md)
