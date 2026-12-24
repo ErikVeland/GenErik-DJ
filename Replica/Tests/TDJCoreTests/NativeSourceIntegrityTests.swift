@@ -77,7 +77,8 @@ func verifiedMusicExportRejectsSameSizeChanges(replacing: Bool) throws {
 }
 
 private enum SavedExportMatch: CaseIterable {
-    case exact, differentRecording, differentFrameCount, missingWaveform
+    case exact, differentRecording, differentFrameCount, missingWaveform, damagedWaveform
+    case missingWaveformWithDifferentFrameCount, blockedWaveformWrite
 }
 
 @Test(arguments: SavedExportMatch.allCases)
@@ -88,7 +89,7 @@ private func musicExportReusesOnlyAnExactCompleteSavedWaveform(match: SavedExpor
     let original = root.appendingPathComponent("original.caf")
     try nativeIntegrityAudio(original, sample: 0.125, frames: 65_536)
     let exact = try AudioAnalyzer.waveformOnly(url: original)
-    let saved = match == .differentFrameCount
+    let saved = match == .differentFrameCount || match == .missingWaveformWithDifferentFrameCount
         ? exact.replacingWaveform(exact.waveform, configurationID: exact.configurationID,
                                   frameCount: exact.frameCount + 1, decodedFrames: nil)
         : exact
@@ -102,9 +103,20 @@ private func musicExportReusesOnlyAnExactCompleteSavedWaveform(match: SavedExpor
     var library = LibrarySnapshot()
     library.tracks = [track]
     let savedLibrary = try store.save(library)
-    if match == .missingWaveform {
-        let reference = try #require(savedLibrary.track(id: track.id)?.analysis.waveformReference)
-        try FileManager.default.removeItem(at: store.waveformDirectory.appendingPathComponent(reference))
+    let retained = try #require(savedLibrary.track(id: track.id))
+    let reference = try #require(retained.analysis.waveformReference)
+    let waveformFile = store.waveformDirectory.appendingPathComponent(reference)
+    switch match {
+    case .missingWaveform, .missingWaveformWithDifferentFrameCount:
+        try FileManager.default.removeItem(at: waveformFile)
+    case .damagedWaveform:
+        let contents = try Data(contentsOf: waveformFile)
+        try Data(contents.dropLast()).write(to: waveformFile, options: .atomic)
+    case .blockedWaveformWrite:
+        try FileManager.default.removeItem(at: waveformFile)
+        try FileManager.default.createDirectory(at: waveformFile, withIntermediateDirectories: false)
+    case .exact, .differentRecording, .differentFrameCount:
+        break
     }
     let manualCue = PerformanceCue(frame: 960)
     var performance = PerformancePreparation()
@@ -133,6 +145,8 @@ private func musicExportReusesOnlyAnExactCompleteSavedWaveform(match: SavedExpor
     #expect(record.stageCalls["sourceHash"] == 1)
     #expect(record.cacheHits.contains("savedExportWaveform") == (match == .exact))
     #expect(record.stageCalls["decodeWaveform"] == (match == .exact ? nil : 1))
+    let attemptedRepair = match == .missingWaveform || match == .damagedWaveform || match == .blockedWaveformWrite
+    #expect(record.stageCalls["restoreSavedExportWaveform"] == (attemptedRepair ? 1 : nil))
 
     let verified = try #require(result.verifiedExport)
     let decoded = try AudioAnalyzer.waveformOnly(url: export)
@@ -150,8 +164,29 @@ private func musicExportReusesOnlyAnExactCompleteSavedWaveform(match: SavedExpor
         #expect(selected.preparation == track.preparation)
         #expect(reopened.tracks.count == 1)
     }
-    if match == .exact {
+    if match == .exact || match == .missingWaveform || match == .damagedWaveform {
+        #expect(selected.analysis == retained.analysis)
         #expect(try store.hydrate(selected).analysis.waveform == exact.waveform)
+    }
+    if match == .missingWaveformWithDifferentFrameCount {
+        #expect(!FileManager.default.fileExists(atPath: waveformFile.path))
+    }
+    if match == .blockedWaveformWrite {
+        #expect(record.counters["savedExportWaveformRepairErrors"] == 1)
+    }
+    if match == .missingWaveform || match == .damagedWaveform {
+        let retry = MusicLibraryItem(
+            source: .init(platform: .iosMusic, persistentID: "later-export-alias"), title: track.title, artist: track.artist,
+            duration: exact.duration, assetURL: export, availability: .available)
+        let retryMeasurement = AnalysisMeasurement(runID: "test", jobID: "reopenedExport", pass: "load", duration: exact.duration)
+        let retryResult = try await AnalysisMeasurement.$current.withValue(retryMeasurement) {
+            try await service.analyzeNativeMusicForPlayback(
+                url: export, musicLibrary: .init(item: retry), temporaryDirectory: directory, preservePreparationFor: [])
+        }
+        let retryRecord = retryMeasurement.finish(outcome: "ready")
+        #expect(retryResult.snapshot.track(for: retry.source)?.id == track.id)
+        #expect(retryRecord.cacheHits.contains("savedExportWaveform"))
+        #expect(retryRecord.stageCalls["decodeWaveform"] == nil)
     }
 }
 

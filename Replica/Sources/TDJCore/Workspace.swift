@@ -713,8 +713,9 @@ public actor LibraryService {
         if quickLoad, let temporaryDirectory {
             let snapshot = library
             let waveformDirectory = store.waveformDirectory
-            (analysis, verifiedExport) = try await waveformWorker.run { check in
-                try VerifiedMusicExport.analyse(
+            let (decoded, verification, waveformToRestore) = try await waveformWorker.run { check in
+                var waveformToRestore: Track?
+                let (decoded, verification) = try VerifiedMusicExport.analyse(
                     url: url, temporaryDirectory: temporaryDirectory,
                     savedWaveform: { hash in
                         guard let index = Self.importedTrackIndex(in: snapshot, source: musicLibrary?.source, hash: hash)
@@ -726,8 +727,38 @@ public actor LibraryService {
                         do {
                             return try WaveformStorage.hydrate(track, directory: waveformDirectory, checkCancellation: check)
                                 .analysis
-                        } catch is CancellationError { throw CancellationError() } catch { return nil }
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            if track.analysis.waveformReference != nil, WaveformStorage.validReference(track.analysis) {
+                                waveformToRestore = track
+                            }
+                            return nil
+                        }
                     }, checkCancellation: check)
+                return (decoded, verification, waveformToRestore)
+            }
+            analysis = decoded
+            verifiedExport = verification
+            if let verification, let waveformToRestore, let current = library.track(id: waveformToRestore.id),
+                current.analysis.waveformReference == waveformToRestore.analysis.waveformReference,
+                AnalysisAudioIdentity(current.analysis) == AnalysisAudioIdentity(decoded),
+                current.analysis.waveformFramesPerBin == decoded.waveformFramesPerBin,
+                current.analysis.waveformDecodedFrames == nil
+            {
+                // Keep the existing reference and preparation when the load has already rebuilt its bins.
+                let restored = current.analysis.replacingWaveform(decoded.waveform)
+                let span = AnalysisMeasurement.begin("restoreSavedExportWaveform")
+                defer { span?.finish() }
+                do {
+                    try await store.repairSavedWaveformCache(restored) { try verification.checkUnchanged() }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch TransportError.nativeSourceChanged {
+                    throw TransportError.nativeSourceChanged
+                } catch {
+                    AnalysisMeasurement.current?.count("savedExportWaveformRepairErrors", 1)
+                }
             }
         } else {
             verifiedExport = nil
