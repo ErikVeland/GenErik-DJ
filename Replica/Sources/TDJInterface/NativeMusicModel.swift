@@ -550,7 +550,12 @@ extension ReplicaModel {
                                     do {
                                         switch pass {
                                         case .matching:
-                                            let (track, source) = try await prepareLibraryMatching(job)
+                                            let (matchedTrack, source) = try await prepareLibraryMatching(job)
+                                            try Task.checkCancellation()
+                                            guard libraryAnalysisOwner == token else { throw CancellationError() }
+                                            state.activeTrackID = matchedTrack.id
+                                            let track = try await recoverPendingLibraryRhythm(
+                                                matchedTrack, enabled: useSavedSharedReply)
                                             matchingSource = source
                                             measurement.capture(track.analysis)
                                             measurement.update { $0.source = source.rawValue }
@@ -931,9 +936,9 @@ extension ReplicaModel {
         _ track: Track, useSavedSharedReply: @escaping () -> Bool
     ) async throws -> (cache: ArrangementCache, source: String)? {
         if let cache = await currentLibraryArrangement(track) { return (cache, "structureCache") }
-        guard nativeMusic.conditions.permitsSavedArrangementRecovery else { return nil }
+        guard nativeMusic.conditions.permitsSavedPreparationRecovery else { return nil }
         if let recovered = try await recoverPendingLibraryArrangement(track: track, enabled: {
-            self.nativeMusic.conditions.permitsSavedArrangementRecovery && useSavedSharedReply()
+            self.nativeMusic.conditions.permitsSavedPreparationRecovery && useSavedSharedReply()
         }) {
             return (recovered, "savedSharedArrangement")
         }

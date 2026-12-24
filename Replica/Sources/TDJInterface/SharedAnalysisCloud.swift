@@ -252,6 +252,57 @@ extension ReplicaModel {
     static let includeOtherDownloadsKey = "globalAnalysisIncludeOtherDownloads"
     static let contributeGlobalAnalysisKey = "contributeGlobalAnalysis"
 
+    /**
+     * Recovers a verified rhythm reply during idle matching, before detailed analysis may pause for power.
+     */
+    func recoverPendingLibraryRhythm(_ track: Track, enabled: () -> Bool) async throws -> Track {
+        guard let owner = libraryAnalysisOwner, CloudPreparationArchive.hasAudioIdentity(track),
+            DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
+        else { return track }
+        func jobIsCurrent() -> Bool {
+            enabled() && !nativeMusic.closed && !nativeMusic.backgrounded
+                && nativeMusic.conditions.permitsSavedPreparationRecovery && libraryAnalysisOwner == owner
+                && nativeMusic.activeTrackID == track.id && cloudPlaybackIsIdle && !loaded.values.contains(track.id)
+        }
+        guard jobIsCurrent() else { return track }
+        let pending = PendingSharedRhythm(root: store.root)
+        let name = SharedAnalysisCatalogue.recordName(for: track.analysis)
+        let workGate = playback.core.performanceWorkGate
+        let reply: (Data, DeepBeatAnalysis)? = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { _ in
+            guard let data = pending.read(name), let result = SharedAnalysisCatalogue.decode(data, matching: track)
+            else { return nil }
+            return (data, result)
+        }
+        guard let (data, result) = reply, jobIsCurrent() else { return track }
+        do {
+            adoptLibrary(try await service.adoptSharedDeepAnalyses(
+                [track.id: result], protectedTracks: Set(loaded.values), workGate: workGate))
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            logAnalysis("Saved rhythm could not be recovered for \(track.title). \(error.localizedDescription)")
+            return track
+        }
+        guard let saved = library.track(id: track.id), saved.analysis.deepBeatAnalysis == result else { return track }
+        AnalysisMeasurement.current?.cacheHit("savedSharedRhythm")
+        if jobIsCurrent() {
+            let tracks = library.tracks
+            try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
+                let anotherRecordingNeedsReply = try tracks.contains { candidate in
+                    try check()
+                    return AnalysisAudioIdentity(candidate.analysis) == result.audio
+                        && DeepAnalysisProfile.current.needsAnalysis(after: candidate.analysis.deepBeatAnalysis)
+                        && CloudPreparationArchive.hasAudioIdentity(candidate)
+                }
+                if !anotherRecordingNeedsReply {
+                    try check()
+                    pending.remove(name, matching: data)
+                }
+            }
+        }
+        return saved
+    }
+
     func recoverPendingLibraryArrangement(
         track: Track, allowMigratedReply: Bool = true, enabled: @escaping () -> Bool
     ) async throws -> ArrangementCache? {

@@ -878,8 +878,9 @@ func libraryRecoversSavedArrangementOnBattery(hot: Bool, globalAnalysisEnabled: 
 }
 
 #if os(macOS)
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_BATTERY_ARRANGEMENT_FIXTURE"] != nil))
-    @MainActor func libraryRecoversPrivateSavedArrangementOnBattery() async throws {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TDJ_BATTERY_ARRANGEMENT_FIXTURE"] != nil),
+          arguments: [false, true])
+    @MainActor func libraryRecoversPrivateSavedArrangementOnBattery(recoverRhythm: Bool) async throws {
         let fixture = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["TDJ_BATTERY_ARRANGEMENT_FIXTURE"]))
         let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: workspace) }
@@ -887,7 +888,14 @@ func libraryRecoversSavedArrangementOnBattery(hot: Bool, globalAnalysisEnabled: 
         try #require(archive.tracks.indices.contains(98))
         var track = archive.tracks[98]
         let rhythm = fixture.appendingPathComponent(SharedAnalysisCatalogue.recordName(for: track.analysis) + ".payload")
-        track.analysis.deepBeatAnalysis = try #require(SharedAnalysisCatalogue.decode(Data(contentsOf: rhythm), matching: track))
+        let rhythmReply = try Data(contentsOf: rhythm)
+        let verifiedRhythm = try #require(SharedAnalysisCatalogue.decode(rhythmReply, matching: track))
+        track.analysis.deepBeatAnalysis = recoverRhythm ? nil : verifiedRhythm
+        if recoverRhythm {
+            track.preparation.grid = try #require(track.grid)
+            track.preparation.gridLocked = true
+            track.preparation.correctedKey = track.key
+        }
         let names = SharedTrackArrangement.lookupNames(for: track.analysis)
         var replies: [String: Data] = [:]
         for name in names {
@@ -903,13 +911,14 @@ func libraryRecoversSavedArrangementOnBattery(hot: Bool, globalAnalysisEnabled: 
                                     artist: track.artist, duration: track.analysis.duration, assetURL: workspace,
                                     availability: .available)
         try await checkSavedArrangementOnBattery(workspace: workspace, track: track, item: item, reply: reply,
-                                                  hot: false, globalAnalysisEnabled: true)
+                                                  hot: false, globalAnalysisEnabled: true,
+                                                  retainedRhythm: recoverRhythm ? rhythmReply : nil)
     }
 #endif
 
 @MainActor private func checkSavedArrangementOnBattery(
     workspace: URL, track: Track, item: MusicLibraryItem, reply: SharedTrackArrangement.Resolution,
-    hot: Bool, globalAnalysisEnabled: Bool
+    hot: Bool, globalAnalysisEnabled: Bool, retainedRhythm: Data? = nil
 ) async throws {
     let store = try WorkspaceStore(root: workspace)
     var snapshot = LibrarySnapshot()
@@ -918,16 +927,33 @@ func libraryRecoversSavedArrangementOnBattery(hot: Bool, globalAnalysisEnabled: 
     #expect(!original.needsCurrentLibraryAnalysis)
     let pending = PendingSharedArrangement(root: workspace, track: original)
     try pending.retain(reply)
+    let rhythm = PendingSharedRhythm(root: workspace)
+    let rhythmName = SharedAnalysisCatalogue.recordName(for: original.analysis)
+    if let retainedRhythm { try rhythm.retain(retainedRhythm, named: rhythmName) }
     let provider = ClockMusicLibrary([item])
     provider.beforePreparation = { _ in throw MusicLibraryError.missingAudio }
     let model = try ReplicaModel(root: workspace, playback: PlaybackController(offline: true),
                                  musicLibraryProvider: provider, automaticTraktorSources: [])
     model.updateLibraryAnalysisConditions(.init(externalPower: false, thermalState: hot ? .serious : .nominal))
     model.musicLibraryCatalog = provider.snapshot
+    let retryAt = Date().addingTimeInterval(300)
+    if retainedRhythm != nil { model.sharedAnalysisRetryAt = retryAt }
     model.nativeMusic.wanted = true
     model.startNativeMusicAnalysis(useSavedSharedReply: { globalAnalysisEnabled })
     await model.flushNativeMusicAnalysis()
     #expect(provider.preparations == 0)
+    let reopened = try #require(try store.load(includeWaveforms: false).track(id: track.id))
+    if let retainedRhythm {
+        let expected = try #require(SharedAnalysisCatalogue.decode(retainedRhythm, matching: original))
+        let restored = reopened.analysis.deepBeatAnalysis == expected
+        let waveform = try store.hydrate(reopened).analysis.waveform
+        let previousWaveform = try store.hydrate(original).analysis.waveform
+        print("Idle library rhythm restored=\(restored) prepares=\(provider.preparations) "
+            + "frames=\(reopened.analysis.deepBeatAnalysis?.coveredFrames ?? 0) bins=\(waveform.count)")
+        #expect(restored && rhythm.read(rhythmName) == nil)
+        #expect(!waveform.isEmpty && waveform == previousWaveform)
+        #expect(model.sharedAnalysisRetryAt == retryAt)
+    }
     let url = model.arrangementURL(track.id)
     if hot || !globalAnalysisEnabled {
         #expect(!FileManager.default.fileExists(atPath: url.path) && pending.hasSavedReply)
@@ -939,7 +965,7 @@ func libraryRecoversSavedArrangementOnBattery(hot: Bool, globalAnalysisEnabled: 
         #expect(!pending.hasSavedReply && !model.libraryAnalysisNeedsWork)
         #expect(try measuredAttempts(workspace).contains { $0.pass == "structure" && $0.source == "savedSharedArrangement" })
     }
-    #expect(try store.load(includeWaveforms: false).track(id: track.id)?.preparation == original.preparation)
+    #expect(reopened.preparation == original.preparation)
     await model.finishForShutdown()
 }
 
