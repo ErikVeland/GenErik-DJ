@@ -303,6 +303,76 @@ func nativeWaveformSavePreservesConcurrentWrites(externalWriter: Bool, repair: B
     #expect(reopened.track(id: track.id)?.preparation == edited)
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func preparationSaveYieldsToRegistrationAndKeepsEditOrder(largeJournal: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let service = try LibraryService(store: store)
+    let url = openingFixture()
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "grid-save"),
+        title: "Clock", artist: "Fixture", assetURL: url, availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
+    let initial = try await service.registerNativePlayback(
+        analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+    let track = try #require(initial.track(for: item.source))
+    if largeJournal {
+        var history = Data(#"{"baseRevision":0,"events":[]}"#.utf8)
+        history.append(Data(repeating: 0x20, count: 1024 * 1024))
+        try history.write(to: root.appendingPathComponent(".pending-history-v1.json"))
+    }
+
+    var edit = track.preparation
+    edit.grid = try BeatGrid(bpm: 123, anchorFrame: 24_000, sampleRate: track.analysis.sampleRate)
+    edit.gridIsManual = true
+    edit.gridWasEditedByUser = true
+    let first = edit
+    edit.grid = try BeatGrid(bpm: 124, anchorFrame: 24_128, sampleRate: track.analysis.sampleRate)
+    let second = edit
+    let encoded = AsyncStream<Bool>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    defer { release.continuation.finish() }
+    let writer = Task {
+        defer { encoded.continuation.finish() }
+        return try await service.savePreparation(trackID: track.id, prepare: { encode in
+            let prepared = try await encode()
+            let fullSave = if case .full = prepared { true } else { false }
+            encoded.continuation.yield(fullSave)
+            var gate = release.stream.makeAsyncIterator()
+            _ = await gate.next()
+            return prepared
+        }) { _ in first }
+    }
+    var attempts = encoded.stream.makeAsyncIterator()
+    try #require(await attempts.next() == largeJournal)
+    let newer = Task { try await service.updatePreparation(trackID: track.id, preparation: second) }
+
+    let other = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "grid-save-registration"),
+        title: "Other clock", artist: "Fixture", assetURL: url, availability: .available)
+    let otherOpening = try await NativePlaybackOpening.open(url: url, sourceIdentity: other.id)
+    let registration = try await service.registerNativeSelection(
+        analysis: otherOpening.analysis, metadata: .init(item: other), audioFingerprint: otherOpening.audioFingerprint)
+    let arriving = try #require(registration.snapshot.track(for: other.source))
+    let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: track.id, toTrackID: arriving.id)
+    let recorded = try await service.record(event)
+    #expect(recorded.track(id: track.id)?.preparation == track.preparation)
+    release.continuation.finish()
+
+    let firstSaved = try await writer.value
+    let latest = try await newer.value
+    #expect(await attempts.next() == false)
+    #expect(await attempts.next() == nil)
+    #expect(firstSaved.revision == recorded.revision + 1)
+    #expect(firstSaved.track(id: track.id)?.preparation == first)
+    #expect(latest.revision == firstSaved.revision + 1)
+    #expect(latest.track(id: track.id)?.preparation == second)
+    #expect(try store.load(includeWaveforms: false) == latest)
+    let reopened = try store.load()
+    #expect(reopened.events == [event])
+    #expect(reopened.track(id: track.id)?.analysis.waveform == opening.analysis.waveform)
+    #expect(reopened.track(for: other.source)?.analysis.waveform == otherOpening.analysis.waveform)
+}
+
 private enum WaveformJournalWorkspace: CaseIterable {
     case unsaved, saved, largeJournal
 }

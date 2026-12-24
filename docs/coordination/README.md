@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, beatgrid saves.** A Music registration during a manual beatgrid save took 24 to 26 ms on the Mac. The baseline took 2.13 to 2.19 seconds. The registration also proceeded during a full-journal save. Eight mounted loads kept the peer audio sample-exact. [R1573](r1573-preparation-track-journal.md)
+
 **24 December, Music grid editing.** Manual loads use saved grid events and defer missing events until the editor opens. The private 64-minute mix reached Ready with one playback source request and all 388,443 saved waveform bins. The focused test prepared events on editor open and reused them on the next load. [R1572](r1572-native-grid-editor-preparation.md)
 
 **24 December, local deep-analysis saves.** A Music registration during a local rhythm save took 19 to 22 ms on the Mac. The baseline took 2.07 to 2.18 seconds. The normal deep pass now uses the track journal and playback work gate. The broader reopen test reported the same two failures on both builds. [R1571](r1571-local-deep-analysis-save.md)

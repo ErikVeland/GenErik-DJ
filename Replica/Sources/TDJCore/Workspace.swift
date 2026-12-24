@@ -265,6 +265,7 @@ public actor LibraryService {
         didSet { stagedRegistrations.removeAll() }
     }
     private var stagedRegistrations: [(index: Int, track: Track)] = []
+    private var preparationSave: Task<LibrarySnapshot, Error>?
     private var traktorCatalog: TraktorPreparationCatalog?
     private var traktorDiscoveryAttempted = false
     private let discoverSyncedTraktor: Bool
@@ -981,13 +982,19 @@ public actor LibraryService {
 
     public func applySharedGrid(
         _ grid: SharedGrid, trackID: String, expected: Preparation, workGate: PerformanceWorkGate
-    ) throws -> LibrarySnapshot {
+    ) async throws -> LibrarySnapshot {
         try Task.checkCancellation()
         guard !workGate.isProtected else { throw SharedGridError.busy }
-        guard let track = library.track(id: trackID), track.preparation == expected else {
-            throw SharedGridError.protectedGrid
+        do {
+            return try await savePreparation(
+                trackID: trackID, workGate: workGate, missingTrack: SharedGridError.protectedGrid
+            ) { track in
+                guard track.preparation == expected else { throw SharedGridError.protectedGrid }
+                return try grid.applying(to: track)
+            }
+        } catch is CancellationError where workGate.isProtected && !Task.isCancelled {
+            throw SharedGridError.busy
         }
-        return try updatePreparation(trackID: trackID, preparation: grid.applying(to: track))
     }
 
     package func applyReviewedExternalPreparation(
@@ -1007,13 +1014,35 @@ public actor LibraryService {
         return library
     }
 
-    public func updatePreparation(trackID: String, preparation: Preparation) throws -> LibrarySnapshot {
-        guard let index = library.tracks.firstIndex(where: { $0.id == trackID }) else { throw CoreError.staleContext }
-        var changed = library
-        changed.tracks[index].applyPreparationRecordingKeyChange(preparation)
-        changed.revision += 1
-        library = try store.save(changed)
-        return library
+    public func updatePreparation(trackID: String, preparation: Preparation) async throws -> LibrarySnapshot {
+        try await savePreparation(trackID: trackID) { _ in preparation }
+    }
+
+    func savePreparation(
+        trackID: String, workGate: PerformanceWorkGate? = nil, missingTrack: any Error = CoreError.staleContext,
+        prepare: @escaping TrackSavePreparation = { try await $0() },
+        applying: @escaping @Sendable (Track) throws -> Preparation
+    ) async throws -> LibrarySnapshot {
+        let previous = preparationSave
+        let task = Task {
+            _ = await previous?.result
+            guard
+                let saved = try await savePreparedTrack(
+                    trackID: trackID, workGate: workGate, prepare: prepare, replacing: { current in
+                        var track = current
+                        track.applyPreparationRecordingKeyChange(try applying(current))
+                        return track
+                    })
+            else { throw missingTrack }
+            return saved
+        }
+        preparationSave = task
+        defer { if preparationSave == task { preparationSave = nil } }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     package func applyMixHint(
