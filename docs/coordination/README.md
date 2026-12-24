@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, physical A10X feedback.** Erik reports the original 13-second freeze has not reproduced for many builds and A10X responsiveness is much better than Saturday. R1110 is closed until a recurrence is reported; keep the cue deadline and sustained live-set gates open. [Incident record](r1110-a10x-stalls.md)
+
 **Pending waveform during Music opening.** All 16 held loads passed the exact pending-bin check. In the long hold the mix's sections and cues were missing at the first Ready check. They appeared by 31.79 ms after commit in the measured recheck. [R1671](r1671-alternating-pending-waveforms.md)
 
 **Switching between prepared recordings.** All 16 mounted Mac loads restored the selected waveform, grid and arrangement when alternating between two recordings. The peer matched 2,617,856 stereo frames. Every early Cue exceeded 16.67 ms. [R1670](r1670-mixed-preparation-replay.md)

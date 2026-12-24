@@ -4,7 +4,9 @@ R1098 and R1110, 19 December 2026. All times are Brisbane local time. Build 406 
 
 ## Release decision
 
-Keep live acceptance open. The main thread spent most of the sampled incident in SwiftUI observation cleanup. Removing a subscription copied a set. The reports do not identify the property or view that accumulated those subscriptions. The first bad commit remains unknown.
+24 December 2026, 22:26 Brisbane: Erik reports that the original 13-second UI freeze has not reproduced across many builds and that A10X responsiveness has improved substantially since Saturday. Close R1110 pending recurrence, retaining the historical incident evidence; do not equate this sign-off with measured sub-frame cue response or an eight-hour live set.
+
+The earlier decision below is retained for provenance. Keep sustained live acceptance open. The main thread spent most of the sampled incident in SwiftUI observation cleanup. Removing a subscription copied a set. The reports do not identify the property or view that accumulated those subscriptions. The first bad commit remains unknown.
 
 ## Build 400 incident
 

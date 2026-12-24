@@ -28,4 +28,4 @@ Two processes each loaded the authorised R1235 64-minute mix 20 times through th
 
 All 40 loads restored the exact source opening, 388,443 waveform bins, 168 sections and eight cues. The peer loop matched 3,979,264 stereo frames with zero stream faults. The largest display interval from selection through transport commit was 48.62 ms with immediate replies and 51.38 ms with held replies. Every early cue still exceeded the 16.67 ms limit. The Mac replay renders the direct Music stream offline.
 
-`TestBuilds/r1556` holds the historical report audit, exact source patch, executable digest, focused tests and mounted replay logs. The repository check found the same ten historical broken links. The original freeze, physical A10X response and eight-hour set remain open.
+`TestBuilds/r1556` holds the historical report audit, exact source patch, executable digest, focused tests and mounted replay logs. The repository check found the same ten historical broken links. The original freeze is closed pending recurrence based on Erik’s 24 December feedback; physical cue timing and the eight-hour set remain open. See [A10X incident](r1110-a10x-stalls.md).
