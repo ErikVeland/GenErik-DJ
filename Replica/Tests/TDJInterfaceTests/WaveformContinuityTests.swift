@@ -599,14 +599,23 @@ func compactWaveformKeepsBothLoopViewportsAcrossAHeightChange(opening: Bool) thr
     #expect(pixel(32, 10)[3] == 0)
 }
 
-@Test(arguments: [1.0, 2.0, 3.0], [false, true])
-func compactWaveformPreservesFullStripPixels(scale: Double, opening: Bool) throws {
-    let analysis = displayAnalysis(count: 120)
+private enum RasterStripCoverage: CaseIterable {
+    case complete, decoded, frontier, pending
+}
+
+@Test(arguments: [1.0, 2.0, 3.0], RasterStripCoverage.allCases)
+private func compactWaveformPreservesFullStripPixels(scale: Double, coverage: RasterStripCoverage) throws {
+    let decodedFrames: Int64? = switch coverage {
+    case .complete: nil
+    case .decoded: 96_000
+    case .frontier, .pending: 57_600
+    }
+    let analysis = displayAnalysis(count: Int((decodedFrames ?? 57_600) / 480))
     let source = WaveformRasterSource(
         signal: .peaks(WaveformRangeIndex(analysis.waveform), framesPerBin: 480),
-        decodedFrames: opening ? 57_600 : nil, sections: [.init(start: 0, end: 48_000, behaviour: .dropping)])
+        decodedFrames: decodedFrames, sections: [.init(start: 0, end: 48_000, behaviour: .dropping)])
     let size = CGSize(width: 128, height: 81.25)
-    let left = opening ? 96_000.0 : 0
+    let left = coverage == .pending ? 96_000.0 : 0
     let full = try #require(source.rasterise(left: left, span: 96_000, size: size, scale: scale, compact: false)).image
     let compact = try #require(source.rasterise(left: left, span: 96_000, size: size, scale: scale))
     let colourSpace = try #require(full.colorSpace)
@@ -616,7 +625,7 @@ func compactWaveformPreservesFullStripPixels(scale: Double, opening: Bool) throw
     let inset = Double(full.height) * compact.verticalInset
     context.draw(compact.image, in: CGRect(x: 0, y: inset, width: Double(full.width), height: Double(full.height) - 2 * inset))
     let rebuilt = try #require(context.makeImage())
-    #expect(compact.image.height < full.height)
+    #expect((compact.image.height < full.height) == (coverage != .frontier))
     #expect(try #require(rebuilt.dataProvider?.data) as Data == #require(full.dataProvider?.data) as Data)
 }
 

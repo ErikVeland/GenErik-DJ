@@ -375,8 +375,12 @@ struct WaveformRasterSource: Sendable {
         let paths = heights.map { WaveformSilhouette.path($0, scale: horizontalScale, middle: size.height / 2) }
         let verticalScale = Double(height) / size.height
         let flat = compact && paths.allSatisfy(\.isEmpty)
+        let pendingTintStart = decodedFrames.flatMap { frames -> Double? in
+            let x = max(0, (Double(frames) - left) / span * size.width)
+            return x < size.width ? x : nil
+        }
         var trim = 0
-        if compact, !flat, decodedFrames == nil {
+        if compact, !flat, pendingTintStart == nil {
             // Keep one transparent row beside the waveform for texture interpolation.
             let peak = heights.reduce(0.0) { max($0, $1.max() ?? 0) }
             let firstRow = ((size.height / 2 - peak) * verticalScale).rounded(.down)
@@ -389,8 +393,7 @@ struct WaveformRasterSource: Sendable {
         else { return nil }
         context.scaleBy(x: horizontalScale, y: flat ? 1 / size.height : verticalScale)
         let bounds = CGRect(origin: .zero, size: size)
-        if let decodedFrames {
-            let x = min(size.width, max(0, (Double(decodedFrames) - left) / span * size.width))
+        if let x = pendingTintStart {
             context.setFillColor(gray: 0.5, alpha: 0.10)
             context.fill(CGRect(x: x, y: 0, width: size.width - x, height: size.height))
         }

@@ -2,6 +2,8 @@
 
 **Browser performance.** After the loop return cache change, SwiftUI graph work appeared in 720 of 744 samples between partly open dismissal and first layout. Only seven samples included waveform code. Use the retained browser and waveform paths as the control. Identify a repeated operation and its cost before changing the layout. [R1608](r1608-load-trial-evidence.md) · [Comparison criteria](r1600-verified-load-work.md)
 
+**25 December, progressive waveform cache.** Fully decoded preview strips now use the existing row compaction. In four private cases that previously missed the cache, both loop views fit within 8 MiB. All 60 original viewport comparisons matched pixel for pixel. [R1612](r1612-decoded-waveform-strips.md)
+
 **25 December, offline arrangement recovery.** The catalogue restored four verified arrangements with automatic cues before the remaining lookup started. The control had restored zero at that point. The partial-reply replay reopened usable sections and cues for all 152 recordings. [R1611](r1611-retained-arrangement-handoff.md)
 
 **25 December, native load completion.** Removing the second playback refresh brought the first immediate Cue forward. It delayed the slowest immediate repeat Cue in both orders and widened the first post-commit display gap in all four pairs. Archive the trial. [R1610](r1610-native-load-refresh.md)
