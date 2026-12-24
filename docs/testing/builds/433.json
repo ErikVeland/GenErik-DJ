@@ -1,0 +1,26 @@
+{
+  "notes": "Recent searches, duration sorting and sort icons, playlist detail stays closed until selection",
+  "sourceCommit": "2d884f2532aaad6a2c5d2ad004fb9b84439baa82",
+  "sourceSHA256": "49358be2b935e3a18bd622f072a79f6ff99321114ac111da89a12c34b368031e",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 154.0,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-433.log",
+  "build": 433,
+  "app": "TestBuilds/ipad/433/GenErikDJ.app",
+  "appSHA256": "b9e7f277b544524bcb63b948341af76122c3e665b2c71a7d99ccd885233bd818",
+  "state": "testing",
+  "createdUTC": "2026-12-24T05:58:44.611932+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/433/GenErikDJ.app.dSYM",
+    "sha256": "bc23bee81b51ddf377ba7c43cbde8dea859f84b3e094bc20b40829682ef6fa68",
+    "uuids": {
+      "arm64": "6F019F0B-34A1-3ABC-9D8C-8454C6829EC5"
+    }
+  },
+  "installedUTC": "2026-12-24T06:00:09.591402+00:00",
+  "launchedUTC": "2026-12-24T06:00:09.964605+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
+}
