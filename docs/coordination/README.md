@@ -1,6 +1,6 @@
 # Current work
 
-**Browser performance.** After the loop return cache change, SwiftUI graph work appeared in 720 of 744 samples between partly open dismissal and first layout. Only seven samples included waveform code. Use the retained browser and waveform paths as the control. Identify a repeated operation and its cost before changing the layout. [R1608](r1608-load-trial-evidence.md) · [Comparison criteria](r1600-verified-load-work.md)
+**Browser performance.** Time Profiler put the partly open browser close to first layout at 20.58–23.89 ms. SwiftUI trace formatting accounted for 45 of 46 samples through the pending waveform setter in the earlier recording. Use Time Profiler with Cue signposts to identify avoidable layout work. [R1614](r1614-browser-profile-baseline.md) · [Comparison criteria](r1600-verified-load-work.md)
 
 **25 December, progressive waveform delivery.** With the Mac main actor held, eight previews from the private mix now produce one publication with the newest bins exact. Physical Cue response remains open. [R1613](r1613-waveform-preview-delivery.md)
 
