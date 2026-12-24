@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, pending deck layout reads.** The slowest repeat wait for the transport task fell by 1–2 ms in all seven pairs. The first early cue took longer in both immediate comparisons. The slowest repeat early cue took longer in both held comparisons. The trial is archived. All 56 private loads kept the looping deck sample-exact. [R1554](r1554-pending-deck-layout-observation.md)
+
 **24 December, ready waveform handoff.** Removing a yield reduced the opening-to-request wait on ready repeats. Both immediate early-cue pairs delayed the slowest repeat cue, and all four early-cue pairs widened the slowest repeat display gap. The trial is archived. All 56 private loads kept the looping deck sample-exact. [R1553](r1553-ready-waveform-handoff.md)
 
 **24 December, dock bevel textures.** The mounted paint differs by at most three 8-bit colour steps. Textures shortened the first post-layout cue wait in all four timed comparisons. The slowest repeat waveform took longer in all three immediate-reply comparisons, so the trial is archived. All 68 private loads kept the looping deck sample-exact. [R1552](r1552-dock-bevel-textures.md)
