@@ -1,6 +1,6 @@
 # Current work
 
-**24 December, manual analysis Resume (R1539-resume).** Build 431 reported no visible response while deck preparation ran. Its Resume handler returned requested even when the startup guard rejected it. Add visible wait reasons and a single cancellable retry, preserving the playback, power and thermal guards. Hide the idle iPad analysis row when the known download catalogue is fully deep analysed; restore it when new work appears.
+**24 December, manual analysis Resume (R1539-resume).** Build 431 reported no visible response while deck preparation ran. Its Resume handler returned requested even when the startup guard rejected it. Add visible wait reasons and a single cancellable retry, preserving the playback, power and thermal guards. Hide the idle iPad analysis row when the known download catalogue is fully deep analysed; restore it when new work appears. Build 432 installed and launched; all four focused ARM64 Release host regressions passed. Physical iPad acceptance remains open.
 
 **24 December, three-mix waveform index.** The compact index kept three long mixes within 16 MiB and reused 57 of 60 requests in each rotation. All checked columns matched exactly. The worst repeat display gap grew in all four immediate-reply comparisons, so we archived the trial. All 64 private loads kept the playing deck sample-exact. [R1541](r1541-three-mix-waveform-index.md)
 
