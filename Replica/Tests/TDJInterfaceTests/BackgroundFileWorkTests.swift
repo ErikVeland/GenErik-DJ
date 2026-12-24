@@ -140,8 +140,14 @@ func sharedCatalogueStopsReadingAtTheNextTrack(cancelTask: Bool) async throws {
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true]) @MainActor
-func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws {
+private enum ArrangementReadRestart: CaseIterable, Sendable {
+    case waveform, replacement, grid, gridAndWaveform
+
+    var editsGrid: Bool { self == .grid || self == .gridAndWaveform }
+}
+
+@Test(arguments: ArrangementReadRestart.allCases) @MainActor
+private func savedArrangementReadSurvivesWaveformTaskRestart(restart: ArrangementReadRestart) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.loaded[.a] = track.id
@@ -154,7 +160,7 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
     let read: @MainActor (Track, Bool) async -> DeckArrangementRead.Value? = { candidate, _ in
         reads += 1
         let request = reads
-        let name = reload && request == 1 ? "Old break" : "Break"
+        let name = restart != .waveform && request == 1 ? "Old break" : "Break"
         let boundary = end * 0.75
         let arrangement = TrackArrangement(sections: [
             .init(start: 0, end: boundary, role: .instrumental, name: "Intro"),
@@ -167,32 +173,48 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
                 version: MusicalStructureAnalyzer.version, content: candidate.analysis.contentSHA256,
                 configuration: candidate.analysis.configurationID, context: .init(track: candidate),
                 arrangement: arrangement)
-            return .init(cache: cache, fromSavedReply: false)
+            return .init(cache: cache, fromSavedReply: restart.editsGrid)
         }
     }
-    let first = Task { await model.prepareArrangement(deck: .a, readCache: read, useSavedSharedReply: { false }) }
+    let allowSavedReply = restart.editsGrid
+    let first = Task { await model.prepareArrangement(deck: .a, readCache: read, useSavedSharedReply: { allowSavedReply }) }
     await gate.waitUntilPaused()
+    defer { gate.release() }
 
-    if reload {
+    switch restart {
+    case .replacement:
         model.load(trackID: track.id, deck: .a)
         await model.playbackLoads?.value
         #expect(model.loadIdentity(.a) != nil)
-    } else {
+    case .waveform:
         model.nativeWaveformCacheReady[.a] = UUID()
         first.cancel()
+    case .grid, .gridAndWaveform:
+        let grid = try #require(track.grid)
+        let edited = try BeatGrid(bpm: grid.bpm, anchorFrame: grid.anchorFrame + 2_205, sampleRate: grid.sampleRate)
+        model.saveGrid(edited, deck: .a)
+        await model.flushWrites()
+        #expect(model.library.track(id: track.id)?.grid == edited)
+        if restart == .gridAndWaveform {
+            model.nativeWaveformCacheReady[.a] = UUID()
+            first.cancel()
+        }
     }
-    let restart = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    let second = Task {
-        restart.continuation.finish()
-        await model.prepareArrangement(deck: .a, readCache: read, useSavedSharedReply: { false })
+    var second: Task<Void, Never>?
+    if restart != .grid {
+        let started = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        second = Task {
+            started.continuation.finish()
+            await model.prepareArrangement(deck: .a, readCache: read, useSavedSharedReply: { allowSavedReply })
+        }
+        for await _ in started.stream {}
     }
-    for await _ in restart.stream {}
     gate.release()
     await first.value
-    await second.value
+    await second?.value
 
     #expect(!gate.timedOut && observations.allBackground)
-    #expect(observations.values == (reload ? [1, 2] : [1]))
+    #expect(observations.values == (restart == .waveform ? [1] : [1, 2]))
     #expect(model.arrangements[track]?.sections.map(\.name) == ["Intro", "Break"])
     let cues = model.performance.cues[track.id] ?? [:]
     #expect(cues[3] == manual)

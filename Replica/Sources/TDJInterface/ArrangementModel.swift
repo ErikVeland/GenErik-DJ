@@ -73,6 +73,7 @@ struct DeckArrangementRead {
 
     let source: ArrangementSource
     let load: UUID?
+    let context: MusicalStructureContext
     let task: Task<Value?, Never>
 }
 
@@ -377,26 +378,44 @@ extension ReplicaModel {
             installSectionCues(value, track: canonical)
             return
         }
-        let read: Task<DeckArrangementRead.Value?, Never>
-        if let pending = deckArrangementReads[deck], pending.source == source, pending.load == token
-        {
-            read = pending.task
-        } else {
-            // A waveform update can cancel the view task while the file read waits.
-            read = Task { await readCache(canonical, !nativeMusic.backgrounded && useSavedSharedReply()) }
-            deckArrangementReads[deck] = .init(source: source, load: token, task: read)
-        }
-        let result = await read.value
-        if deckArrangementReads[deck]?.task == read { deckArrangementReads[deck] = nil }
-        guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck),
-            loadIdentity(deck) == token, let mounted = self.track(deck), mounted.arrangementSource == source
-        else { return }
-        let currentMetadata = arrangementMetadata(for: mounted, source: source)
-        let currentContext = MusicalStructureContext(track: currentMetadata)
-        if let result, result.fromSavedReply,
-            !result.cache.isUsable(for: mounted.analysis, context: currentContext)
-        {
-            return
+        var requestedTrack = canonical
+        var requestedContext = context
+        let result: DeckArrangementRead.Value?
+        let mounted: Track
+        let currentMetadata: Track
+        let currentContext: MusicalStructureContext
+        while true {
+            let read: Task<DeckArrangementRead.Value?, Never>
+            if let pending = deckArrangementReads[deck], pending.source == source, pending.load == token,
+                pending.context == requestedContext
+            {
+                read = pending.task
+            } else {
+                // A waveform update can cancel the view task while the file read waits.
+                read = Task { [requestedTrack] in
+                    await readCache(requestedTrack, !nativeMusic.backgrounded && useSavedSharedReply())
+                }
+                deckArrangementReads[deck] = .init(source: source, load: token, context: requestedContext, task: read)
+            }
+            let reply = await read.value
+            if deckArrangementReads[deck]?.task == read { deckArrangementReads[deck] = nil }
+            guard !Task.isCancelled, !nativeMusic.closed, !isPreparingTrack(deck),
+                loadIdentity(deck) == token, let current = self.track(deck), current.arrangementSource == source
+            else { return }
+            let metadata = arrangementMetadata(for: current, source: source)
+            let alignment = MusicalStructureContext(track: metadata)
+            if let reply, reply.fromSavedReply, !reply.cache.isUsable(for: current.analysis, context: alignment) {
+                // A grid edit can change alignment while a saved reply waits for the file queue.
+                guard alignment != requestedContext, !nativeMusic.backgrounded, useSavedSharedReply() else { return }
+                requestedTrack = metadata
+                requestedContext = alignment
+                continue
+            }
+            result = reply
+            mounted = current
+            currentMetadata = metadata
+            currentContext = alignment
+            break
         }
         if let value = arrangements[source], arrangementVersions[source] == MusicalStructureAnalyzer.version,
             arrangementContexts[source] == currentContext
