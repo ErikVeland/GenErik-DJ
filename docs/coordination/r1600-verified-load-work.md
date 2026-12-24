@@ -69,6 +69,8 @@ Replacing both pending waveform views with same-size blank views increased main 
 
 The dismissal-only replay reproduced late headphone output before deck A began loading. The partly open browser still spent 13.04–23.50 ms from close return to first layout. Use the isolated close to check for a reduction in that work, then verify the whole Load gesture. [R1639](r1639-isolated-browser-dismissal.md)
 
+Caching the deck observation key path sped up the first isolated close. The slowest repeat waveform and transport commit took longer in both partly open full-load pairs. Check the wait from worker resume to main-actor receipt as well as the time before first layout. The close-only traces also identify a graph flush inside the browser visibility setter. [R1640](r1640-deck-observation-keypath.md)
+
 ## Next check
 
 1. Use the held Music reply to isolate the first Cue from source preparation. Trace the wait before and after first layout. Prioritise work that accounts for a substantial part of the missed frame. Revisit an archived change only when a new trace identifies what caused its regression. [R1628](r1628-pre-dismissal-graph.md)

@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, deck observation.** A cached generic key path shortened the first isolated partly open close in both orders. The slowest repeat waveform took 7.02–9.09 ms longer through the full Load gesture. Keep the current observation path. [R1640](r1640-deck-observation-keypath.md)
+
 **25 December, browser dismissal in isolation.** The first headphone buffer missed 16.67 ms on all 16 native-list closes before deck A started loading. The partly open close took 13.04–23.50 ms to reach the first host layout after close returned. The peer loop stayed sample-exact. [R1639](r1639-isolated-browser-dismissal.md)
 
 **25 December, first Music export waveform.** The stereo decode took 240–438 ms less on the private 64-minute mix. Ready arrived 12–419 ms sooner. All 388,437 saved bins matched and the peer stayed sample-exact. [R1638](r1638-stereo-waveform-power-check.md)
