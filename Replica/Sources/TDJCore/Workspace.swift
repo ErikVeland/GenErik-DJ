@@ -718,12 +718,11 @@ public actor LibraryService {
                 let (decoded, verification) = try VerifiedMusicExport.analyse(
                     url: url, temporaryDirectory: temporaryDirectory,
                     savedWaveform: { hash in
-                        guard let index = Self.importedTrackIndex(in: snapshot, source: musicLibrary?.source, hash: hash)
+                        guard let index = Self.exactExportTrackIndex(
+                            in: snapshot, source: musicLibrary?.source, hash: hash)
                         else { return nil }
                         let track = snapshot.tracks[index]
-                        guard track.analysis.contentSHA256 == hash, track.nativeSourceNeedsAnalysis != true,
-                              track.analysis.waveformDecodedFrames == nil
-                        else { return nil }
+                        guard track.analysis.waveformDecodedFrames == nil else { return nil }
                         do {
                             return try WaveformStorage.hydrate(track, directory: waveformDirectory, checkCancellation: check)
                                 .analysis
@@ -786,10 +785,12 @@ public actor LibraryService {
         let loadingNativePlayback = quickLoad && !copyMedia && musicLibrary != nil
         while true {
             try Task.checkCancellation()
+            try verifiedExport?.checkUnchanged()
             if let snapshot = try await commitImportedAudio(
                 url: url, analysis: analysis, original: original, musicLibrary: musicLibrary,
                 protectedTracks: protectedTracks, copyMedia: copyMedia,
-                loadingNativePlayback: loadingNativePlayback, workGate: workGate)
+                loadingNativePlayback: loadingNativePlayback, hasVerifiedExport: verifiedExport != nil,
+                workGate: workGate)
             {
                 return (snapshot, reusedTraktor, verifiedExport)
             }
@@ -800,9 +801,13 @@ public actor LibraryService {
     private func commitImportedAudio(
         url: URL, analysis: AudioAnalysis, original: ImportedTraktorPreparation?,
         musicLibrary: MusicLibraryImportMetadata?, protectedTracks: Set<String>, copyMedia: Bool,
-        loadingNativePlayback: Bool, workGate: PerformanceWorkGate?
+        loadingNativePlayback: Bool, hasVerifiedExport: Bool, workGate: PerformanceWorkGate?
     ) async throws -> LibrarySnapshot? {
-        if let index = Self.importedTrackIndex(in: library, source: musicLibrary?.source, hash: analysis.contentSHA256) {
+        let source = musicLibrary?.source
+        let exactExport = hasVerifiedExport
+            ? Self.exactExportTrackIndex(in: library, source: source, hash: analysis.contentSHA256,
+                                         identity: AnalysisAudioIdentity(analysis)) : nil
+        if let index = exactExport ?? Self.importedTrackIndex(in: library, source: source, hash: analysis.contentSHA256) {
             if copyMedia, library.tracks[index].nativeLibraryOnly == true {
                 let filename = library.tracks[index].mediaFilename
                 let existingID = library.tracks[index].id
@@ -869,6 +874,21 @@ public actor LibraryService {
         return try await saveAnalysisChanges(
             changed, trackUpdate: previousOwner == nil ? (index, track) : nil,
             loadingNativePlayback: loadingNativePlayback, workGate: workGate)
+    }
+
+    /// Links a verified Music export to its recording before relying on the previous source owner.
+    private nonisolated static func exactExportTrackIndex(
+        in snapshot: LibrarySnapshot, source: MusicLibrarySource?, hash: String, identity: AnalysisAudioIdentity? = nil
+    ) -> Int? {
+        func matches(_ track: Track) -> Bool {
+            guard track.analysis.contentSHA256 == hash, track.nativeSourceNeedsAnalysis != true else { return false }
+            return identity.map { AnalysisAudioIdentity(track.analysis) == $0 } ?? true
+        }
+
+        if let source, let owner = snapshot.trackIndex(for: source), matches(snapshot.tracks[owner]) {
+            return owner
+        }
+        return snapshot.tracks.firstIndex(where: matches)
     }
 
     private nonisolated static func importedTrackIndex(
