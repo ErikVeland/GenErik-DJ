@@ -866,18 +866,20 @@ public actor LibraryService {
         }
         if let original { apply(original, to: &track, preservePreparation: false) }
         let previousOwner = musicLibrary.flatMap { library.trackIndex(for: $0.source) }
+        var updates: [(index: Int, track: Track)] = []
         if let musicLibrary {
             track.musicLibrarySources = [musicLibrary.source]
             if let previousOwner {
                 changed.tracks[previousOwner].musicLibrarySources?.removeAll { $0 == musicLibrary.source }
+                updates.append((previousOwner, changed.tracks[previousOwner]))
             }
         }
         let index = changed.tracks.count
         changed.tracks.append(track)
         changed.revision += 1
+        updates.append((index, track))
         return try await saveAnalysisChanges(
-            changed, trackUpdates: previousOwner == nil ? [(index, track)] : [],
-            loadingNativePlayback: loadingNativePlayback, workGate: workGate)
+            changed, trackUpdates: updates, loadingNativePlayback: loadingNativePlayback, workGate: workGate)
     }
 
     /// Links a verified Music export to its recording before relying on the previous source owner.

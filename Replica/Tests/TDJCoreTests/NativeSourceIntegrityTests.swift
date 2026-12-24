@@ -203,8 +203,12 @@ private func musicExportReusesOnlyAnExactCompleteSavedWaveform(match: SavedExpor
     }
 }
 
-@Test(arguments: [true, false], [true, false])
-func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Bool, largeJournal: Bool) async throws {
+private enum ExportRelinkTarget: CaseIterable {
+    case exactPreparation, differentClock, newRecording
+}
+
+@Test(arguments: ExportRelinkTarget.allCases, [false, true])
+private func verifiedMusicExportRelinksOnlyToAnExactRecording(target: ExportRelinkTarget, largeJournal: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
@@ -217,15 +221,17 @@ func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Boo
     var previousAnalysis = try AudioAnalyzer.waveformOnly(url: previousAudio)
     previousAnalysis.musicalAnalysisDeferred = false
     let exact = try AudioAnalyzer.waveformOnly(url: export)
-    let preparedAnalysis = matchingClock ? exact : exact.replacingWaveform(
+    let preparedAnalysis = target != .differentClock ? exact : exact.replacingWaveform(
         exact.waveform, configurationID: exact.configurationID, frameCount: exact.frameCount + 1, decodedFrames: nil)
     let source = MusicLibrarySource(platform: .iosMusic, persistentID: "existing-native-source")
     let retainedSource = MusicLibrarySource(platform: .iosMusic, persistentID: "previous-recording")
     let preparedSource = MusicLibrarySource(platform: .iosMusic, persistentID: "prepared-recording")
     var previous = try Track(title: "Previous", mediaFilename: "previous.caf", analysis: previousAnalysis)
     previous.nativeLibraryOnly = true
-    previous.nativePlaybackIdentity = previousAnalysis.contentSHA256
-    previous.nativeAudioFingerprint = previousAnalysis.contentSHA256
+    if target != .newRecording {
+        previous.nativePlaybackIdentity = previousAnalysis.contentSHA256
+        previous.nativeAudioFingerprint = previousAnalysis.contentSHA256
+    }
     previous.musicLibrarySources = [source, retainedSource]
     previous.preparation.grid = try BeatGrid(bpm: 110, anchorFrame: 240, sampleRate: previousAnalysis.sampleRate)
     previous.preparation.gridIsManual = true
@@ -236,13 +242,13 @@ func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Boo
     prepared.preparation.gridIsManual = true
     prepared.preparation.correctedKey = MusicalKey(tonic: 1, mode: .minor)
     var library = LibrarySnapshot()
-    library.tracks = [previous, prepared]
+    library.tracks = target == .newRecording ? [previous] : [previous, prepared]
     let saved = try store.save(library)
     let baseFile = try Data(contentsOf: store.libraryURL)
 
     var performance = PerformancePreparation()
     performance.cues[previous.id] = [1: PerformanceCue(frame: 480)]
-    performance.cues[prepared.id] = [1: PerformanceCue(frame: 960, loopEnd: 48_960)]
+    if target != .newRecording { performance.cues[prepared.id] = [1: PerformanceCue(frame: 960, loopEnd: 48_960)] }
     let performanceURL = root.appendingPathComponent("performance.json")
     try performance.save(to: performanceURL)
     let item = MusicLibraryItem(source: source, title: prepared.title, artist: "", duration: exact.duration,
@@ -266,15 +272,16 @@ func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Boo
     }
     let record = measurement.finish(outcome: "ready")
     #expect(record.stageCalls["sourceHash"] == 1)
-    #expect(record.cacheHits.contains("savedExportWaveform") == matchingClock)
-    #expect(record.stageCalls["decodeWaveform"] == (matchingClock ? nil : 1))
+    #expect(record.cacheHits.contains("savedExportWaveform") == (target == .exactPreparation))
+    #expect(record.stageCalls["decodeWaveform"] == (target == .exactPreparation ? nil : 1))
 
     let reopened = try store.load(includeWaveforms: false)
-    let chosenID = matchingClock ? prepared.id : previous.id
-    let journalRelink = matchingClock && !largeJournal
-    let expectedUpdates = (matchingClock ? 1 : 0) + (journalRelink ? 1 : 0)
+    let relinked = target != .differentClock
+    let chosenID = relinked ? prepared.id : previous.id
+    let journalRelink = relinked && !largeJournal
+    let expectedUpdates = (relinked ? 1 : 0) + (journalRelink ? 1 : 0)
     #expect(reopened.revision == beforeRelink.revision + expectedUpdates)
-    #expect((try Data(contentsOf: store.libraryURL) == baseFile) == !(matchingClock && largeJournal))
+    #expect((try Data(contentsOf: store.libraryURL) == baseFile) == !(relinked && largeJournal))
     #expect(reopened == result.snapshot)
     #expect(reopened.events == [previousLoad])
     #expect(result.snapshot.track(for: source)?.id == chosenID)
@@ -284,7 +291,13 @@ func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Boo
     #expect(reopened.track(for: retainedSource)?.analysis == saved.track(id: previous.id)?.analysis)
     #expect(reopened.track(for: retainedSource)?.preparation == previous.preparation)
     #expect(reopened.track(for: preparedSource)?.analysis == saved.track(id: prepared.id)?.analysis)
-    #expect(reopened.track(for: preparedSource)?.preparation == prepared.preparation)
+    #expect(reopened.track(for: preparedSource)?.preparation == saved.track(id: prepared.id)?.preparation)
+    if target == .newRecording {
+        let created = try #require(reopened.track(for: source))
+        #expect(created.analysis.contentSHA256 == exact.contentSHA256)
+        #expect(created.nativeLibraryOnly == true)
+        #expect(try store.hydrate(created).analysis.waveform == exact.waveform)
+    }
     #expect(try PerformancePreparation.load(from: performanceURL).cues == performance.cues)
     #expect(result.verifiedExport?.matches(exact, at: export) == true)
     let nextLoad = PerformanceEvent(
