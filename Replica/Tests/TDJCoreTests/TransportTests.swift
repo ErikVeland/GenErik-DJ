@@ -33,6 +33,34 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     #expect(ramp.last == 0.1)
 }
 
+@Test func deckPhaseMatchesThePublishedSnapshotOnExtraDecks() throws {
+    let core = try SampleTransport()
+    func checkPhases(_ phase: PlaybackPhase) throws {
+        let snapshot = try #require(core.snapshot())
+        #expect(core.deckPhase(.c) == phase)
+        for deck in DeckID.allCases {
+            #expect(core.deckPhase(deck) == snapshot[deck].phase)
+        }
+    }
+    try checkPhases(.empty)
+
+    try core.prepareExtraDecks()
+    let asset = try stereoAsset(frames: 4096, left: 0.2, right: 0)
+    let generation = try core.load(asset, deck: .c, grid: nil, synced: false)
+    try #require(core.processControlsWhileIdle())
+    try checkPhases(.ready)
+
+    try core.play(deck: .c, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    try checkPhases(.playing)
+    try core.play(deck: .c, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    try checkPhases(.paused)
+    try core.play(deck: .c, generation: generation)
+    _ = core.renderOffline(frames: 8192)
+    try checkPhases(.ended)
+}
+
 @Test func halfSpeedSavedLoopLiftUsesTheWrappedReadReport() throws {
     let rate = 44_100.0
     let loop = 44_100.0..<66_150.0
@@ -216,6 +244,7 @@ func freezePadKeyLockKeepsTheArchivedScratchAndReturnClocks(speed: Double, dragF
     core.processControlsWhileIdle()
     let queued = try #require(core.snapshot()?.b)
     #expect(queued.phase == .queued)
+    #expect(core.deckPhase(.b) == queued.phase)
     #expect(abs(try #require(queued.targetBeat) - entryBeat) < 1e-12)
     #expect(queued.sourceFrame == selectedFrame)
     #expect(try #require(queued.leadInSourceFrame) < selectedFrame)

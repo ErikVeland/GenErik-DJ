@@ -1501,6 +1501,12 @@ public final class SampleTransport: @unchecked Sendable {
         var value = tdj_snapshot()
         return tdj_read_snapshot(pointer, &value) ? .init(value) : nil
     }
+    package func deckPhase(_ deck: DeckID) -> PlaybackPhase? {
+        var phase: Int32 = 0
+        guard tdj_read_deck_phase(pointer, index(deck), &phase) else { return nil }
+        return PlaybackPhase(rawValue: phase) ?? .empty
+    }
+
     package var headphoneCueMask: UInt32? {
         var mask: UInt32 = 0
         return tdj_read_headphone_cues(pointer, &mask) ? mask : nil

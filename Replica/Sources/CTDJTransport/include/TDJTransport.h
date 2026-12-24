@@ -434,6 +434,8 @@ void tdj_microphone_push(tdj_engine *engine, const float *samples, uint32_t coun
 bool tdj_read_message(tdj_engine *engine, tdj_message *message);
 uint64_t tdj_rendered_output_frame(const tdj_engine *engine);
 bool tdj_read_headphone_cues(const tdj_engine *engine, uint32_t *deck_mask);
+// Reads one deck from the same published bank as the full snapshot.
+bool tdj_read_deck_phase(const tdj_engine *engine, int deck, int32_t *phase);
 bool tdj_read_waveform_position(tdj_engine *engine, int deck, uint64_t generation, double *position,
                                 double *frames_per_second, uint64_t *jump_revision);
 bool tdj_read_snapshot(tdj_engine *engine, tdj_snapshot *snapshot);

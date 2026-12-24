@@ -2808,7 +2808,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         // Read the transport at release, rather than the previous display frame.
         // An ended track is no longer protected; playing and queued remain protected.
         let displayed = controlDisplay[deck].phase
-        return !(playback.core.snapshot()?[deck].phase ?? displayed).active
+        return !(playback.core.deckPhase(deck) ?? displayed).active
     }
 
     private func suggestionDeckIsActive(_ deck: DeckID) -> Bool { !libraryDeckCanLoad(deck) }

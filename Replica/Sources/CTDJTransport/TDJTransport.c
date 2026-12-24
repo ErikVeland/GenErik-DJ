@@ -10694,6 +10694,22 @@ bool tdj_read_headphone_cues(const tdj_engine *e, uint32_t *deck_mask) {
     return false;
 }
 
+bool tdj_read_deck_phase(const tdj_engine *e, int deck, int32_t *phase) {
+    if (!e || !phase || deck < 0 || deck >= TDJ_DECK_COUNT)
+        return false;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        uint64_t before = atomic_load(&e->snapshot_revision);
+        const snapshot_bank *s = &e->snapshots[before % SNAPSHOT_BANKS];
+        bool enabled = deck < 2 || atomic_load(&s->extra);
+        int32_t state = enabled ? atomic_load(&s->decks[deck].state) : TDJ_EMPTY;
+        if (before == atomic_load(&e->snapshot_revision)) {
+            *phase = state;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, double *position, double *frames_per_second,
                                 uint64_t *jump_revision) {
     if (!e || deck < 0 || deck >= TDJ_DECK_COUNT || !position || !frames_per_second || !jump_revision)

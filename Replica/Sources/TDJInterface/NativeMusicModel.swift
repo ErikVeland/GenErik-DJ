@@ -131,7 +131,7 @@ extension ReplicaModel {
     public func loadLibraryEntry(_ entry: LibraryBrowserEntry, deck: DeckID, revealImmediately: Bool = false) {
         #if os(iOS)
             if revealImmediately {
-                logAnalysis("Browser load input: deck \(deck.rawValue.uppercased()), \(entry.title), available \(entry.canLoad), display \(controlDisplay[deck].phase), transport \(String(describing: playback.core.snapshot()?[deck].phase)).")
+                logAnalysis("Browser load input: deck \(deck.rawValue.uppercased()), \(entry.title), available \(entry.canLoad), display \(controlDisplay[deck].phase), transport \(String(describing: playback.core.deckPhase(deck))).")
             }
         #endif
         guard !browserVisible || allowsCoverSuggestionLoad(on: deck) else {

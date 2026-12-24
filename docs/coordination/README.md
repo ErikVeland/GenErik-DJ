@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, Load guard phase read.** The guard reads one phase from the published transport snapshot bank. The Swift probe measured 3–4 ns for that read and 1.69–7.11 µs for the full path. All 48 private loads kept peer audio exact. The early cue limit remains open. [R1537](r1537-load-phase-read.md)
+
 **24 December, same-build replay.** On the same executable, the first immediate cue differed by up to 16.11 ms and the first full waveform by 19.14 ms. All 32 held cues changed the signal before Music released the source. All 64 loads kept peer audio exact. [R1536](r1536-replay-repeatability.md)
 
 **24 December, identical browser panel writes.** The trial suppressed all six redundant notifications in the open and closed checks. The worst repeat display gap grew in all four immediate-reply pairs. We archived the trial. All 48 loads kept the playing deck sample-exact. [R1535](r1535-equal-browser-panel-state.md)
