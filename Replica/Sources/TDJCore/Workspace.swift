@@ -656,6 +656,17 @@ public actor LibraryService {
             url: url, musicLibrary: musicLibrary, preservePreparationFor: protectedTracks, copyMedia: false,
             forceFullAnalysis: !quickLoad, quickLoad: quickLoad, configuration: configuration)
     }
+
+    package func analyzeNativeMusicForPlayback(
+        url: URL, musicLibrary: MusicLibraryImportMetadata, temporaryDirectory: URL?,
+        preservePreparationFor protectedTracks: Set<String>
+    ) async throws -> (snapshot: LibrarySnapshot, verifiedExport: VerifiedMusicExport?) {
+        let result = try await importAudioReportingReuse(
+            url: url, musicLibrary: musicLibrary, preservePreparationFor: protectedTracks, copyMedia: false,
+            forceFullAnalysis: false, quickLoad: true, configuration: .init(), temporaryDirectory: temporaryDirectory)
+        return (result.snapshot, result.verifiedExport)
+    }
+
     public func importAudio(
         url: URL, musicLibrary: MusicLibraryImportMetadata? = nil,
         preservePreparationFor protectedTracks: Set<String> = [], copyMedia: Bool = true,
@@ -672,16 +683,17 @@ public actor LibraryService {
         url: URL, musicLibrary: MusicLibraryImportMetadata, sourceChanged: Bool,
         configuration: AnalysisConfiguration = .init(), workGate: PerformanceWorkGate? = nil
     ) async throws -> (snapshot: LibrarySnapshot, reusedTraktor: Bool) {
-        try await importAudioReportingReuse(
+        let result = try await importAudioReportingReuse(
             url: url, musicLibrary: musicLibrary, preservePreparationFor: [], copyMedia: false,
             forceFullAnalysis: sourceChanged, quickLoad: false, configuration: configuration, workGate: workGate)
+        return (result.snapshot, result.reusedTraktor)
     }
 
     private func importAudioReportingReuse(
         url: URL, musicLibrary: MusicLibraryImportMetadata?, preservePreparationFor protectedTracks: Set<String>,
         copyMedia: Bool, forceFullAnalysis: Bool, quickLoad: Bool, configuration: AnalysisConfiguration,
-        workGate: PerformanceWorkGate? = nil
-    ) async throws -> (snapshot: LibrarySnapshot, reusedTraktor: Bool) {
+        workGate: PerformanceWorkGate? = nil, temporaryDirectory: URL? = nil
+    ) async throws -> (snapshot: LibrarySnapshot, reusedTraktor: Bool, verifiedExport: VerifiedMusicExport?) {
         try Task.checkCancellation()
         if workGate?.isProtected == true { throw CancellationError() }
         let lookup = AnalysisMeasurement.begin("traktorReferenceLookup")
@@ -696,10 +708,18 @@ public actor LibraryService {
         lookup?.finish()
         if record != nil { AnalysisMeasurement.current?.cacheHit("traktorReference") }
         let waveformWorker = quickLoad ? Self.nativeQuickWorker : AnalysisWorker.shared
-        var analysis =
-            quickLoad || (!forceFullAnalysis && record?.canReuseMusicalPreparation == true)
-            ? try await waveformWorker.waveformOnly(url: url)
-            : try await AnalysisWorker.shared.analyze(url: url, configuration: configuration)
+        var analysis: AudioAnalysis
+        let verifiedExport: VerifiedMusicExport?
+        if quickLoad, let temporaryDirectory {
+            (analysis, verifiedExport) = try await waveformWorker.run { check in
+                try VerifiedMusicExport.analyse(url: url, temporaryDirectory: temporaryDirectory, checkCancellation: check)
+            }
+        } else {
+            verifiedExport = nil
+            analysis = quickLoad || (!forceFullAnalysis && record?.canReuseMusicalPreparation == true)
+                ? try await waveformWorker.waveformOnly(url: url)
+                : try await AnalysisWorker.shared.analyze(url: url, configuration: configuration)
+        }
         var original: ImportedTraktorPreparation?
         if let catalog, let record, let musicLibrary {
             do {
@@ -725,7 +745,7 @@ public actor LibraryService {
                 protectedTracks: protectedTracks, copyMedia: copyMedia,
                 loadingNativePlayback: loadingNativePlayback, workGate: workGate)
             {
-                return (snapshot, reusedTraktor)
+                return (snapshot, reusedTraktor, verifiedExport)
             }
             guard loadingNativePlayback else { throw CancellationError() }
         }

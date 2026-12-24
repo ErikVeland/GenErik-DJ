@@ -259,9 +259,20 @@ public enum AudioAnalyzer {
     public static func waveformOnly(
         url: URL, checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
     ) throws -> AudioAnalysis {
+        try waveformOnly(url: url, sourceFile: nil, checkCancellation: checkCancellation)
+    }
+
+    static func waveformOnly(
+        url: URL, sourceFile: FileHandle?, checkCancellation: @Sendable () throws -> Void
+    ) throws -> AudioAnalysis {
         let before = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         AnalysisMeasurement.current?.update { $0.sourceSizeBytes = before.fileSize }
-        let hash = try sha256(url: url, checkCancellation: checkCancellation)
+        let hash: String
+        if let sourceFile {
+            hash = try sha256(handle: sourceFile, url: url, checkCancellation: checkCancellation)
+        } else {
+            hash = try sha256(url: url, checkCancellation: checkCancellation)
+        }
         let decoded = try decode(
             url: url, waveformFramesPerBin: nil, analyzeMusic: false, checkCancellation: checkCancellation)
         try checkUnchanged(url: url, before: before)
@@ -308,6 +319,14 @@ public enum AudioAnalyzer {
     public static func sha256(
         url: URL, checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
     ) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        return try sha256(handle: handle, url: url, checkCancellation: checkCancellation)
+    }
+
+    private static func sha256(
+        handle: FileHandle, url: URL, checkCancellation: @Sendable () throws -> Void
+    ) throws -> String {
         let span = AnalysisMeasurement.begin("sourceHash")
         let measurement = AnalysisMeasurement.current
         var bytes: Int64 = 0
@@ -317,8 +336,6 @@ public enum AudioAnalyzer {
             span?.finish()
             measurement?.count("hashBytesRead", bytes)
         }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
         var digest = SHA256()
         // Release Foundation read buffers after each chunk, including during long-mix hashing.
         while try autoreleasepool(invoking: {

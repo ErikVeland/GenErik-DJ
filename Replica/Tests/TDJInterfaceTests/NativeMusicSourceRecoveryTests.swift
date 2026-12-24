@@ -38,7 +38,8 @@ import Testing
     }
 }
 
-@Test @MainActor func replacedNativeAudioRebindsItsSourceWithoutChangingTheOtherPlayingDeck() async throws {
+@Test(arguments: [false, true]) @MainActor
+func replacedNativeAudioRebindsItsSourceWithoutChangingTheOtherPlayingDeck(streamed: Bool) async throws {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let fixtures = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures")
@@ -46,7 +47,7 @@ import Testing
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let model = try ReplicaModel(
-        root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+        root: root, playback: PlaybackController(offline: true, streamingPlayback: streamed), musicLibraryProvider: provider)
     await model.openNativeMusicLibrary()
     await model.flushNativeMusicAnalysis()
     model.nativeMusic.wanted = false
@@ -60,11 +61,12 @@ import Testing
     model.pressPlay(deck: .a)
     await model.flushTransportRequests()
     let pinned = try #require(model.track(.a))
-    let reference = try PlaybackController(offline: true)
+    let reference = try PlaybackController(offline: true, streamingPlayback: streamed)
     try await reference.load(track: pinned, store: model.store, deck: .a, sourceURL: provider.original)
     try reference.play(.a)
     let generation = try #require(model.playback.core.snapshot()?.a.generation)
     provider.current = fixtures.appendingPathComponent("clock-b-128.wav")
+    provider.temporary = streamed
     let replacementID = try AudioAnalyzer.sha256(url: provider.current)
     #expect(replacementID != original.id)
     model.loadNativeMusic(provider.primary, deck: .b)
@@ -76,9 +78,20 @@ import Testing
     #expect(model.track(.a)?.preparation == manual)
     #expect(model.playback.core.snapshot()?.a.generation == generation)
     #expect(model.playback.core.snapshot()?.a.phase == .playing)
-    let actual = model.playback.core.renderOffline(frames: 48000)
-    let expected = reference.core.renderOffline(frames: 48000)
-    #expect(actual.left == expected.left && actual.right == expected.right)
+    let report = try #require(model.performanceHealth.report.nativeLoads.last { $0.deck == .b })
+    #expect(report.stages.contains { $0.name == "transportSourceVerificationReused" } == streamed)
+    let bufferFrames = streamed ? 500 : 48000
+    var peerMatches = true
+    var peerHasSignal = false
+    for _ in 0..<(48000 / bufferFrames) {
+        let actual = model.playback.core.renderOffline(frames: bufferFrames)
+        let expected = reference.core.renderOffline(frames: bufferFrames)
+        peerMatches = peerMatches && actual.left == expected.left && actual.right == expected.right
+        peerHasSignal = peerHasSignal || actual.left.contains { $0 != 0 } || actual.right.contains { $0 != 0 }
+    }
+    #expect(peerMatches)
+    #expect(peerHasSignal)
+    #expect(!model.playback.core.streamingSummary().continuityFailed)
     let restored = try model.store.load()
     #expect(restored.tracks.first { $0.id == original.id }?.preparation == manual)
     #expect(restored.tracks.first { $0.id == replacementID }?.musicLibrarySources == [provider.primary.source])

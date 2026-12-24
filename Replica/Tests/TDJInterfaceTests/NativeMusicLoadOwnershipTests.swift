@@ -307,7 +307,8 @@ import Testing
         try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy { !$0.hasPrefix(".native-source-") })
 }
 
-@Test @MainActor func interruptedExportCleanupKeepsANewFallbackLoadPlayable() async throws {
+@Test(arguments: [false, true]) @MainActor
+func interruptedExportCleanupKeepsANewFallbackLoadPlayable(streamed: Bool) async throws {
     var project = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { project.deleteLastPathComponent() }
     let file = project.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
@@ -317,7 +318,8 @@ import Testing
     provider.temporary = true
     provider.holdExport = true
     defer { provider.endHold() }
-    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let model = try ReplicaModel(
+        root: root, playback: PlaybackController(offline: true, streamingPlayback: streamed), musicLibraryProvider: provider)
     let interrupted = [".native-source-legacy", ".music-import-legacy", ".native-source-\(UUID())-\(UUID())"].map {
         root.appendingPathComponent($0, isDirectory: true)
     }
@@ -360,6 +362,9 @@ import Testing
     #expect(FileManager.default.fileExists(atPath: liveImport.path))
     #expect(model.playback.core.snapshot()?.a.phase == .ready)
     #expect(!FileManager.default.fileExists(atPath: export.deletingLastPathComponent().path))
+    let report = try #require(model.performanceHealth.report.nativeLoads.last { $0.deck == .a })
+    #expect(report.stages.contains { $0.name == "transportSourceVerificationReused" && !$0.mainThread } == streamed)
+    #expect(report.stages.contains { $0.name == "transportSourceVerified" && !$0.mainThread } == !streamed)
     model.pressPlay(deck: .a)
     await model.flushTransportRequests()
     #expect(model.playback.core.renderOffline(frames: 1024).left.contains { $0 != 0 })

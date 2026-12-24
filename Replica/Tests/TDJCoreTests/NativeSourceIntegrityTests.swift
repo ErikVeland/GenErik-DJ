@@ -1,4 +1,5 @@
 import AVFoundation
+import Darwin
 import Foundation
 import Testing
 
@@ -31,6 +32,47 @@ func nativeSourceMustMatchAnalysisBeforeCreatingOrReusingPCMCache(cached: Bool, 
     if cached { _ = try PCMCache.prepare(track: track, store: store, sourceURL: a) }
     await #expect(throws: TransportError.nativeSourceChanged) {
         _ = try await PCMCache.prepareAsync(track: track, store: store, streamed: streamed, sourceURL: b)
+    }
+}
+
+@Test(arguments: [false, true])
+func verifiedMusicExportRejectsSameSizeChanges(replacing: Bool) throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    let source = directory.appendingPathComponent("export.caf")
+    let replacement = directory.appendingPathComponent("replacement.caf")
+    try nativeIntegrityAudio(source, sample: 0.125)
+    try nativeIntegrityAudio(replacement, sample: 0.25)
+    let writer = try FileHandle(forWritingTo: source)
+    defer { try? writer.close() }
+    let alternative = try Data(contentsOf: replacement)
+    let (analysis, proof) = try VerifiedMusicExport.analyse(url: source, temporaryDirectory: directory, checkCancellation: {})
+    let verified = try #require(proof)
+    let track = try Track(title: "Original export", mediaFilename: "export.caf", analysis: analysis)
+    try verified.checkUnchanged()
+
+    var before = stat()
+    try #require(fstat(writer.fileDescriptor, &before) == 0)
+    try #require(before.st_size == alternative.count)
+    let dates = [before.st_atimespec, before.st_mtimespec]
+    if replacing {
+        try #require(dates.withUnsafeBufferPointer { utimensat(AT_FDCWD, replacement.path, $0.baseAddress, 0) } == 0)
+        try #require(rename(replacement.path, source.path) == 0)
+    } else {
+        try writer.write(contentsOf: alternative)
+        try writer.synchronize()
+        try #require(dates.withUnsafeBufferPointer { futimens(writer.fileDescriptor, $0.baseAddress) } == 0)
+    }
+    var after = stat()
+    try #require(lstat(source.path, &after) == 0)
+    #expect(before.st_size == after.st_size)
+    #expect(before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec)
+    #expect(before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec)
+    #expect(throws: TransportError.nativeSourceChanged) {
+        _ = try PCMCache.prepare(track: track, store: store, streamed: true, sourceURL: source, verifiedExport: verified)
     }
 }
 

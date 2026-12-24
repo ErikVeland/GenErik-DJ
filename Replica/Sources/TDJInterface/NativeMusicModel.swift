@@ -1158,14 +1158,23 @@ extension ReplicaModel {
                         track, deck: deck, sourceURL: source.url, metadata: source.metadata, token: token,
                         opening: opening, libraryPresentation: libraryPresentation, recalling: recalling)
                 } else if item.isOnDevice {
-                    try await withNativeAudio(item, fileWorker: state.loadFiles) { prepared in
+                    let directory = MusicTemporaryDirectory.source.url(in: store.root)
+                    try await withNativeAudio(item, directory: directory, fileWorker: state.loadFiles) { prepared in
+                        @MainActor func analyseExport() async throws -> VerifiedMusicExport? {
+                            let result = try await self.service.analyzeNativeMusicForPlayback(
+                                url: prepared.url, musicLibrary: prepared.metadata,
+                                temporaryDirectory: prepared.temporary ? directory : nil,
+                                preservePreparationFor: Set(self.loaded.values))
+                            try Task.checkCancellation()
+                            guard state.loadOwners[deck] == token else { throw CancellationError() }
+                            self.adoptLibrary(result.snapshot)
+                            return result.verifiedExport
+                        }
                         var track = await self.preparedNativeTrack(item, worker: state.loadLookup)
+                        var verifiedExport: VerifiedMusicExport?
                         if recalling, track?.id != recalledTrackID { throw TransportError.nativeSourceChanged }
                         if track == nil {
-                            self.adoptLibrary(
-                                try await self.service.analyzeNativeMusic(
-                                    url: prepared.url, musicLibrary: prepared.metadata,
-                                    preservePreparationFor: Set(self.loaded.values), quickLoad: true))
+                            verifiedExport = try await analyseExport()
                             track = await self.preparedNativeTrack(item, worker: state.loadLookup)
                         }
                         try Task.checkCancellation()
@@ -1173,22 +1182,20 @@ extension ReplicaModel {
                         do {
                             try await self.loadOwnedNativeTrack(
                                 track, deck: deck, sourceURL: prepared.url, metadata: prepared.metadata, token: token,
-                                libraryPresentation: libraryPresentation, recalling: recalling)
+                                verifiedExport: verifiedExport, libraryPresentation: libraryPresentation, recalling: recalling)
                         } catch TransportError.nativeSourceChanged where !recalling {
                             try Task.checkCancellation()
                             guard state.loadOwners[deck] == token else { throw CancellationError() }
                             self.preparingNativeMusic.insert(deck)
                             self.status = "Preparing \(item.title)…"
-                            self.adoptLibrary(
-                                try await self.service.analyzeNativeMusic(
-                                    url: prepared.url, musicLibrary: prepared.metadata,
-                                    preservePreparationFor: Set(self.loaded.values), quickLoad: true))
+                            let verification = try await analyseExport()
                             guard let replacement = await self.preparedNativeTrack(item, worker: state.loadLookup) else {
                                 throw TransportError.stale
                             }
                             try await self.loadOwnedNativeTrack(
                                 replacement, deck: deck, sourceURL: prepared.url, metadata: prepared.metadata,
-                                token: token, libraryPresentation: libraryPresentation, recalling: recalling)
+                                token: token, verifiedExport: verification, libraryPresentation: libraryPresentation,
+                                recalling: recalling)
                         }
                     }
                 } else if !recalling, let track = await preparedNativeTrack(item, worker: state.loadLookup),
@@ -1259,6 +1266,7 @@ extension ReplicaModel {
     private func loadOwnedNativeTrack(
         _ track: Track, deck: DeckID, sourceURL: URL?, metadata: MusicLibraryImportMetadata, token: UUID,
         asset: PCMAsset? = nil, opening: NativePlaybackOpening? = nil,
+        verifiedExport: VerifiedMusicExport? = nil,
         libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false
     ) async throws {
         // Let queued controls update before the deck header changes. Recheck the load on return.
@@ -1269,7 +1277,8 @@ extension ReplicaModel {
         let attempt = NativeMusicLoadAttempt()
         let root = loadPreparedTrack(
             trackID: track.id, deck: deck, sourceURL: sourceURL, nativeMetadata: metadata, nativeLoadOwner: token,
-            preparedAsset: asset, opening: opening, libraryPresentation: libraryPresentation, recalling: recalling, onFailure: { attempt.failure = $0 })
+            preparedAsset: asset, opening: opening, verifiedExport: verifiedExport,
+            libraryPresentation: libraryPresentation, recalling: recalling, onFailure: { attempt.failure = $0 })
         if let failure = attempt.failure { throw failure }
         guard let root else { throw TransportError.stale }
         nativeMusic.rootLoads[token] = root

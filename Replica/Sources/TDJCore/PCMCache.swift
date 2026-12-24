@@ -61,6 +61,7 @@ public enum PCMCache {
     public static func prepareAsync(
         track: Track, store: WorkspaceStore, streamed: Bool = false, outputSampleRate: Double = 48000,
         maximumOutputFrames: UInt32 = 4096, sourceURL: URL? = nil, compactPool: Bool = false,
+        verifiedExport: VerifiedMusicExport? = nil,
         reportStage: (@Sendable (NativeLoadStage) -> Void)? = nil,
         checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
     ) async throws -> PCMAsset {
@@ -78,7 +79,7 @@ public enum PCMCache {
                     return try prepare(
                         track: track, store: store, streamed: streamed, outputSampleRate: outputSampleRate,
                         maximumOutputFrames: maximumOutputFrames, sourceURL: sourceURL, compactPool: compactPool,
-                        reportStage: reportStage,
+                        verifiedExport: verifiedExport, reportStage: reportStage,
                         checkCancellation: {
                             try check()
                             try checkWorkAllowed()
@@ -95,6 +96,7 @@ public enum PCMCache {
     public static func prepare(
         track: Track, store: WorkspaceStore, streamed: Bool = false, outputSampleRate: Double = 48000,
         maximumOutputFrames: UInt32 = 4096, sourceURL: URL? = nil, compactPool: Bool = false,
+        verifiedExport: VerifiedMusicExport? = nil,
         reportStage: (@Sendable (NativeLoadStage) -> Void)? = nil,
         checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
     ) throws -> PCMAsset {
@@ -106,7 +108,15 @@ public enum PCMCache {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let frames = track.analysis.frameCount
         guard frames > 0, frames <= Int64.max / 8 else { throw TransportError.invalid }
-        if let sourceURL {
+        let verification: VerifiedMusicExport?
+        if streamed, let sourceURL, let verifiedExport, verifiedExport.matches(track.analysis, at: sourceURL),
+            verifiedExport.isUnchanged()
+        {
+            verification = verifiedExport
+        } else {
+            verification = nil
+        }
+        if let sourceURL, verification == nil {
             reportStage?(NativeLoadStage("transportSourceVerificationStarted"))
             try verifyNativeSource(
                 sourceURL, identity: track.analysis.contentSHA256, checkCancellation: checkCancellation)
@@ -115,6 +125,10 @@ public enum PCMCache {
         let source = sourceURL ?? store.mediaDirectory.appendingPathComponent(track.mediaFilename)
         let expectedBytes = frames * 8
         if let size = try? cache.resourceValues(forKeys: [.fileSizeKey]).fileSize, Int64(size) == expectedBytes {
+            if let verification {
+                try verification.checkUnchanged()
+                reportStage?(NativeLoadStage("transportSourceVerificationReused"))
+            }
             return try asset(
                 cache: cache, frames: UInt64(frames), sampleRate: track.analysis.sampleRate, streamed: streamed,
                 outputSampleRate: outputSampleRate, maximumOutputFrames: maximumOutputFrames, compactPool: compactPool,
@@ -124,6 +138,11 @@ public enum PCMCache {
             let decoder = try DecodedAudioSource.file(url: source)
             guard decoder.frames == frames, decoder.rate == track.analysis.sampleRate else {
                 throw TransportError.nativeSourceChanged
+            }
+            if let verification {
+                try verification.checkUnchanged()
+                guard decoder.channels == track.analysis.channelCount else { throw TransportError.nativeSourceChanged }
+                reportStage?(NativeLoadStage("transportSourceVerificationReused"))
             }
             return try PCMAsset(
                 decoder: decoder, outputSampleRate: outputSampleRate, maximumOutputFrames: maximumOutputFrames, compactPool: compactPool)

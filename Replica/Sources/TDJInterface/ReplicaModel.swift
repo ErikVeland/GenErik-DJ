@@ -2227,6 +2227,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @discardableResult func loadPreparedTrack(
         trackID: String, deck: DeckID, sourceURL: URL?, nativeMetadata: MusicLibraryImportMetadata?,
         nativeLoadOwner: UUID?, preparedAsset: PCMAsset? = nil, opening: NativePlaybackOpening? = nil,
+        verifiedExport: VerifiedMusicExport? = nil,
         cloneSource: PCMAsset? = nil, sourceFrame: Double = 0,
         libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false,
         revealImmediately: Bool = false, onFailure: (@MainActor (Error) -> Void)? = nil
@@ -2387,7 +2388,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 let requested = preparation
                 try await playback.load(
                     track: preparedSourceTrack, store: store, deck: deck, sourceURL: sourceURL,
-                    preparedAsset: preparedAsset, opening: opening,
+                    preparedAsset: preparedAsset, opening: opening, verifiedExport: verifiedExport,
                     synced: recallState?.synced ?? syncPreference(deck), cloneSource: cloneSource,
                     sourceFrame: sourceFrame, loop: recallState?.loop?.bounds(frameCount: track.analysis.frameCount),
                     armLoop: !recalling, recalledKeylock: recallState?.keylock,
