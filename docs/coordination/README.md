@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, closed FX drawer input.** Seven drawer captures matched pixel for pixel. The first waveform appeared sooner in all four immediate comparisons. Cue and display results changed direction on recheck, so we archived the trial. All 48 private loads kept the playing deck sample-exact. [R1540](r1540-stable-effects-drawer.md)
+
 **24 December, cover-origin load choice (R1538-cover).** Erik reproduced a rejected load on build 429 after opening the browser from that deck’s cover. Remove the separate cover-destination restriction. Preserve the tapped reference, suggestion target, and real playing/queued-deck protection. Regression covers every A/B cover and stopped target combination; physical acceptance is pending.
 
 **24 December, browser dismissal before Music replies.** The expanded browser shortened the slowest repeat cue by 7.26 to 15.18 ms in both unprofiled comparisons. With the browser partly open, the trace found more deck content work before layout and more Core Animation commit samples after it. All 32 private loads kept the playing deck sample-exact. [R1539](r1539-held-dismissal-layout-profile.md)
