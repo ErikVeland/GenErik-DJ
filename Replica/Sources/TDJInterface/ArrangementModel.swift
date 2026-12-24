@@ -559,7 +559,10 @@ extension ReplicaModel {
             rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id,
             migratedFromVersion: arrangementOrigins[source]
         )
-        let writer = arrangementWriters[url] ?? CoalescingFileWriter<ArrangementCache>()
+        let writer = arrangementWriters[url] ?? CoalescingFileWriter<ArrangementCache> { [weak self] finished in
+            guard let self, self.arrangementWriters[url] === finished else { return }
+            self.arrangementWriters[url] = nil
+        }
         arrangementWriters[url] = writer
         writer.enqueue(
             cache,

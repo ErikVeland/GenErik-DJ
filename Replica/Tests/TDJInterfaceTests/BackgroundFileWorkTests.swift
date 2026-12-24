@@ -229,7 +229,8 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
 @Test @MainActor func writerCoalescesWhileBusyAndFlushWaitsForAtomicWriteAtBackgroundQoS() async throws {
     let observations = WorkObservations()
     let gate = WorkGate()
-    let writer = CoalescingFileWriter<Int>()
+    var drains = 0
+    let writer = CoalescingFileWriter<Int> { _ in drains += 1 }
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
     let write: @Sendable (Int) throws -> Void = { value in
@@ -255,10 +256,12 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
     }
     await Task.yield()
     #expect(!flushed)
+    #expect(drains == 0)
     #expect(!FileManager.default.fileExists(atPath: url.path))
     gate.release()
     await flush.value
     #expect(flushed && errors.isEmpty)
+    #expect(drains == 1)
     #expect(observations.values == [1, -1, 3])
     #expect(observations.allBackground && !gate.timedOut)
     #expect(try String(contentsOf: url, encoding: .utf8) == "3")
@@ -266,6 +269,7 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
     writer.enqueue(4, write: write, reportError: { errors.append($0) })
     await writer.flush()
     await writer.flush()
+    #expect(drains == 2)
     #expect(try String(contentsOf: url, encoding: .utf8) == "4")
     #expect(observations.values == [1, -1, 3, 4])
 }
@@ -275,7 +279,11 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
         case expected
         var errorDescription: String? { "expected-write-failure" }
     }
-    let writer = CoalescingFileWriter<Int>()
+    var drains = 0
+    let writer = CoalescingFileWriter<Int> { _ in
+        MainActor.preconditionIsolated()
+        drains += 1
+    }
     let gate = WorkGate()
     let observations = WorkObservations()
     var errors: [String] = []
@@ -295,9 +303,11 @@ func savedArrangementReadSurvivesWaveformTaskRestart(reload: Bool) async throws 
     writer.enqueue(2, write: write, reportError: report)
     let flush = Task(priority: .high) { @MainActor in await writer.flush() }
     flush.cancel()
+    #expect(drains == 0)
     gate.release()
     await flush.value
     await writer.flush()
+    #expect(drains == 1)
     #expect(errors == ["expected-write-failure"])
     #expect(observations.values == [1, 2])
     #expect(observations.allBackground && !gate.timedOut)

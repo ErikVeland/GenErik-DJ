@@ -152,12 +152,15 @@ import Testing
     value.sections[0].locked = true
     let pickup = ArrangementLandmark(frame: 123, name: "Vocal pickup", kind: .vocal, state: .accepted, locked: true)
     value.landmarks.append(pickup)
+    let url = model.arrangementURL(track.id)
     #expect(model.updateArrangement(value, deck: .a))
+    #expect(model.arrangementWriters[url] != nil)
     await model.flushPreferenceWrites()
+    #expect(model.arrangementWriters[url] == nil)
     #expect(model.performance.cues == original)
     #expect(model.grid(.a) == grid)
     let restored = try JSONDecoder().decode(
-        ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(track.id)))
+        ArrangementCache.self, from: Data(contentsOf: url))
     #expect(restored.arrangement.sections[0].name == "VERSE 2")
     model.promoteLandmark(pickup, deck: .a)
     #expect(model.performance.cues[track.id]?[1]?.frame == 123)
