@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, waveform renderer and opening wait.** With immediate Music replies, the main thread ran for 93–100% of the measured handoff in both renderer modes. Stationary rendering also showed a later surface wait. All 32 profiled loads kept the playing deck sample-exact, and all early cues exceeded the limit. [R1533](r1533-renderer-surface-waits.md)
+
 **24 December, Music opening wait.** The current `main` replay caught 6.64 ms of render surface waits during a 7 ms opening handoff window. The archived trial showed the same stack. All 16 profiled loads kept the playing deck sample-exact. [R1532](r1532-opening-scheduler-trace.md)
 
 **24 December, waveform bin interpolation.** Reusing adjacent bins cut close-zoom sampling CPU by 19–30% with identical columns. Both held-reply comparisons delayed the first full waveform by 10–12 ms. We archived the trial. All 40 private loads kept the playing deck sample-exact. [R1531](r1531-interpolated-waveform-bins.md)

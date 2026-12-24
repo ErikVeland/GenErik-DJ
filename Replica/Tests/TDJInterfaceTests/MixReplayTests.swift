@@ -1695,7 +1695,7 @@ private final class ReplayRead: @unchecked Sendable {
             let footprint = try Self.footprint()
             let monitor = ReplayMainQueue(measureRefreshes: tracesCadence)
             if tracesCadence {
-                try #require(audio != nil && waveform?.mode == .scrolling)
+                try #require(audio != nil && waveform != nil)
                 audio?.beginCatalogue()
                 waveform?.beginCatalogue()
             }
