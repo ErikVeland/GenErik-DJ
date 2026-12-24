@@ -4,6 +4,16 @@ import Foundation
 
 /// Decodes library asset URLs to private lossless PCM without changing the system library.
 public enum MusicLibraryAudio {
+    /// Checks whether a completed PCM export uses a different sample clock.
+    package static func exportHasDifferentPCMClock(url: URL, sampleRate: Double, frameCount: Int64) -> Bool {
+        guard url.isFileURL, url.pathExtension.lowercased() == "caf",
+              let file = try? AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false),
+              file.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatLinearPCM
+        else { return false }
+        let frames = file.length
+        return frames > 0 && (frames != frameCount || file.processingFormat.sampleRate != sampleRate)
+    }
+
     // Metadata loading finishes before these handles reach the serial PCM worker.
     // The reader and its output are created and used only on that worker.
     private struct DecodeInput: @unchecked Sendable {

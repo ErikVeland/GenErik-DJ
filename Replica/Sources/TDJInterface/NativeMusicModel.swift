@@ -1173,7 +1173,20 @@ extension ReplicaModel {
                         var track = await self.preparedNativeTrack(item, worker: state.loadLookup)
                         var verifiedExport: VerifiedMusicExport?
                         if recalling, track?.id != recalledTrackID { throw TransportError.nativeSourceChanged }
-                        if track == nil {
+                        var differentClock = false
+                        if let track, prepared.temporary, !recalling {
+                            let span = AnalysisMeasurement.begin("exportClockCheck")
+                            differentClock = await state.loadFiles.run {
+                                MusicLibraryAudio.exportHasDifferentPCMClock(
+                                    url: prepared.url, sampleRate: track.analysis.sampleRate,
+                                    frameCount: track.analysis.frameCount)
+                            }
+                            span?.finish()
+                            try Task.checkCancellation()
+                            guard state.loadOwners[deck] == token else { throw CancellationError() }
+                            if differentClock { performanceHealth.markLoad(token, "exportClockMismatch") }
+                        }
+                        if track == nil || differentClock {
                             verifiedExport = try await analyseExport()
                             track = await self.preparedNativeTrack(item, worker: state.loadLookup)
                         }
@@ -1183,7 +1196,7 @@ extension ReplicaModel {
                             try await self.loadOwnedNativeTrack(
                                 track, deck: deck, sourceURL: prepared.url, metadata: prepared.metadata, token: token,
                                 verifiedExport: verifiedExport, libraryPresentation: libraryPresentation, recalling: recalling)
-                        } catch TransportError.nativeSourceChanged where !recalling {
+                        } catch TransportError.nativeSourceChanged where !recalling && !differentClock {
                             try Task.checkCancellation()
                             guard state.loadOwners[deck] == token else { throw CancellationError() }
                             self.preparingNativeMusic.insert(deck)

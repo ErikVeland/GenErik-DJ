@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, Music export clock check.** A temporary export with a different frame count goes straight to full verification. The relink reached Ready 1.72 to 1.74 seconds sooner on the private mix. A warm load still checked the complete export, and both paths kept the saved waveform and playing deck exact. [R1593](r1593-export-clock-preflight.md)
+
 **24 December, journalled Music relinks.** The app saves both recording links together without rewriting the library when the journal has room. The private mix reached Ready 2.13 to 2.23 seconds sooner across both run orders. The waveform, saved edits and playing deck stayed exact. [R1592](r1592-journal-music-relinks.md)
 
 **24 December, exact export relinking.** A Music entry with an old registration now loads the verified recording that already matches its export. The private replay reopened all 388,437 bins with no waveform decode. Both recordings kept their edits, and the playing deck stayed sample-exact. [R1591](r1591-exact-export-source-owner.md)

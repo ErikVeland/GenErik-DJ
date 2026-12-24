@@ -17,6 +17,19 @@ private func nativeIntegrityAudio(_ url: URL, sample: Float, frames: AVAudioFram
     file = nil
 }
 
+@Test func pcmExportClockPreflightRequiresAReadablePCMExport() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    let export = root.appendingPathComponent("export.caf")
+    try nativeIntegrityAudio(export, sample: 0.125)
+    #expect(!MusicLibraryAudio.exportHasDifferentPCMClock(url: export, sampleRate: 48_000, frameCount: 512))
+    #expect(MusicLibraryAudio.exportHasDifferentPCMClock(url: export, sampleRate: 48_000, frameCount: 513))
+    #expect(MusicLibraryAudio.exportHasDifferentPCMClock(url: export, sampleRate: 44_100, frameCount: 512))
+    let missing = root.appendingPathComponent("missing.caf")
+    #expect(!MusicLibraryAudio.exportHasDifferentPCMClock(url: missing, sampleRate: 44_100, frameCount: 513))
+}
+
 @Test(arguments: [false, true], [false, true])
 func nativeSourceMustMatchAnalysisBeforeCreatingOrReusingPCMCache(cached: Bool, streamed: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
