@@ -2481,18 +2481,16 @@ enum RecordingOutputIndicator {
         let ready: UUID?
     }
 
-    #if os(macOS)
-        private struct WaveformMount: Equatable {
-            let load: UUID?
-            let coverage: PerformanceHealthRecorder.WaveformCoverage
-        }
+    private struct WaveformMount: Equatable {
+        let load: UUID?
+        let coverage: PerformanceHealthRecorder.WaveformCoverage
+    }
 
-        private var waveformMount: WaveformMount {
-            let analysis = track.analysis
-            let complete = analysis.waveformDecodedFrames == nil && !analysis.waveform.isEmpty
-            return .init(load: load, coverage: complete ? .complete : .awaitingFullWaveform)
-        }
-    #endif
+    private var waveformMount: WaveformMount {
+        let analysis = track.analysis
+        let complete = analysis.waveformDecodedFrames == nil && !analysis.waveform.isEmpty
+        return .init(load: load, coverage: complete ? .complete : .awaitingFullWaveform)
+    }
 
     var body: some View {
         // SwiftUI can update this drawing once more while the pending preview replaces it.
@@ -2521,32 +2519,21 @@ enum RecordingOutputIndicator {
                 let overlays = ScrollingOverlayState(model: model, deck: deck, trackID: track.id, mixingHints: mixingHints)
                 GeometryReader { geometry in
                     if geometry.size.height > 0, geometry.size.width > 0 {
-                        let waveform = ScrollingDeckWaveform(
+                        ScrollingDeckWaveform(
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
                             grid: timing?.fixed, map: timing?.adaptive, band: bands, sections: sections,
                             showsSectionColours: sectionColours, loop: loop, position: position, size: geometry.size, overlays: overlays
-                        ).id(model.loadIdentity(deck))
-                        #if os(macOS)
-                            waveform.onChange(of: waveformMount, initial: true) { _, mount in
-                                model.performanceHealth.waveformMounted(mount.load, deck: deck, coverage: mount.coverage)
-                            }
-                        #else
-                            waveform.onAppear { [load = model.loadIdentity(deck)] in
-                                model.performanceHealth.waveformMounted(load, deck: deck)
-                            }
-                        #endif
+                        ).id(model.loadIdentity(deck)).onChange(of: waveformMount, initial: true) { _, mount in
+                            model.performanceHealth.waveformMounted(mount.load, deck: deck, coverage: mount.coverage)
+                        }
                     }
                 }
             } else {
-                let waveform = stationary(model.waveformPlayback(deck), timing, bands, sectionColours ? sections : [],
-                                          loop, model.viewport[deck] ?? 0, span)
-                #if os(macOS)
-                    waveform.onChange(of: waveformMount, initial: true) { _, mount in
+                stationary(model.waveformPlayback(deck), timing, bands, sectionColours ? sections : [],
+                           loop, model.viewport[deck] ?? 0, span)
+                    .onChange(of: waveformMount, initial: true) { _, mount in
                         model.performanceHealth.waveformMounted(mount.load, deck: deck, coverage: mount.coverage)
                     }
-                #else
-                    waveform
-                #endif
             }
         }.task(id: BandRequest(source: source, ready: model.nativeWaveformCacheReady[deck])) {
             guard

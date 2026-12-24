@@ -2,6 +2,8 @@
 
 **Browser performance.** After the loop return cache change, SwiftUI graph work appeared in 720 of 744 samples between partly open dismissal and first layout. Only seven samples included waveform code. Use the retained browser and waveform paths as the control. Identify a repeated operation and its cost before changing the layout. [R1608](r1608-load-trial-evidence.md) · [Comparison criteria](r1600-verified-load-work.md)
 
+**25 December, waveform handoff timing.** The iPad uses the existing Mac check for the first loaded waveform mount and the mount with complete bins. The next authorised device report can measure both stages. [R1609](r1609-ipad-waveform-handoff-timing.md)
+
 **25 December, loop return cache priority.** The previous-height cache kept both exact views in 179 of 396 private cases, up from 129 within the same 8 MiB limit. All 12 viewport captures matched. All 64 mounted loads kept the peer sample-exact. Cue timings stayed mixed. [R1607](r1607-visible-loop-cache-priority.md)
 
 **25 December, library rhythm recovery.** The normal battery preparation pass reopened the private recording with complete retained rhythm, all 20,096 waveform bins and automatic cues. The Music provider received zero preparation requests. The catalogue retry time stayed in place. [R1606](r1606-idle-library-retained-rhythm.md)
