@@ -429,6 +429,43 @@ private enum WaveformJournalWorkspace: CaseIterable {
     case unsaved, saved, largeJournal
 }
 
+@Test(arguments: [false, true])
+func quickNativeSavePersistsWaveformAndStagedRegistration(largeJournal: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    try store.save(.init())
+    let original = try Data(contentsOf: store.libraryURL)
+    if largeJournal {
+        var history = Data(#"{"baseRevision":0,"events":[]}"#.utf8)
+        history.append(Data(repeating: 0x20, count: 1024 * 1024))
+        try history.write(to: root.appendingPathComponent(".pending-history-v1.json"))
+    }
+
+    let service = try LibraryService(store: store)
+    let url = openingFixture()
+    let other = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "quick-load-peer"),
+        title: "Peer", artist: "Fixture", assetURL: url, availability: .available)
+    let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: other.id)
+    let staged = try await service.registerNativeSelection(
+        analysis: opening.analysis, metadata: .init(item: other), audioFingerprint: opening.audioFingerprint)
+    let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "quick-load-export"),
+        title: "Export", artist: "Fixture", assetURL: url, availability: .available)
+    let snapshot = try await service.analyzeNativeMusic(url: url, musicLibrary: .init(item: item), quickLoad: true)
+
+    let reopened = try store.load()
+    let exported = try #require(reopened.track(for: item.source))
+    let expected = try AudioAnalyzer.waveformOnly(url: url)
+    #expect(reopened.revision == staged.snapshot.revision + 1)
+    #expect(reopened.tracks.count == 2)
+    #expect(reopened.track(for: other.source)?.analysis.waveform == opening.analysis.waveform)
+    #expect(exported.analysis.contentSHA256 == expected.contentSHA256)
+    #expect(exported.analysis.waveformReference == snapshot.track(for: item.source)?.analysis.waveformReference)
+    #expect(exported.analysis.waveform == expected.waveform)
+    #expect(!exported.analysis.waveform.isEmpty)
+    #expect((try Data(contentsOf: store.libraryURL) == original) == !largeJournal)
+}
+
 @Test(arguments: WaveformJournalWorkspace.allCases)
 private func nativeWaveformSaveRestoresStagedTracks(workspace: WaveformJournalWorkspace) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

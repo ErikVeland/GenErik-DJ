@@ -717,6 +717,25 @@ public actor LibraryService {
         let reusedTraktor =
             analysis.musicalAnalysisDeferred == true && original?.normalized.grid != nil
             && original?.normalized.key != nil
+        let loadingNativePlayback = quickLoad && !copyMedia && musicLibrary != nil
+        while true {
+            try Task.checkCancellation()
+            if let snapshot = try await commitImportedAudio(
+                url: url, analysis: analysis, original: original, musicLibrary: musicLibrary,
+                protectedTracks: protectedTracks, copyMedia: copyMedia,
+                loadingNativePlayback: loadingNativePlayback, workGate: workGate)
+            {
+                return (snapshot, reusedTraktor)
+            }
+            guard loadingNativePlayback else { throw CancellationError() }
+        }
+    }
+
+    private func commitImportedAudio(
+        url: URL, analysis: AudioAnalysis, original: ImportedTraktorPreparation?,
+        musicLibrary: MusicLibraryImportMetadata?, protectedTracks: Set<String>, copyMedia: Bool,
+        loadingNativePlayback: Bool, workGate: PerformanceWorkGate?
+    ) async throws -> LibrarySnapshot? {
         if let index = musicLibrary.flatMap({ metadata in
             library.tracks.firstIndex(where: {
                 $0.nativePlaybackIdentity != nil && $0.musicLibrarySources?.contains(metadata.source) == true
@@ -737,16 +756,15 @@ public actor LibraryService {
                 guard let current = library.tracks.firstIndex(where: { $0.id == existingID }) else {
                     throw CoreError.staleContext
                 }
-                let snapshot = try await commitExisting(
+                return try await commitExisting(
                     analysis: analysis, original: original, metadata: musicLibrary, index: current,
                     preservePreparation: protectedTracks.contains(analysis.contentSHA256),
-                    managedMediaFilename: filename, workGate: workGate)
-                return (snapshot, reusedTraktor)
+                    managedMediaFilename: filename, loadingNativePlayback: loadingNativePlayback, workGate: workGate)
             }
-            let snapshot = try await commitExisting(
+            return try await commitExisting(
                 analysis: analysis, original: original, metadata: musicLibrary, index: index,
-                preservePreparation: protectedTracks.contains(analysis.contentSHA256), workGate: workGate)
-            return (snapshot, reusedTraktor)
+                preservePreparation: protectedTracks.contains(analysis.contentSHA256),
+                loadingNativePlayback: loadingNativePlayback, workGate: workGate)
         }
         let metadata = (try? await EmbeddedMetadata.read(url: url)) ?? EmbeddedMetadata()
         try Task.checkCancellation()
@@ -763,11 +781,11 @@ public actor LibraryService {
             $0.id == analysis.contentSHA256
                 || ($0.nativePlaybackIdentity != nil && $0.analysis.contentSHA256 == analysis.contentSHA256)
         }) {
-            let snapshot = try await commitExisting(
+            return try await commitExisting(
                 analysis: analysis, original: original, metadata: musicLibrary, index: index,
                 preservePreparation: protectedTracks.contains(analysis.contentSHA256),
-                managedMediaFilename: copyMedia ? filename : nil, workGate: workGate)
-            return (snapshot, reusedTraktor)
+                managedMediaFilename: copyMedia ? filename : nil, loadingNativePlayback: loadingNativePlayback,
+                workGate: workGate)
         }
         var changed = library
         var track = try Track(
@@ -794,9 +812,9 @@ public actor LibraryService {
         let index = changed.tracks.count
         changed.tracks.append(track)
         changed.revision += 1
-        let snapshot = try await saveMatchingChanges(
-            changed, trackUpdate: previousOwner == nil ? (index, track) : nil, workGate: workGate)
-        return (snapshot, reusedTraktor)
+        return try await saveAnalysisChanges(
+            changed, trackUpdate: previousOwner == nil ? (index, track) : nil,
+            loadingNativePlayback: loadingNativePlayback, workGate: workGate)
     }
 
     private func apply(_ original: ImportedTraktorPreparation, to track: inout Track, preservePreparation: Bool) {
@@ -828,8 +846,9 @@ public actor LibraryService {
     }
     private func commitExisting(
         analysis: AudioAnalysis, original: ImportedTraktorPreparation?, metadata: MusicLibraryImportMetadata?,
-        index: Int, preservePreparation: Bool, managedMediaFilename: String? = nil, workGate: PerformanceWorkGate?
-    ) async throws -> LibrarySnapshot {
+        index: Int, preservePreparation: Bool, managedMediaFilename: String? = nil,
+        loadingNativePlayback: Bool, workGate: PerformanceWorkGate?
+    ) async throws -> LibrarySnapshot? {
         var changed = library
         var track = changed.tracks[index]
         if let managedMediaFilename {
@@ -862,8 +881,9 @@ public actor LibraryService {
         if track == library.tracks[index] && previousOwner == nil { return library }
         changed.replaceTrack(at: index, with: track)
         changed.revision += 1
-        return try await saveMatchingChanges(
-            changed, trackUpdate: previousOwner == nil ? (index, track) : nil, workGate: workGate)
+        return try await saveAnalysisChanges(
+            changed, trackUpdate: previousOwner == nil ? (index, track) : nil,
+            loadingNativePlayback: loadingNativePlayback, workGate: workGate)
     }
 
     public func reanalyze(
@@ -896,19 +916,20 @@ public actor LibraryService {
         try applyAnalysis(analysis, to: &track)
         changed.replaceTrack(at: index, with: track)
         changed.revision += 1
-        return try await saveMatchingChanges(changed, trackUpdate: (index, track), workGate: workGate)
+        guard let saved = try await saveAnalysisChanges(changed, trackUpdate: (index, track), workGate: workGate)
+        else { throw CancellationError() }
+        return saved
     }
 
-    private func saveMatchingChanges(
-        _ changed: LibrarySnapshot, trackUpdate: (index: Int, track: Track)?, workGate: PerformanceWorkGate?
-    ) async throws -> LibrarySnapshot {
-        guard let workGate else {
+    private func saveAnalysisChanges(
+        _ changed: LibrarySnapshot, trackUpdate: (index: Int, track: Track)?,
+        loadingNativePlayback: Bool = false, workGate: PerformanceWorkGate?
+    ) async throws -> LibrarySnapshot? {
+        if workGate == nil && !loadingNativePlayback {
             library = try store.save(changed)
             return library
         }
-        guard let saved = try await commitPreparedChanges(changed, trackUpdate: trackUpdate, workGate: workGate)
-        else { throw CancellationError() }
-        return saved
+        return try await commitPreparedChanges(changed, trackUpdate: trackUpdate, workGate: workGate)
     }
 
     private func applyAnalysis(_ incoming: AudioAnalysis, to track: inout Track) throws {
