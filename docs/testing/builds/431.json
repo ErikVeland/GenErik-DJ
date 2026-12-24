@@ -1,0 +1,24 @@
+{
+  "notes": "Build 430 source, signed with fresh device-specific development provisioning profile; cover load fix and R1538.",
+  "sourceCommit": "2da70591d68e233027237aa190f8df3852f04948",
+  "sourceSHA256": "c57f6fe59538bb6863144739fc711f496fbbc8ea31338221a6cc7f7b14c70875",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "checks": "Fresh device-specific profile; runtime framework and strict signing checks passed. Same executable UUID as build 430.",
+  "feedback": [],
+  "resignedFrom": 430,
+  "build": 431,
+  "app": "TestBuilds/ipad/431/GenErikDJ.app",
+  "appSHA256": "37f2074bb83bed58a8e496ec9a385ce99068653ce950eb0494e817bddfc7cde8",
+  "state": "installed",
+  "createdUTC": "2026-12-24T02:08:23.064295+00:00",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/431/GenErikDJ.app.dSYM",
+    "sha256": "d1780f3a6165216791afd704c6d70eb2bd4462b38d42e72be4fab020a5cf3573",
+    "uuids": {
+      "arm64": "29EF41B6-3F8E-37F5-9DD0-3DCFBCEBEAEE"
+    }
+  },
+  "installedUTC": "2026-12-24T02:09:09.573575+00:00",
+  "launchVerification": "Installed successfully. SpringBoard console at 12:11:23 Brisbane reported Profile Needs Network Validation (Requires Network Validation) during a time-matched launch. Existing certificate active; new device-specific profile active. User advised to try another internet connection. Physical acceptance pending."
+}
