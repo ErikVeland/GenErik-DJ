@@ -507,20 +507,14 @@ public actor LibraryService {
         case journal(LibrarySnapshot, Data)
     }
 
-    func updateNativeWaveform(
-        _ analysis: AudioAnalysis, matching selected: Track,
-        prepare: @Sendable (@escaping @Sendable () async throws -> PreparedWaveformSave) async throws -> PreparedWaveformSave
-    ) async throws -> LibrarySnapshot? {
-        func libraryFileNumber() throws -> UInt64? {
-            let path = store.libraryURL.path
-            guard FileManager.default.fileExists(atPath: path) else { return nil }
-            return try FileManager.default.attributesOfItem(atPath: path)[.systemFileNumber] as? UInt64
-        }
+    typealias WaveformSavePreparation = @Sendable (
+        @escaping @Sendable () async throws -> PreparedWaveformSave
+    ) async throws -> PreparedWaveformSave
 
-        while true {
-            try Task.checkCancellation()
-            guard let index = library.trackIndex(id: selected.id) else { return nil }
-            let current = library.tracks[index]
+    func updateNativeWaveform(
+        _ analysis: AudioAnalysis, matching selected: Track, prepare: WaveformSavePreparation
+    ) async throws -> LibrarySnapshot? {
+        try await saveWaveform(trackID: selected.id, prepare: prepare) { current in
             let preview = current.analysis
             let binFrames = Int64(preview.waveformFramesPerBin)
             guard current.hasSameNativePlayback(as: selected),
@@ -530,10 +524,59 @@ public actor LibraryService {
                 analysis.configurationID == preview.configurationID + "-waveform", analysis.waveformDecodedFrames == nil,
                 preview.frameCount > 0, binFrames > 0, analysis.waveform.count == 1 + (preview.frameCount - 1) / binFrames
             else { return nil }
-            let revision = library.revision
             var completed = current
             completed.analysis = preview.replacingWaveform(
                 analysis.waveform, configurationID: analysis.configurationID, frameCount: preview.frameCount, decodedFrames: nil)
+            return completed
+        }
+    }
+
+    /// Commit a complete, source-verified waveform without replacing musical preparation.
+    package func persistRecoveredWaveform(_ rebuilt: AudioAnalysis, matching selected: Track) async throws -> LibrarySnapshot? {
+        try await persistRecoveredWaveform(rebuilt, matching: selected, prepare: { save in try await save() })
+    }
+
+    func persistRecoveredWaveform(
+        _ rebuilt: AudioAnalysis, matching selected: Track, prepare: WaveformSavePreparation
+    ) async throws -> LibrarySnapshot? {
+        try await saveWaveform(trackID: selected.id, prepare: prepare) { current in
+            let expected = current.analysis
+            let bin = Int64(expected.waveformFramesPerBin)
+            guard AnalysisAudioIdentity(expected) == AnalysisAudioIdentity(selected.analysis),
+                AnalysisAudioIdentity(expected) == AnalysisAudioIdentity(rebuilt),
+                current.nativePlaybackIdentity == selected.nativePlaybackIdentity,
+                current.nativeAudioFingerprint == selected.nativeAudioFingerprint,
+                expected.configurationID == selected.analysis.configurationID,
+                expected.configurationID == rebuilt.configurationID,
+                expected.implementation == rebuilt.implementation,
+                expected.waveformFramesPerBin == rebuilt.waveformFramesPerBin,
+                expected.waveformDecodedFrames == nil, rebuilt.waveformDecodedFrames == nil,
+                expected.frameCount > 0, bin > 0,
+                rebuilt.waveform.count == 1 + (expected.frameCount - 1) / bin
+            else { return nil }
+            var completed = current
+            completed.analysis = expected.replacingWaveform(rebuilt.waveform)
+            // Force an atomic overwrite when the old immutable cache is damaged.
+            completed.analysis.waveformReference = nil
+            return completed
+        }
+    }
+
+    private func saveWaveform(
+        trackID: String, prepare: WaveformSavePreparation, replacing: (Track) -> Track?
+    ) async throws -> LibrarySnapshot? {
+        func libraryFileNumber() throws -> UInt64? {
+            let path = store.libraryURL.path
+            guard FileManager.default.fileExists(atPath: path) else { return nil }
+            return try FileManager.default.attributesOfItem(atPath: path)[.systemFileNumber] as? UInt64
+        }
+
+        while true {
+            try Task.checkCancellation()
+            guard let index = library.trackIndex(id: trackID), let completed = replacing(library.tracks[index]) else {
+                return nil
+            }
+            let revision = library.revision
             var changed = library
             changed.replaceTrack(at: index, with: completed)
             changed.revision += 1
@@ -573,34 +616,6 @@ public actor LibraryService {
             }
             return library
         }
-    }
-
-    /// Commit a complete, source-verified waveform without replacing musical preparation.
-    package func persistRecoveredWaveform(_ rebuilt: AudioAnalysis, matching selected: Track) throws -> LibrarySnapshot? {
-        try Task.checkCancellation()
-        guard let index = library.trackIndex(id: selected.id) else { return nil }
-        let current = library.tracks[index]
-        let expected = current.analysis
-        let bin = Int64(expected.waveformFramesPerBin)
-        guard AnalysisAudioIdentity(expected) == AnalysisAudioIdentity(selected.analysis),
-            AnalysisAudioIdentity(expected) == AnalysisAudioIdentity(rebuilt),
-            current.nativePlaybackIdentity == selected.nativePlaybackIdentity,
-            current.nativeAudioFingerprint == selected.nativeAudioFingerprint,
-            expected.configurationID == selected.analysis.configurationID,
-            expected.configurationID == rebuilt.configurationID,
-            expected.implementation == rebuilt.implementation,
-            expected.waveformFramesPerBin == rebuilt.waveformFramesPerBin,
-            expected.waveformDecodedFrames == nil, rebuilt.waveformDecodedFrames == nil,
-            expected.frameCount > 0, bin > 0,
-            rebuilt.waveform.count == 1 + (expected.frameCount - 1) / bin
-        else { return nil }
-        var changed = library
-        changed.tracks[index].analysis = expected.replacingWaveform(rebuilt.waveform)
-        // Force an atomic overwrite when the old immutable cache is damaged.
-        changed.tracks[index].analysis.waveformReference = nil
-        changed.revision += 1
-        library = try store.save(changed)
-        return library
     }
 
     public func analyzeNativeMusic(

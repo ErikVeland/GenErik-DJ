@@ -222,8 +222,8 @@ func nativeWaveformPublicationKeepsTheCurrentRecording(replaceSource: Bool) asyn
     }
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: [false, true])
-func nativeWaveformSavePreservesConcurrentWrites(externalWriter: Bool) async throws {
+@Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+func nativeWaveformSavePreservesConcurrentWrites(externalWriter: Bool, repair: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
@@ -232,22 +232,34 @@ func nativeWaveformSavePreservesConcurrentWrites(externalWriter: Bool) async thr
     let item = MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "waveform-save"),
         title: "Clock", artist: "Fixture", assetURL: url, availability: .available)
     let opening = try await NativePlaybackOpening.open(url: url, sourceIdentity: item.id)
-    let initial = try await service.registerNativePlayback(
+    let registered = try await service.registerNativePlayback(
         analysis: opening.analysis, metadata: .init(item: item), audioFingerprint: opening.audioFingerprint)
+    let preview = try #require(registered.track(for: item.source))
+    let full = try await opening.waveform(cache: nil, matching: preview.analysis) { _ in }
+    let initial = if repair {
+        try #require(try await service.updateNativeWaveform(full, matching: preview))
+    } else {
+        registered
+    }
     let track = try #require(initial.track(for: item.source))
-    let full = try await opening.waveform(cache: nil, matching: track.analysis) { _ in }
+    if repair {
+        let reference = try #require(track.analysis.waveformReference)
+        try Data().write(to: store.waveformDirectory.appendingPathComponent(reference), options: .atomic)
+    }
     let event = PerformanceEvent(sessionID: UUID(), kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: track.id)
     let attempts = AsyncStream<Void>.makeStream()
     let release = AsyncStream<Void>.makeStream()
+    let prepare: LibraryService.WaveformSavePreparation = { encode in
+        let data = try await encode()
+        attempts.continuation.yield(())
+        var gate = release.stream.makeAsyncIterator()
+        _ = await gate.next()
+        return data
+    }
     let writer = Task {
         defer { attempts.continuation.finish() }
-        return try await service.updateNativeWaveform(full, matching: track, prepare: { encode in
-            let data = try await encode()
-            attempts.continuation.yield(())
-            var gate = release.stream.makeAsyncIterator()
-            _ = await gate.next()
-            return data
-        })
+        if repair { return try await service.persistRecoveredWaveform(full, matching: track, prepare: prepare) }
+        return try await service.updateNativeWaveform(full, matching: track, prepare: prepare)
     }
     defer { release.continuation.finish() }
     var encoded = attempts.stream.makeAsyncIterator()

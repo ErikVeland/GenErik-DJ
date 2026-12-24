@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, recovered waveform saves.** A Music registration during waveform recovery took 15 to 20 ms on the Mac, down from 2.22 to 2.31 seconds. The repair uses the existing background save worker. The mounted mix kept all saved preparation and sample-exact peer audio. [R1570](r1570-recovered-waveform-save.md)
+
 **24 December, cue timing with verified Music streams.** Both software buffer sizes missed the cue deadline before the handler ran in all 32 mounted loads. The synchronous close took at most 0.158 ms. All 16 held cues changed the headphone signal before Music replied. The replay now checks that both decks stream. [R1569](r1569-mounted-streaming-replay.md)
 
 **24 December, exact Music section recovery.** Idle preparation reopened 17 sections and eight automatic cues from the verified export of an authorised MP3. It kept the saved cue loop and preparation. A crossed file produced no arrangement. Waveform, playback and shared-rhythm checks passed. [R1568](r1568-native-structure-export.md)
