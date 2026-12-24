@@ -1,6 +1,6 @@
 # Current work
 
-**Browser performance.** Use the [first graph update trace](r1587-first-graph-attribution.md) to find avoidable work before layout. Require evidence of the cause before another change to dismissal. Check the first cue and the slowest repeat cue, display gap, full waveform and transport together. Compare both browser heights with the same mix and source conditions. The [search focus](r1589-scoped-search-focus.md) and [waveform handoff](r1586-export-waveform-handoff.md) trials show why a gain in one stage is insufficient.
+**Browser performance.** Keep the verified dismissal and waveform paths as the baseline. The next trace target is the playing deck's extra work before first layout when the partly open browser closes. Identify a specific operation and its cost before editing. Judge the first and slowest repeat cue, longest display gap, full waveform and transport together. [Results and next check](r1600-verified-load-work.md)
 
 **25 December, same-clock Music replacements.** The stream worker now passes its full source check to replacement analysis. Same-clock replacements reached Ready 1.59 to 1.61 seconds sooner in paired Mac replays. Warm loads still published the full waveform in about 10 to 12 ms. [R1599](r1599-same-clock-export-check.md)
 
