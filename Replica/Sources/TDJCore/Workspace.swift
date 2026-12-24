@@ -1256,18 +1256,34 @@ public actor LibraryService {
     package func applyReviewedExternalPreparation(
         _ proposal: ExternalLibrarySyncProposal, using adapter: ExternalLibraryLocalPreparationSync,
         protectedTracks: Set<String> = [], checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
-    ) throws -> LibrarySnapshot {
-        let check = {
+    ) async throws -> LibrarySnapshot {
+        func checkCommit() throws {
             try Task.checkCancellation()
             try checkWorkAllowed()
         }
-        try check()
-        guard
-            let changed = try adapter.stage(
-                proposal, library: library, protectedTracks: protectedTracks, checkWorkAllowed: check)
-        else { return library }
-        library = try store.save(changed, checkWorkAllowed: check)
-        return library
+        while true {
+            try checkCommit()
+            let current = library
+            let fileNumber = try store.libraryFileNumber()
+            let history = try store.playbackHistoryData()
+            let changed = try await Self.sharedSaveWorker.run { cancelled in
+                try adapter.stage(proposal, library: current, protectedTracks: protectedTracks, checkWorkAllowed: {
+                    try cancelled()
+                    try checkWorkAllowed()
+                })
+            }
+            try checkCommit()
+            guard current.revision == library.revision else { continue }
+            guard let changed else { return library }
+            guard try store.libraryFileNumber() == fileNumber, try store.playbackHistoryData() == history else {
+                throw CoreError.staleContext
+            }
+            if let saved = try await commitPreparedChanges(
+                changed, trackUpdates: [], workGate: nil, checkWorkAllowed: checkWorkAllowed)
+            {
+                return saved
+            }
+        }
     }
 
     public func updatePreparation(trackID: String, preparation: Preparation) async throws -> LibrarySnapshot {

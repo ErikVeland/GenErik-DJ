@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 
 @testable import TDJCore
@@ -123,6 +124,48 @@ private struct ExternalGridFixture {
     #expect(reopened.tracks[0].timing == nil)
     #expect(try adapter.capture(library: reopened).tracks[0].beatGrid == .cleared)
     #expect(reopened.tracks[1].preparation == fixture.library.tracks[1].preparation)
+}
+
+@Test func externalLibraryReviewedSaveRetainsAConcurrentMusicRegistration() async throws {
+    let fixture = try ExternalGridFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let store = try fixture.store()
+    let service = try LibraryService(store: store)
+    let adapter = try ExternalLibraryLocalPreparationSync(state: fixture.state)
+    let review = try adapter.compare(with: fixture.vendor, library: fixture.library)
+    let entered = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    let checks = OSAllocatedUnfairLock(initialState: 0)
+    let applying = Task {
+        defer { entered.continuation.finish() }
+        return try await service.applyReviewedExternalPreparation(review, using: adapter, checkWorkAllowed: {
+            let count = checks.withLock { count in
+                count += 1
+                return count
+            }
+            if count == 2 {
+                entered.continuation.yield(())
+                guard release.wait(timeout: .now() + 5) == .success else { throw CancellationError() }
+            }
+        })
+    }
+    var marker = entered.stream.makeAsyncIterator()
+    try #require(await marker.next() != nil)
+    let other = fixture.library.tracks[2]
+    let item = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "reviewed-save-peer"),
+        title: other.title, artist: other.artist, assetURL: nil, availability: .available)
+    let registered = try await service.registerNativeSelection(
+        analysis: other.analysis, metadata: .init(item: item), audioFingerprint: other.id)
+    release.signal()
+    let saved = try await applying.value
+    let reopened = try store.load(includeWaveforms: false)
+    #expect(registered.snapshot.tracks[0].preparation == fixture.library.tracks[0].preparation)
+    #expect(reopened == saved)
+    #expect(reopened.revision == registered.snapshot.revision + 1)
+    #expect(reopened.track(for: item.source) == registered.snapshot.track(for: item.source))
+    #expect(reopened.track(for: item.source)?.nativeAudioFingerprint == other.id)
+    #expect(try adapter.capture(library: reopened).tracks.map(\.beatGrid) == fixture.vendor.tracks.map(\.beatGrid))
 }
 
 enum ExternalGridProtection: CaseIterable { case locked, changed, busy, invalidClock, protectedTrack }
