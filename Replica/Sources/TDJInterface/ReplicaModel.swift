@@ -2033,7 +2033,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         importing = true
         cancelNativeMusicAnalysis()
         musicLibraryNotices.clearFailures()
-        let temporaryRoot = store.root.appendingPathComponent(".music-import-" + UUID().uuidString, isDirectory: true)
+        let temporaryRoot = MusicTemporaryDirectory.musicImport.url(in: store.root)
         var added = 0
         var existing = 0
         var stopped = false

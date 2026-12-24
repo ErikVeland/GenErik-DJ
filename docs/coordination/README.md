@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, Music export cleanup.** The private replay reproduced a failed deck load when queued cleanup removed its new export. After the fix, all three runs cleared the interrupted files, loaded the new export and kept the looping deck sample-exact. [R1547](r1547-protect-active-music-exports.md)
+
 **24 December, Music load during provider contention.** The corrected regression starts analysis before Play. It verifies that the off-air deck reaches Ready while the cancelled provider still waits. The private mix replay also kept the peer sample-exact through a loop wrap. [R1546](r1546-contended-music-load-test.md)
 
 **24 December, cancel native Music queue preparation.** In the private Play probe, queue preparation returned in 1.75 ms, down from 416 ms. Both runs kept the looping deck sample-exact. All 7,093 jobs kept the same order in normal runs. [R1545](r1545-cancel-native-analysis-preparation.md)

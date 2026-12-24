@@ -217,7 +217,7 @@ extension ReplicaModel {
             guard let source else { return nil }
             AnalysisMeasurement.current?.update { $0.source = "structureFresh" }
             let files = nativeMusic.files
-            let directory = store.root.appendingPathComponent(".native-source-" + UUID().uuidString, isDirectory: true)
+            let directory = MusicTemporaryDirectory.source.url(in: store.root)
             let pcm = directory.appendingPathComponent("structure.pcm")
             let result = await withStructurePCM(
                 source: source, pcm: pcm, matching: analysis, context: context, files: files)

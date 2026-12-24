@@ -45,7 +45,7 @@ extension ReplicaModel {
         let step = max(1, candidates.count / max(1, count))
         for item in stride(from: 0, to: candidates.count, by: step).prefix(count).map({ candidates[$0] }) {
             guard !Task.isCancelled, let url = item.assetURL else { break }
-            let directory = store.root.appendingPathComponent(".native-source-" + UUID().uuidString, isDirectory: true)
+            let directory = MusicTemporaryDirectory.source.url(in: store.root)
             await nativeMusic.files.run {
                 try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             }

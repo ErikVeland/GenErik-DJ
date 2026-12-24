@@ -10,6 +10,7 @@ import Testing
     var temporary = false
     var fails = false
     var preparedURLs: [URL] = []
+    let exports = AsyncStream<URL>.makeStream(bufferingPolicy: .bufferingNewest(1))
     var started = AsyncStream<Void>.makeStream()
     var release: CheckedContinuation<Void, Never>?
     func endHold() {
@@ -36,6 +37,7 @@ import Testing
             let url = directory.appendingPathComponent(source.lastPathComponent)
             try FileManager.default.copyItem(at: source, to: url)
             preparedURLs.append(url)
+            exports.continuation.yield(url)
             return .init(url: url, metadata: .init(item: item), temporary: true)
         }
         return .init(url: source, metadata: .init(item: item))
@@ -300,6 +302,61 @@ import Testing
     #expect(provider.preparedURLs.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
     #expect(
         try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy { !$0.hasPrefix(".native-source-") })
+}
+
+@Test @MainActor func interruptedExportCleanupKeepsANewFallbackLoadPlayable() async throws {
+    var project = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { project.deleteLastPathComponent() }
+    let file = project.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let provider = HeldNativeLoadLibrary(url: file)
+    provider.temporary = true
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let interrupted = [".native-source-legacy", ".music-import-legacy", ".native-source-\(UUID())-\(UUID())"].map {
+        root.appendingPathComponent($0, isDirectory: true)
+    }
+    for directory in interrupted {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    let entered = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    let filesHeld = Task {
+        await model.nativeMusic.files.run {
+            entered.continuation.yield(())
+            release.wait()
+        }
+    }
+    defer { release.signal() }
+    for await _ in entered.stream { break }
+    let cleanup = Task { await model.removeStaleNativeSources() }
+    while !model.staleSourcesCleaned { await Task.yield() }
+
+    let liveImport = MusicTemporaryDirectory.musicImport.url(in: root)
+    try FileManager.default.createDirectory(at: liveImport, withIntermediateDirectories: true)
+    let watchdog = Task {
+        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        provider.exports.continuation.finish()
+    }
+    defer { watchdog.cancel() }
+    model.loadNativeMusic(provider.item, deck: .a)
+    var exports = provider.exports.stream.makeAsyncIterator()
+    let export = try #require(await exports.next())
+    watchdog.cancel()
+    release.signal()
+    await filesHeld.value
+    await cleanup.value
+    await model.flushNativeMusicLoads()
+
+    #expect(interrupted.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+    #expect(FileManager.default.fileExists(atPath: liveImport.path))
+    #expect(model.playback.core.snapshot()?.a.phase == .ready)
+    #expect(!FileManager.default.fileExists(atPath: export.deletingLastPathComponent().path))
+    model.pressPlay(deck: .a)
+    await model.flushTransportRequests()
+    #expect(model.playback.core.renderOffline(frames: 1024).left.contains { $0 != 0 })
+    await model.finishForShutdown()
 }
 
 @Test @MainActor func fallbackNativeLoadCompletesWhileAnalysisProjectionIsBusy() async throws {

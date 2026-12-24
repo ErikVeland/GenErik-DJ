@@ -1,6 +1,26 @@
 import Foundation
 import TDJCore
 
+enum MusicTemporaryDirectory: String, CaseIterable {
+    case source = ".native-source-"
+    case musicImport = ".music-import-"
+
+    private static let processTag = UUID().uuidString
+
+    private var processPrefix: String { rawValue + Self.processTag + "-" }
+
+    func url(in root: URL) -> URL {
+        root.appendingPathComponent(processPrefix + UUID().uuidString, isDirectory: true)
+    }
+
+    /**
+     * Includes legacy paths and excludes exports that the current process owns.
+     */
+    static func isInterrupted(_ name: String) -> Bool {
+        allCases.contains { name.hasPrefix($0.rawValue) && !name.hasPrefix($0.processPrefix) }
+    }
+}
+
 extension ReplicaModel {
     /// Collection results first, then first-minute results, merged for the browser.
     public var browserHints: [String: BrowserPreparationHint] {
@@ -36,7 +56,9 @@ extension ReplicaModel {
         }
     }
 
-    /// Removes temporary exports an interrupted session left behind. Runs only with no loads active.
+    /**
+     * Schedules cleanup of interrupted exports when there is no active deck load.
+     */
     func removeStaleNativeSources() async {
         guard !staleSourcesCleaned, nativeMusic.loadOwners.isEmpty else { return }
         staleSourcesCleaned = true
@@ -44,7 +66,7 @@ extension ReplicaModel {
         let removed = await nativeMusic.files.run { () -> Int in
             let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
             var count = 0
-            for name in names where name.hasPrefix(".native-source-") || name.hasPrefix(".music-import-") {
+            for name in names where MusicTemporaryDirectory.isInterrupted(name) {
                 if (try? FileManager.default.removeItem(at: root.appendingPathComponent(name))) != nil { count += 1 }
             }
             return count

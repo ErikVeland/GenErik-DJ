@@ -1317,7 +1317,7 @@ extension ReplicaModel {
     func withNativeAudio<Value: Sendable>(
         _ item: MusicLibraryItem, perform: @MainActor (PreparedMusicLibraryAudio) async throws -> Value
     ) async throws -> Value {
-        let directory = store.root.appendingPathComponent(".native-source-" + UUID().uuidString, isDirectory: true)
+        let directory = MusicTemporaryDirectory.source.url(in: store.root)
         let files = nativeMusic.files
         do {
             let prepared: PreparedMusicLibraryAudio
