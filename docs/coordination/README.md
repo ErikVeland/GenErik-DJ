@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, Music load during provider contention.** The corrected regression starts analysis before Play. It verifies that the off-air deck reaches Ready while the cancelled provider still waits. The private mix replay also kept the peer sample-exact through a loop wrap. [R1546](r1546-contended-music-load-test.md)
+
 **24 December, cancel native Music queue preparation.** In the private Play probe, queue preparation returned in 1.75 ms, down from 416 ms. Both runs kept the looping deck sample-exact. All 7,093 jobs kept the same order in normal runs. [R1545](r1545-cancel-native-analysis-preparation.md)
 
 **24 December, pending detail waveform.** Asynchronous Canvas drawing matched all eight mounted captures. With immediate Music replies, the slowest repeat cue took 2.40 and 13.96 ms longer. We archived the trial. All 32 private loads kept the playing deck sample-exact. [R1544](r1544-pending-detail-canvas.md)

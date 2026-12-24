@@ -184,6 +184,7 @@ import Testing
     var releases: [CheckedContinuation<Void, Never>] = []
     var backgroundPreparations = 0
     var releasedByWatchdog = false
+    private var isOpen = false
     init(url: URL) {
         items = ["background", "performer"].map {
             .init(
@@ -195,13 +196,17 @@ import Testing
     func prepare(_ item: MusicLibraryItem, in directory: URL) async throws -> PreparedMusicLibraryAudio {
         if item.id == items[0].id {
             backgroundPreparations += 1
-            started.continuation.yield(())
-            await withCheckedContinuation { releases.append($0) }
+            if !isOpen {
+                started.continuation.yield(())
+                await withCheckedContinuation { releases.append($0) }
+            }
         }
         return .init(url: try #require(item.assetURL), metadata: .init(item: item))
     }
     func open(watchdog: Bool = false) {
         releasedByWatchdog = releasedByWatchdog || watchdog
+        isOpen = true
+        started.continuation.finish()
         let waiting = releases
         releases.removeAll()
         for gate in waiting { gate.resume() }
@@ -222,31 +227,52 @@ import Testing
         await player.importFiles([fixtures.appendingPathComponent("clock-b-128.wav")])
         player.load(trackID: try #require(player.library.tracks.first?.id), deck: .a)
         await player.flushWrites()
-        player.pressPlay(deck: .a)
-        await player.flushTransportRequests()
+        try #require(player.playback.core.snapshot()?.a.phase == .ready)
+    }
+    let startupWatchdog = Task { @MainActor in
+        do {
+            try await Task.sleep(for: .seconds(10))
+            provider.open(watchdog: true)
+        } catch {}
+    }
+    defer {
+        startupWatchdog.cancel()
+        model.nativeMusic.wanted = false
+        provider.open()
     }
     await model.openNativeMusicLibrary()
     var started = provider.started.stream.makeAsyncIterator()
-    _ = await started.next()
+    try #require(await started.next() != nil && !provider.releasedByWatchdog)
+    startupWatchdog.cancel()
+    let owner = try #require(model.libraryAnalysisOwner)
+    let analysis = try #require(model.nativeMusic.analyses[owner])
+
+    for player in [model, control] {
+        player.pressPlay(deck: .a)
+        await player.flushTransportRequests()
+        try #require(player.playback.core.snapshot()?.a.phase == .playing)
+    }
+    try #require(analysis.isCancelled && model.libraryAnalysisOwner == nil)
+    try #require(provider.releases.count == 1)
     let watchdog = Task { @MainActor in
         do {
             try await Task.sleep(for: .seconds(3))
             provider.open(watchdog: true)
         } catch {}
     }
-    defer {
-        watchdog.cancel()
-        provider.open()
-    }
+    defer { watchdog.cancel() }
     model.loadNativeMusic(provider.items[1], deck: .b)
     await model.flushWrites()
     #expect(!provider.releasedByWatchdog)
+    #expect(provider.releases.count == 1)
     for _ in 0..<20 { await Task.yield() }
     #expect(provider.backgroundPreparations == 1)
     let track = try #require(model.preparedTrack(for: provider.items[1]))
     #expect(model.loaded[.b] == track.id)
+    #expect(model.playback.core.snapshot()?.b.phase == .ready)
     let actual = model.playback.core.renderOffline(frames: 4096)
     let expected = control.playback.core.renderOffline(frames: 4096)
+    #expect(expected.left.contains { $0 != 0 })
     #expect(actual.left == expected.left)
     #expect(actual.right == expected.right)
     model.nativeMusic.wanted = false
