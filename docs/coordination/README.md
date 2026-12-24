@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, complete waveform strip reuse.** The trial avoided a 6.7 MiB index rebuild when all strips were ready. The slowest repeat full waveform arrived sooner in all six comparisons. Both held-reply rechecks delayed the first cue and increased the first display gap. We archived the trial. All 48 private loads kept the playing deck sample-exact. [R1538](r1538-complete-waveform-strips.md)
+
 **24 December, Load guard phase read.** The guard reads one phase from the published transport snapshot bank. The Swift probe measured 3–4 ns for that read and 1.69–7.11 µs for the full path. All 48 private loads kept peer audio exact. The early cue limit remains open. [R1537](r1537-load-phase-read.md)
 
 **24 December, same-build replay.** On the same executable, the first immediate cue differed by up to 16.11 ms and the first full waveform by 19.14 ms. All 32 held cues changed the signal before Music released the source. All 64 loads kept peer audio exact. [R1536](r1536-replay-repeatability.md)
