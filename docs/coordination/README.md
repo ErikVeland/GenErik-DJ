@@ -1,6 +1,8 @@
 # Current work
 
-**24 December, cover-origin load choice (R1538-cover).** Erik reproduced a rejected load on build 429 after opening the browser from that deck’s cover. Remove the separate cover-destination restriction. Preserve the tapped reference, suggestion target, and real playing/queued-deck protection. Regression covers every A/B cover and stopped target combination; physical acceptance is pending.
+**24 December, manual analysis Resume (R1539-resume).** Build 431 reported no visible response while deck preparation ran. Its Resume handler returned requested even when the startup guard rejected it. Add visible wait reasons and a single cancellable retry, preserving the playback, power and thermal guards. Hide the idle iPad analysis row when the known download catalogue is fully deep analysed; restore it when new work appears.
+
+**24 December, cover-origin load choice (R1538-cover).** Erik reproduced a rejected load on build 429 after opening the browser from that deck’s cover. Remove the separate cover-destination restriction. Preserve the tapped reference, suggestion target, and real playing/queued-deck protection. Seven focused offline cases passed (all four cover and stopped target combinations, both playing deck orders and queued-start protection). Physical acceptance is pending.
 
 **24 December, browser dismissal before Music replies.** The expanded browser shortened the slowest repeat cue by 7.26 to 15.18 ms in both unprofiled comparisons. With the browser partly open, the trace found more deck content work before layout and more Core Animation commit samples after it. All 32 private loads kept the playing deck sample-exact. [R1539](r1539-held-dismissal-layout-profile.md)
 

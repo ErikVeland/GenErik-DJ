@@ -1691,6 +1691,13 @@ extension ReplicaView {
     @Binding var traktorImportPresented: Bool
     @State private var settingsPresented = false
     @State private var pendingImport: SettingsImport?
+    #if os(iOS)
+        @State private var savedAnalysisCoverage: LibraryAnalysisCoverage?
+        private var analysisCoverageKey: String? {
+            guard UIDevice.current.userInterfaceIdiom == .pad, !model.storeAccess.hasActivePerformance else { return nil }
+            return "\(model.library.revision):\(model.musicLibraryCatalogVersion)"
+        }
+    #endif
     private enum SettingsImport { case audio, collection }
     let isFrontScreen: Bool
     let frontInsets: EdgeInsets
@@ -1715,8 +1722,11 @@ extension ReplicaView {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }.frame(height: 60)
             #if os(iOS)
-            let showsSavedCounts = UIDevice.current.userInterfaceIdiom == .pad && !model.storeAccess.hasActivePerformance
-            let showsResume = UIDevice.current.userInterfaceIdiom == .pad && model.libraryAnalysisCanResume
+            let isPad = UIDevice.current.userInterfaceIdiom == .pad
+            let needsSavedCounts = savedAnalysisCoverage?.isComplete != true
+            let showsSavedCounts = isPad && !model.storeAccess.hasActivePerformance
+                && (needsSavedCounts || model.analysisIsRunning)
+            let showsResume = isPad && needsSavedCounts && model.libraryAnalysisCanResume
             let showsAnalysisProgress = model.analysisProgress != nil &&
                 (UIDevice.current.userInterfaceIdiom != .pad || model.analysisProgress?.isLibraryAnalysis != true)
             #else
@@ -1728,7 +1738,7 @@ extension ReplicaView {
                 HStack(spacing: 12) {
                     if let progress = model.preparationImport { PreparationImportPill(progress: progress) }
                     #if os(iOS)
-                    if showsSavedCounts { IPadLibraryAnalysisSummary(model: model) }
+                    if showsSavedCounts { IPadLibraryAnalysisSummary(model: model, counts: savedAnalysisCoverage) }
                     #endif
                     if showsAnalysisProgress, let progress = model.analysisProgress {
                         PreparationImportPill(progress: progress)
@@ -1740,9 +1750,21 @@ extension ReplicaView {
                         LibraryAnalysisResumeControl(model: model)
                     }
                     Spacer(minLength: 0)
-                }.padding(.horizontal, horizontalInset).frame(height: showsResume ? 36 : 24).clipped()
+                }.padding(.horizontal, horizontalInset).frame(height: showsResume ? 44 : 24).clipped()
             }
-        }.background(
+        }
+        #if os(iOS)
+            .task(id: analysisCoverageKey) {
+                guard analysisCoverageKey != nil else { return }
+                let source = model.libraryReadSource()
+                let catalog = model.musicLibraryCatalog
+                let updated = await model.nativeMusic.projection.run {
+                    source.withValue { LibraryAnalysisCoverage($0.tracks, catalog: catalog) }
+                }
+                if !Task.isCancelled { savedAnalysisCoverage = updated }
+            }
+        #endif
+        .background(
             LinearGradient(
                 colors: [PerformancePalette.raised, PerformancePalette.frame], startPoint: .top, endPoint: .bottom))
         .sheet(isPresented: $settingsPresented, onDismiss: {

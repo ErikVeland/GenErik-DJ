@@ -36,7 +36,7 @@ struct PreparationImportPill: View {
             Label("Resume", systemImage: "play.circle")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(PerformancePalette.cyan)
-                .padding(.horizontal, 5).frame(minHeight: 36)
+                .padding(.horizontal, 5).frame(minHeight: 44)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel("Resume library analysis")
@@ -122,6 +122,9 @@ struct LibraryAnalysisCoverage: Equatable, Sendable {
     var deep = 0
     var catalogueKnown: Bool
 
+    // Unknown catalogue coverage is not evidence that every download is ready.
+    var isComplete: Bool { catalogueKnown && missing == 0 && deep == analysed }
+
     nonisolated init(_ tracks: [Track], catalog: MusicLibraryCatalog?) {
         catalogueKnown = catalog != nil
         let entries: [Track?]
@@ -147,7 +150,7 @@ struct LibraryAnalysisCoverage: Equatable, Sendable {
 #if os(iOS)
 @MainActor struct IPadLibraryAnalysisSummary: View {
     let model: ReplicaModel
-    @State private var counts: LibraryAnalysisCoverage?
+    let counts: LibraryAnalysisCoverage?
 
     private var progressText: String? {
         if let progress = model.analysisProgress, progress.isLibraryAnalysis {
@@ -180,7 +183,9 @@ struct LibraryAnalysisCoverage: Equatable, Sendable {
             }.fixedSize(horizontal: true, vertical: false)
             HStack(spacing: 8) {
                 Text(coverageText).fixedSize(horizontal: true, vertical: false)
-                if let progress = model.analysisProgress, progress.isLibraryAnalysis, progress.total > 0 {
+                if let progressText, model.analysisProgress?.message != nil || model.analysisProgress?.total == 0 {
+                    Text(progressText).lineLimit(1).foregroundStyle(.secondary).layoutPriority(1)
+                } else if let progress = model.analysisProgress, progress.isLibraryAnalysis, progress.total > 0 {
                     Text("\(progress.done)/\(progress.total)").foregroundStyle(.secondary)
                     ProgressView(value: progress.fraction).progressViewStyle(.linear).frame(width: 40)
                 } else if let progressText {
@@ -189,23 +194,20 @@ struct LibraryAnalysisCoverage: Equatable, Sendable {
             }
             HStack(spacing: 6) {
                 if let counts { Text("\(counts.analysed)/\(counts.analysed + counts.missing) · \(counts.deep) deep") }
-                if let progress = model.analysisProgress, progress.isLibraryAnalysis, progress.total > 0 {
+                if let progressText, model.analysisProgress?.message != nil || model.analysisProgress?.total == 0 {
+                    Text(progressText).lineLimit(1).foregroundStyle(.secondary).layoutPriority(1)
+                } else if let progress = model.analysisProgress, progress.isLibraryAnalysis, progress.total > 0 {
                     Text("\(progress.done)/\(progress.total)").foregroundStyle(.secondary)
                     ProgressView(value: progress.fraction).progressViewStyle(.linear).frame(width: 26)
+                } else if let progressText {
+                    Text(progressText).lineLimit(1).foregroundStyle(.secondary)
                 }
             }
         }
         .font(.caption.monospacedDigit())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([coverageText, progressText].compactMap { $0 }.joined(separator: ". "))
-        .task(id: "\(model.library.revision):\(model.musicLibraryCatalogVersion)") {
-            let source = model.libraryReadSource()
-            let catalog = model.musicLibraryCatalog
-            let updated = await model.nativeMusic.projection.run {
-                source.withValue { LibraryAnalysisCoverage($0.tracks, catalog: catalog) }
-            }
-            if !Task.isCancelled { counts = updated }
-        }
+
     }
 }
 #endif

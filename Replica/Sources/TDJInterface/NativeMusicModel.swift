@@ -3,6 +3,7 @@ import TDJCore
 
 @MainActor final class NativeMusicSessionState {
     var startupCloudRetry: Task<Void, Never>?
+    var manualResumeRetry: Task<Void, Never>?
     var checkedStartupCloud = false
     var wanted = false
     var deferredDeepTracks = Set<String>()
@@ -184,6 +185,7 @@ extension ReplicaModel {
     }
 
     func requestLibraryAnalysisResume(confirmEndPerformance: Bool = false) -> LibraryAnalysisResumeResult {
+        logAnalysis("Library analysis Resume tapped. Confirmed performance end: \(confirmEndPerformance).")
         if storeAccess.hasActivePerformance {
             guard confirmEndPerformance else { return .needsEndConfirmation }
             guard canEndPerformance else { return .waitingForStoppedDecks }
@@ -191,8 +193,64 @@ extension ReplicaModel {
             guard !storeAccess.hasActivePerformance else { return .waitingForStoppedDecks }
         }
         guard libraryAnalysisPlaybackIsIdle else { return .waitingForStoppedDecks }
-        startNativeMusicAnalysis()
+        // An automatic start may already have begun during End Performance.
+        guard libraryAnalysisOwner == nil, libraryAnalysisNeedsWork else { return .requested }
+        requestManualLibraryAnalysisStart()
         return .requested
+    }
+
+    private func publishManualResumeWaiting(_ message: String) {
+        let prior = analysisProgress?.isLibraryAnalysis == true ? analysisProgress : nil
+        let progress = PreparationImportProgress(done: prior?.done ?? 0, total: prior?.total ?? 0,
+            message: message, title: "Library analysis", isLibraryAnalysis: true)
+        if progress != analysisProgress {
+            analysisProgress = progress
+            if prior?.message != message { logAnalysis("Library analysis Resume: \(message)") }
+        }
+    }
+
+    private var manualResumeWaitReason: String {
+        let state = nativeMusic
+        if state.waitingForStructure != nil, let message = state.conditions.pauseMessage { return message }
+        if !state.loadOwners.isEmpty || !preparingPlayback.isEmpty { return "Waiting for deck load to finish." }
+        if deckAnalysisIsRunning || !structureAnalyzing.isEmpty { return "Waiting for deck analysis to finish." }
+        if macSourceTransferActive { return "Waiting for Mac analysis transfer." }
+        if importing || musicLibraryRefreshing { return "Waiting for library refresh." }
+        if musicLibraryCatalog == nil && musicLibraryError == nil { return "Waiting for the Music catalogue." }
+        if cloudBusy && !cloudSyncIsAutomatic { return "Waiting for cloud sync to finish." }
+        #if os(iOS) && !targetEnvironment(simulator)
+            if !state.checkedStartupCloud { return "Checking saved cloud analysis first." }
+        #endif
+        if !state.analyses.isEmpty { return "Waiting for the previous analysis task to stop." }
+        return "Preparing the analysis queue."
+    }
+
+    private func requestManualLibraryAnalysisStart() {
+        let state = nativeMusic
+        publishManualResumeWaiting(manualResumeWaitReason)
+        startNativeMusicAnalysis()
+        guard libraryAnalysisOwner == nil, libraryAnalysisNeedsWork,
+            state.manualResumeRetry == nil else { return }
+        // Resume is a queued request, not a silent one-shot attempt. Do not compete with playback.
+        state.manualResumeRetry = Task { [weak self] in
+            defer { self?.nativeMusic.manualResumeRetry = nil }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self, !self.nativeMusic.closed, !self.nativeMusic.backgrounded,
+                    self.libraryAnalysisOwner == nil, self.libraryAnalysisNeedsWork,
+                    self.libraryAnalysisPlaybackIsIdle else { return }
+                self.publishManualResumeWaiting(self.manualResumeWaitReason)
+                if self.manualResumeWaitReason == "Waiting for the Music catalogue." {
+                    await self.openNativeMusicLibrary()
+                } else {
+                    self.startNativeMusicAnalysis()
+                }
+                if self.nativeMusic.waitingForStructure != nil && self.nativeMusic.conditions.pauseMessage != nil {
+                    // The existing power and thermal observer restarts the queue when conditions recover.
+                    return
+                }
+            }
+        }
     }
 
     func setLibraryAnalysisBackgrounded(_ backgrounded: Bool) {
@@ -343,6 +401,7 @@ extension ReplicaModel {
             includeDeep: AnalysisExecution.supportsAcceleration && !state.backgrounded)
         state.resumeAnalysis(catalogVersion: version)
         libraryAnalysisOwner = token
+        analysisProgress = .init(done: 0, total: 0, title: "Preparing the analysis queue…", isLibraryAnalysis: true)
         state.analysisChecked = 0
         state.analysisTotal = 0
         if state.analysisWorkFraction >= 0.032 {
@@ -1242,6 +1301,8 @@ extension ReplicaModel {
     func beginNativeMusicShutdown() {
         nativeMusic.closed = true
         nativeMusic.wanted = false
+        nativeMusic.manualResumeRetry?.cancel()
+        nativeMusic.manualResumeRetry = nil
         cancelNativeMusicAnalysis()
         cancelPendingNativeMusicLoads()
     }

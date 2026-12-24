@@ -478,3 +478,53 @@ func nativeDeckRecallLoadsFromCachedCatalogueWhileRefreshWaits(hasCachedEvents: 
     #expect(!model.storeAccess.hasActivePerformance)
     await model.finishForShutdown()
 }
+
+
+@Test @MainActor func libraryResumeShowsWaitAndRetriesWhenRefreshReleases() async throws {
+    let (model, _, root) = try musicWorkflow()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.musicLibraryCatalog = .init(items: [], playlists: [])
+    model.nativeMusic.wanted = true
+    model.musicLibraryRefreshing = true
+    #expect(model.requestLibraryAnalysisResume() == .requested)
+    #expect(model.analysisProgress?.message == "Waiting for library refresh.")
+    #expect(model.libraryAnalysisOwner == nil)
+    let retry = try #require(model.nativeMusic.manualResumeRetry)
+    model.musicLibraryRefreshing = false
+    await retry.value
+    for task in Array(model.nativeMusic.analyses.values) { await task.value }
+    #expect(model.nativeMusic.finishedAnalysis != nil)
+    #expect(model.analysisProgress == nil)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func libraryResumeQueuedTaskNeverStartsDuringPerformance() async throws {
+    let (model, _, root) = try musicWorkflow()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.musicLibraryCatalog = .init(items: [], playlists: [])
+    model.nativeMusic.wanted = true
+    model.musicLibraryRefreshing = true
+    #expect(model.requestLibraryAnalysisResume() == .requested)
+    let retry = try #require(model.nativeMusic.manualResumeRetry)
+    model.storeAccess.beginPerformance()
+    model.musicLibraryRefreshing = false
+    await retry.value
+    #expect(model.nativeMusic.manualResumeRetry == nil)
+    #expect(model.libraryAnalysisOwner == nil)
+    #expect(model.storeAccess.hasActivePerformance)
+    await model.finishForShutdown()
+}
+
+@Test func completeAnalysisCoverageRequiresKnownCatalogueAndDeepAnalysis() {
+    var coverage = LibraryAnalysisCoverage([], catalog: nil)
+    #expect(!coverage.isComplete)
+    coverage.catalogueKnown = true
+    coverage.analysed = 2
+    coverage.deep = 1
+    #expect(!coverage.isComplete)
+    coverage.deep = 2
+    coverage.missing = 1
+    #expect(!coverage.isComplete)
+    coverage.missing = 0
+    #expect(coverage.isComplete)
+}
