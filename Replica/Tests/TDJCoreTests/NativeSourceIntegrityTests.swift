@@ -190,8 +190,8 @@ private func musicExportReusesOnlyAnExactCompleteSavedWaveform(match: SavedExpor
     }
 }
 
-@Test(arguments: [true, false])
-func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Bool) async throws {
+@Test(arguments: [true, false], [true, false])
+func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Bool, largeJournal: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorkspaceStore(root: root)
@@ -225,6 +225,7 @@ func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Boo
     var library = LibrarySnapshot()
     library.tracks = [previous, prepared]
     let saved = try store.save(library)
+    let baseFile = try Data(contentsOf: store.libraryURL)
 
     var performance = PerformancePreparation()
     performance.cues[previous.id] = [1: PerformanceCue(frame: 480)]
@@ -234,6 +235,17 @@ func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Boo
     let item = MusicLibraryItem(source: source, title: prepared.title, artist: "", duration: exact.duration,
                                 assetURL: export, availability: .available)
     let service = try LibraryService(store: store)
+    let session = UUID()
+    let previousLoad = PerformanceEvent(
+        sessionID: session, kind: .load, timestamp: Date(), fromTrackID: nil, toTrackID: previous.id)
+    let beforeRelink = try await service.record(previousLoad)
+    if largeJournal {
+        let journal = root.appendingPathComponent(".pending-history-v1.json")
+        var history = try Data(contentsOf: journal)
+        history.append(Data(repeating: 0x20, count: 1024 * 1024))
+        try history.write(to: journal)
+    }
+
     let measurement = AnalysisMeasurement(runID: "test", jobID: "relinkExport", pass: "load", duration: exact.duration)
     let result = try await AnalysisMeasurement.$current.withValue(measurement) {
         try await service.analyzeNativeMusicForPlayback(
@@ -246,15 +258,27 @@ func verifiedMusicExportRelinksOnlyToAnExactPreparedRecording(matchingClock: Boo
 
     let reopened = try store.load(includeWaveforms: false)
     let chosenID = matchingClock ? prepared.id : previous.id
+    let journalRelink = matchingClock && !largeJournal
+    let expectedUpdates = (matchingClock ? 1 : 0) + (journalRelink ? 1 : 0)
+    #expect(reopened.revision == beforeRelink.revision + expectedUpdates)
+    #expect((try Data(contentsOf: store.libraryURL) == baseFile) == !(matchingClock && largeJournal))
+    #expect(reopened == result.snapshot)
+    #expect(reopened.events == [previousLoad])
     #expect(result.snapshot.track(for: source)?.id == chosenID)
     #expect(reopened.track(for: source)?.id == chosenID)
     #expect(reopened.tracks.count == 2)
+    #expect(reopened.tracks.filter { $0.musicLibrarySources?.contains(source) == true }.count == 1)
     #expect(reopened.track(for: retainedSource)?.analysis == saved.track(id: previous.id)?.analysis)
     #expect(reopened.track(for: retainedSource)?.preparation == previous.preparation)
     #expect(reopened.track(for: preparedSource)?.analysis == saved.track(id: prepared.id)?.analysis)
     #expect(reopened.track(for: preparedSource)?.preparation == prepared.preparation)
     #expect(try PerformancePreparation.load(from: performanceURL).cues == performance.cues)
     #expect(result.verifiedExport?.matches(exact, at: export) == true)
+    let nextLoad = PerformanceEvent(
+        sessionID: session, kind: .load, timestamp: Date(), fromTrackID: previous.id, toTrackID: chosenID)
+    let recorded = try await service.record(nextLoad)
+    #expect(recorded.events == [previousLoad, nextLoad])
+    #expect(try store.load(includeWaveforms: false) == recorded)
 }
 
 @Test func structurePCMRequiresTheExactAudioSource() async throws {

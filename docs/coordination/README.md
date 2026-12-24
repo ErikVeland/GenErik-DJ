@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, journalled Music relinks.** The app saves both recording links together without rewriting the library when the journal has room. The private mix reached Ready 2.13 to 2.23 seconds sooner across both run orders. The waveform, saved edits and playing deck stayed exact. [R1592](r1592-journal-music-relinks.md)
+
 **24 December, exact export relinking.** A Music entry with an old registration now loads the verified recording that already matches its export. The private replay reopened all 388,437 bins with no waveform decode. Both recordings kept their edits, and the playing deck stayed sample-exact. [R1591](r1591-exact-export-source-owner.md)
 
 **24 December, exact export waveform repair.** A Music alias load now saves the waveform it already decoded when an exact match has a missing or damaged file. Both private cases reopened all 388,437 bins. The damaged-cache replay mounted the full waveform and kept the playing deck sample-exact. [R1590](r1590-exact-export-waveform-repair.md)

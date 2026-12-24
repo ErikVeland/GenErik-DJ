@@ -576,7 +576,7 @@ public actor LibraryService {
             var changed = library
             changed.replaceTrack(at: index, with: completed)
             changed.revision += 1
-            if let saved = try await commitPreparedChanges(changed, trackUpdate: (index, completed),
+            if let saved = try await commitPreparedChanges(changed, trackUpdates: [(index, completed)],
                                                            workGate: workGate, prepare: prepare) {
                 return saved
             }
@@ -584,7 +584,7 @@ public actor LibraryService {
     }
 
     private func commitPreparedChanges(
-        _ changed: LibrarySnapshot, trackUpdate: (index: Int, track: Track)?, workGate: PerformanceWorkGate?,
+        _ changed: LibrarySnapshot, trackUpdates: [(index: Int, track: Track)], workGate: PerformanceWorkGate?,
         prepare: TrackSavePreparation = { try await $0() }
     ) async throws -> LibrarySnapshot? {
         func libraryFileNumber() throws -> UInt64? {
@@ -619,12 +619,14 @@ public actor LibraryService {
                     try checkPlayback()
                 }
                 var snapshot = changed
-                if useJournal, let trackUpdate {
+                if useJournal, !trackUpdates.isEmpty {
                     let tracks = try self.compactPlaybackRegistrations(
-                        in: &snapshot, registrations: staged + [trackUpdate], checkWorkAllowed: checkSave)
+                        in: &snapshot, registrations: staged + trackUpdates, checkWorkAllowed: checkSave)
                     try checkSave()
                     let data = try store.preparePlaybackChanges(history, after: base, registrations: tracks, event: nil)
                     if data.count <= Self.trackJournalLimit {
+                        // Journal replay advances one revision for each track update.
+                        snapshot.revision += trackUpdates.count - 1
                         return .journal(snapshot.preparingTrackLookup(), data)
                     }
                 }
@@ -872,7 +874,7 @@ public actor LibraryService {
         changed.tracks.append(track)
         changed.revision += 1
         return try await saveAnalysisChanges(
-            changed, trackUpdate: previousOwner == nil ? (index, track) : nil,
+            changed, trackUpdates: previousOwner == nil ? [(index, track)] : [],
             loadingNativePlayback: loadingNativePlayback, workGate: workGate)
     }
 
@@ -967,9 +969,11 @@ public actor LibraryService {
         if track == library.tracks[index] && previousOwner == nil { return library }
         changed.replaceTrack(at: index, with: track)
         changed.revision += 1
+        var updates: [(index: Int, track: Track)] = []
+        if let previousOwner { updates.append((previousOwner, changed.tracks[previousOwner])) }
+        updates.append((index, track))
         return try await saveAnalysisChanges(
-            changed, trackUpdate: previousOwner == nil ? (index, track) : nil,
-            loadingNativePlayback: loadingNativePlayback, workGate: workGate)
+            changed, trackUpdates: updates, loadingNativePlayback: loadingNativePlayback, workGate: workGate)
     }
 
     public func reanalyze(
@@ -1002,20 +1006,20 @@ public actor LibraryService {
         try applyAnalysis(analysis, to: &track)
         changed.replaceTrack(at: index, with: track)
         changed.revision += 1
-        guard let saved = try await saveAnalysisChanges(changed, trackUpdate: (index, track), workGate: workGate)
+        guard let saved = try await saveAnalysisChanges(changed, trackUpdates: [(index, track)], workGate: workGate)
         else { throw CancellationError() }
         return saved
     }
 
     private func saveAnalysisChanges(
-        _ changed: LibrarySnapshot, trackUpdate: (index: Int, track: Track)?,
+        _ changed: LibrarySnapshot, trackUpdates: [(index: Int, track: Track)],
         loadingNativePlayback: Bool = false, workGate: PerformanceWorkGate?
     ) async throws -> LibrarySnapshot? {
         if workGate == nil && !loadingNativePlayback {
             library = try store.save(changed)
             return library
         }
-        return try await commitPreparedChanges(changed, trackUpdate: trackUpdate, workGate: workGate)
+        return try await commitPreparedChanges(changed, trackUpdates: trackUpdates, workGate: workGate)
     }
 
     private func applyAnalysis(_ incoming: AudioAnalysis, to track: inout Track) throws {
