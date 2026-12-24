@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, dock bevel textures.** The mounted paint differs by at most three 8-bit colour steps. Textures shortened the first post-layout cue wait in all four timed comparisons. The slowest repeat waveform took longer in all three immediate-reply comparisons, so the trial is archived. All 68 private loads kept the looping deck sample-exact. [R1552](r1552-dock-bevel-textures.md)
+
 **24 December, dock paint during browser dismissal.** Solid paint shortened the wait from layout return to the first cue handler by 1.24–2.18 ms in all four unprofiled comparisons. It removed the 52 sampled gradient-shading stacks after layout. The earlier SwiftUI graph work remained. All 56 private loads kept the looping deck sample-exact. [R1551](r1551-dock-paint-probe.md)
 
 **24 December, native catalogue scroll reports.** A mounted scroll burst reported the same final row 224 times. The trial reported it once. The slowest repeat cue took longer in all three immediate-reply comparisons, so the trial is archived. All 56 private loads kept the looping deck sample-exact. [R1550](r1550-native-catalogue-scroll.md)
