@@ -1,5 +1,7 @@
 # Current work
 
+**24 December, analysis coverage scan.** The same catalogue scan took 108 to 124 ms on the Mac background worker, down from 2.53 to 2.67 seconds. All 6,036 saved upgrade decisions and both coverage summaries agreed. [R1543](r1543-analysis-upgrade-eligibility.md)
+
 **24 December, fallback Music lookup isolation.** A lookup queued behind the real analysis coverage scan waited 2.35 to 2.68 seconds on Mac. On the separate worker it started within 0.085 ms in all 16 pairs. The private fallback reached Ready with analysis held and kept the looping deck sample-exact. All eight direct replays also kept the peer exact. [R1542](r1542-isolate-native-load-lookup.md)
 
 **24 December, manual analysis Resume (R1539-resume).** Build 431 reported no visible response while deck preparation ran. Its Resume handler returned requested even when the startup guard rejected it. Add visible wait reasons and a single cancellable retry, preserving the playback, power and thermal guards. Hide the idle iPad analysis row when the known download catalogue is fully deep analysed; restore it when new work appears. Build 432 installed and launched; all four focused ARM64 Release host regressions passed. Physical iPad acceptance remains open.

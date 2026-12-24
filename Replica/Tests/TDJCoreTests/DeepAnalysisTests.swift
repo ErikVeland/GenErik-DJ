@@ -114,6 +114,29 @@ private func emptyWindow(_ index: Int, _ start: Int) -> DeepPredictionWindow {
     #expect(!current.needsAnalysis(after: future))
 }
 
+@Test func analysisUpgradeHonoursMatchingProfilesAndMissingBenefit() throws {
+    let current = DeepAnalysisProfile.current
+    let analysis = try deepTestAnalysis()
+    let savedProfile = DeepAnalysisProfile(
+        generation: current.generation - 1, model: current.model, weightsSHA256: current.weightsSHA256,
+        conversion: current.conversion, preprocessing: current.preprocessing,
+        decisionPolicy: current.decisionPolicy, upgradeBenefit: "Earlier release.",
+        keyModelVersion: current.keyModelVersion, rhythmCalibrationVersion: current.rhythmCalibrationVersion)
+    let saved = DeepBeatAnalysis(
+        audio: .init(analysis), profile: savedProfile, coveredFrames: analysis.frameCount,
+        windowCount: BeatThisWindows.starts(frameCount: BeatThisWindows.frameCount(analysis)).count,
+        candidate: nil)
+    #expect(savedProfile != current)
+    #expect(!current.needsAnalysis(after: saved))
+
+    let noBenefit = DeepAnalysisProfile(
+        generation: current.generation, model: current.model, weightsSHA256: current.weightsSHA256,
+        conversion: current.conversion, preprocessing: current.preprocessing,
+        decisionPolicy: current.decisionPolicy + 1, upgradeBenefit: "")
+    #expect(!noBenefit.needsAnalysis(after: saved))
+    #expect(noBenefit.needsAnalysis(after: nil))
+}
+
 @Test func deepAdoptionPreservesManualPreparationAndRejectsConflictingEvidence() throws {
     var track = try syntheticTrack("a", bpm: 120)
     let candidate = DeepBeatCandidate(

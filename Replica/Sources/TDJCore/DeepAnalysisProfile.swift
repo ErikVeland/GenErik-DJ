@@ -52,6 +52,7 @@ public struct DeepAnalysisProfile: Codable, Equatable, Sendable {
 
     public func needsAnalysis(after result: DeepBeatAnalysis?) -> Bool {
         guard let result else { return true }
+        guard generation > result.profile.generation, !upgradeBenefit.isEmpty else { return false }
         if result.profile.id == id { return false }
         if generation == 7, decisionPolicy == 7,
             (result.profile.generation == 3 && result.profile.decisionPolicy == 3
@@ -64,7 +65,7 @@ public struct DeepAnalysisProfile: Codable, Equatable, Sendable {
             if result.hasStrongEvidence { return false }
             if result.profile.decisionPolicy == 4, result.candidate == nil { return false }
         }
-        return generation > result.profile.generation && !upgradeBenefit.isEmpty
+        return true
     }
 }
 
