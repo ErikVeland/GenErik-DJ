@@ -53,9 +53,11 @@ One separate expanded replay used the same executable with the layer inventory e
 
 The inventory test passed. It restored the saved waveform and preparation on all four loads and matched 1,054,720 peer stereo frames. `TestBuilds/r1623` retains the settings, layer bounds and test log. Use the separate Time Profiler runs for timing.
 
+The [R1624 debugger trace](r1624-browser-layout-owners.md) captured native playlist row attachment and a SwiftUI root update asking for the second layout. The normal playlist replay reproduced both layouts before Cue. The expanded Songs runs had one layout with either list, so use the actual playlist row gesture to study the extra pass.
+
 ## Next check
 
-1. Check the inputs of the five small drawing layers that kept their bounds across both layouts. Identify which state change triggers the second layout and whether it repeats work. Keep the wait before and after first layout as separate measurements.
+1. Check whether the retained playlist reattaches the same row during dismissal. Keep the viewport and row selection fixed in the comparison. Measure the wait before and after first layout separately.
 2. When a trace identifies avoidable work, check that the change removes it. Compare both browser heights on the mounted R1235 replay. Use immediate and held Music replies, both run orders and the same audio buffer. Check the first load and slowest repeat for cue response, the longest display interval, full waveform and transport commit. Require repeatable gains, exact peer audio and preservation of the saved preparation. Keep the 16.67 ms limit.
 
 At `dae51a0c`, all eight ordinary mounted loads restored the saved waveform, 168 sections and eight cues. The peer matched all captured frames. The early cue took 31.13 to 47.31 ms, over the limit in all eight loads. The reported 13-second freeze still lacks a matching trace. The physical A10X comparison with TDJ1 and the eight-hour set remain open. [R1599](r1599-same-clock-export-check.md) · [R1235](r1235-mix-handoff.md)

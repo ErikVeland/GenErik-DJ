@@ -1,6 +1,6 @@
 # Current work
 
-**Browser performance.** Keep the playlist dismissal and exact waveform paths that reduced work. All eight saved Time Profiler loads reached a second layout before Cue ran, even with the browser fully expanded. Identify the cause of that layout before changing the handoff. [Load baseline and trial evidence](r1600-verified-load-work.md) · [R1614](r1614-browser-profile-baseline.md)
+**Browser performance.** The retained Mac playlist table requested another layout as it attached a row during dismissal. The SwiftUI root also requested layout. The Songs comparison had one layout before Cue with either list. Keep the verified playlist dismissal and exact waveform paths. [R1624](r1624-browser-layout-owners.md) · [Load comparison criteria](r1600-verified-load-work.md)
 
 **25 December, shared rhythm and section recovery.** The private offline replay saved three ready arrangements when the rhythm write failed. It kept the dependent reply and recovered all four arrangements after the workspace became writable. [R1622](r1622-independent-rhythm-and-section-saves.md)
 
