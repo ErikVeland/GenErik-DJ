@@ -906,8 +906,7 @@ extension FrontBrowserView {
     }
 
     private var coverLoadButtons: [DeckID] {
-        if model.coverSuggestionReference != nil, let deck = model.suggestionDestination { return [deck] }
-        return fourDecks ? [destinationDeck ?? .a] : DeckID.primary
+        [loadPair.upper, loadPair.lower]
     }
 
     fileprivate var selectedSongShelf: some View {
@@ -921,13 +920,12 @@ extension FrontBrowserView {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(coverLoadButtons, id: \.self) { deck in
                         Button {
-                            guard model.allowsCoverSuggestionLoad(on: deck) else { return }
                             model.loadLibraryEntry(entry, deck: deck, revealImmediately: true)
                         } label: {
                             Text("Load \(deck.rawValue.uppercased())").font(.caption.weight(.bold)).frame(
                                 minWidth: 60, minHeight: 44
                             ).bevelPanel(cornerRadius: 4)
-                        }.disabled(!entry.canLoad || !model.libraryDeckCanLoad(deck) || !model.allowsCoverSuggestionLoad(on: deck)).protectsFrontDeckSwipe().accessibilityLabel(
+                        }.disabled(!entry.canLoad || !model.libraryDeckCanLoad(deck)).protectsFrontDeckSwipe().accessibilityLabel(
                             "Load \(entry.title) on deck \(deck.rawValue.uppercased())")
                     }
                     Menu {

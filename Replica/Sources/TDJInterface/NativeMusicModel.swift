@@ -134,10 +134,6 @@ extension ReplicaModel {
                 logAnalysis("Browser load input: deck \(deck.rawValue.uppercased()), \(entry.title), available \(entry.canLoad), display \(controlDisplay[deck].phase), transport \(String(describing: playback.core.deckPhase(deck))).")
             }
         #endif
-        guard !browserVisible || allowsCoverSuggestionLoad(on: deck) else {
-            status = "Choose the idle deck for these recommendations."
-            return
-        }
         if !libraryDeckCanLoad(deck) {
             status = "Deck \(deck.rawValue.uppercased()) is playing. Loading is limited to off-air decks."
             return

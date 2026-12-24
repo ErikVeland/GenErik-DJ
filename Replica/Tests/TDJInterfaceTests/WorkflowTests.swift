@@ -424,6 +424,11 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     try #require(before.b.phase == .queued && before.b.targetBeat != nil)
 
     #expect(LoadDeckTargets().protectedLoadTarget(armedDirection: .b) { before[$0].phase } == .b)
+    model.showSuggestions(fromCover: .a)
+    model.loadLibraryEntry(LibraryBrowserEntry(track: replacement), deck: .b, revealImmediately: true)
+    #expect(model.status == "Deck B is playing. Loading is limited to off-air decks.")
+    #expect(model.loaded[.b] == current.id)
+    #expect(model.playback.core.snapshot()?.b.phase == .queued)
     model.load(trackID: replacement.id, deck: .b)
     await model.flushWrites()
     #expect(model.status == TransportError.protectedDeck.localizedDescription)
@@ -474,12 +479,10 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     model.showSuggestions(fromCover: idle)
     #expect(model.suggestionDestination == idle)
     #expect(model.recommendationSeedDeck(destination: idle) == idle)
-    #expect(model.allowsCoverSuggestionLoad(on: idle))
-    #expect(!model.allowsCoverSuggestionLoad(on: playing))
+    #expect(model.libraryDeckCanLoad(idle) && !model.libraryDeckCanLoad(playing))
     #expect(model.loaded[playing] == first.id && model.loaded[idle] == second.id)
     model.clearCoverSuggestionLoadScope()
     #expect(model.coverSuggestionReference == nil && model.suggestionDestination == nil)
-    #expect(model.allowsCoverSuggestionLoad(on: idle) && model.allowsCoverSuggestionLoad(on: playing))
     #expect(model.libraryDeckCanLoad(idle) && !model.libraryDeckCanLoad(playing))
 
     model.showSuggestions(fromCover: playing)
@@ -487,10 +490,10 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     model.pressPlay(deck: idle)
     _ = model.playback.core.renderOffline(frames: 512)
     #expect(model.playback.core.snapshot()?[idle].phase.active == true)
-    #expect(!model.allowsCoverSuggestionLoad(on: idle))
+    #expect(!model.libraryDeckCanLoad(idle))
     let entry = try #require(model.recommendationSeed(deck: playing))
     model.loadLibraryEntry(entry, deck: idle)
-    #expect(model.status == "Choose the idle deck for these recommendations.")
+    #expect(model.status == "Deck \(idle.rawValue.uppercased()) is playing. Loading is limited to off-air decks.")
     #expect(model.loaded[idle] == second.id)
 
     model.showSuggestions(fromCover: idle)
@@ -498,8 +501,38 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     #expect(model.suggestionDestination == nil && model.coverSuggestionReference == nil)
     #expect(model.loaded[playing] == first.id && model.loaded[idle] == second.id)
     model.showLibrary()
-    #expect(model.allowsCoverSuggestionLoad(on: playing))
     await model.flushWrites()
+}
+
+@Test(arguments: DeckID.primary, DeckID.primary)
+@MainActor func coverRecommendationsCanLoadEitherStoppedDeck(cover: DeckID, target: DeckID) async throws {
+    let (model, root) = try await makeModel()
+    defer {
+        model.stopAudio()
+        try? FileManager.default.removeItem(at: root)
+    }
+    let reference = try #require(model.library.tracks.first)
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    await model.importFiles([base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-b-128.wav")])
+    let replacement = try #require(model.library.tracks.first { $0.id != reference.id })
+    model.load(trackID: reference.id, deck: .a)
+    model.load(trackID: reference.id, deck: .b)
+    await model.flushWrites()
+    let peerGeneration = model.playback.core.snapshot()?[target.opposite].generation
+    model.showSuggestions(fromCover: cover)
+    #expect(model.suggestionDestination == cover.opposite)
+    #expect(model.recommendationSeedDeck(destination: cover.opposite) == cover)
+    #expect(model.libraryDeckCanLoad(.a) && model.libraryDeckCanLoad(.b))
+
+    let entry = LibraryBrowserEntry(track: replacement)
+    model.selectedTrackID = entry.id
+    model.loadLibraryEntry(entry, deck: target, revealImmediately: true)
+    await model.flushWrites()
+    #expect(model.loaded[target] == replacement.id)
+    #expect(model.loaded[target.opposite] == reference.id)
+    #expect(model.playback.core.snapshot()?[target.opposite].generation == peerGeneration)
+    #expect(!model.browserVisible)
 }
 
 @Test @MainActor func selectionAndArtworkUsePerformerPolicyWithoutLoading() async throws {
