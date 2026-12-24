@@ -6,11 +6,15 @@ import TDJCore
     var manualResumeRetry: Task<Void, Never>?
     var checkedStartupCloud = false
     var wanted = false
+    // Successful exact checks, including definitive misses, are scoped to this run.
+    var checkedPoolIdentities = Set<String>()
+    var priorityPoolRetryAt = Date.distantPast
     var deferredDeepTracks = Set<String>()
     var deferredWaveformTracks = Set<String>()
     var activeTrackID: String?
     var closed = false
     var analysisCatalogVersion: UInt64?
+    var finishedWithDeepCapability: Bool?
     var finishedAnalysis: (catalogVersion: UInt64, libraryRevision: Int)?
     var backgrounded = false
     var conditions = LibraryAnalysisConditions.initial
@@ -37,6 +41,9 @@ import TDJCore
             completedAnalysisJobs.removeAll()
             matchedAnalysisJobs.removeAll()
             analysisReviews.removeAll()
+        }
+        if analysisCatalogVersion != catalogVersion {
+            checkedPoolIdentities.removeAll()
         }
         finishedAnalysis = nil
         analysisCatalogVersion = catalogVersion
@@ -213,7 +220,8 @@ extension ReplicaModel {
         return !state.closed && state.wanted
             && (state.finishedAnalysis?.catalogVersion != musicLibraryCatalogVersion
                 || state.finishedAnalysis?.libraryRevision != library.revision
-                || !state.deferredWaveformTracks.subtracting(Set(loaded.values)).isEmpty)
+                || !state.deferredWaveformTracks.subtracting(Set(loaded.values)).isEmpty
+                || !state.deferredDeepTracks.subtracting(Set(loaded.values)).isEmpty)
     }
 
     var libraryAnalysisCanResume: Bool {
@@ -295,7 +303,10 @@ extension ReplicaModel {
 
     func setLibraryAnalysisBackgrounded(_ backgrounded: Bool) {
         nativeMusic.backgrounded = backgrounded
-        if !backgrounded && AnalysisExecution.supportsAcceleration { nativeMusic.finishedAnalysis = nil }
+        if !backgrounded && AnalysisExecution.supportsAcceleration {
+            nativeMusic.finishedAnalysis = nil
+            nativeMusic.completedAnalysisJobs[.deep] = nil
+        }
         // Restart with CPU-only analysis when the app enters the background.
         if backgrounded {
             cancelNativeMusicAnalysis()
@@ -414,7 +425,9 @@ extension ReplicaModel {
             musicLibraryCatalog != nil || musicLibraryError != nil
         else { return }
         let version = musicLibraryCatalogVersion
+        let deepCapable = AnalysisExecution.supportsAcceleration && !state.backgrounded
         if let finished = state.finishedAnalysis, finished.catalogVersion == version,
+            state.finishedWithDeepCapability == deepCapable,
             finished.libraryRevision == library.revision,
             state.deferredDeepTracks.subtracting(Set(loaded.values)).isEmpty,
             state.deferredWaveformTracks.subtracting(Set(loaded.values)).isEmpty
@@ -438,7 +451,7 @@ extension ReplicaModel {
         let queue = NativeMusicAnalysisQueue(
             catalog: musicLibraryCatalog ?? .init(items: [], playlists: []), tracks: library.tracks,
             loaded: priorityTracks, mediaDirectory: store.mediaDirectory, worker: state.analysisProjection,
-            includeDeep: AnalysisExecution.supportsAcceleration && !state.backgrounded)
+            includeDeep: deepCapable)
         state.resumeAnalysis(catalogVersion: version)
         libraryAnalysisOwner = token
         analysisProgress = .init(done: 0, total: 0, title: "Preparing the analysis queue…", isLibraryAnalysis: true)
@@ -487,7 +500,7 @@ extension ReplicaModel {
             if count > 0 { logAnalysis("Analysis queue: \(count) songs") }
             if let mixes = batches.first(where: { $0.isMix }) {
                 logAnalysis(
-                    "Checking \(mixes.range.count) mixes over 19 minutes after shorter tracks, before structure analysis."
+                    "Checking \(mixes.range.count) mixes over 19 minutes after all ordinary-track analysis passes."
                 )
             }
             var matched = state.matchedAnalysisJobs
@@ -522,6 +535,18 @@ extension ReplicaModel {
                 analysisProgress = .init(
                     done: resumed, total: batchCount, title: title, isLibraryAnalysis: true)
                 if resumed > 0 { logAnalysis("Resuming \(title) at \(resumed) of \(batchCount).") }
+                // Existing local identities and newly registered identities can use exact shared
+                // results without ever opening their source for detailed analysis.
+                #if os(iOS) && !targetEnvironment(simulator)
+                    if useSavedSharedReply() {
+                        analysisProgress?.message = "Checking exact saved cloud results"
+                        let knownIDs = await queue.registeredTracks(for: batch, matched: matched)
+                        let registered = library.tracks.filter { knownIDs.contains($0.id) }
+                        await primeLibrarySharedAnalysis(registered, enabled: useSavedSharedReply)
+                        analysisProgress?.message = nil
+                    }
+                #endif
+                guard !Task.isCancelled, libraryAnalysisOwner == token else { break }
                 while let job = await queue.next() {
                     state.activeTrackID = matched[job.id] ?? job.trackID
                     defer { state.activeTrackID = nil }
@@ -555,6 +580,17 @@ extension ReplicaModel {
                             cached = preparedStructure != nil
                         }
                         if !cached {
+                            #if os(iOS) && !targetEnvironment(simulator)
+                                if pass == .structure, job.isMix, !AnalysisExecution.supportsAcceleration,
+                                    DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
+                                {
+                                    state.completedAnalysisJobs[pass, default: []].insert(job.id)
+                                    state.analysisChecked += 1
+                                    analysisProgress?.done = state.analysisChecked - passStart
+                                    state.backgroundRun?.report(state.analysisChecked, total)
+                                    continue
+                                }
+                            #endif
                             state.waitingForStructure = (version, library.revision)
                             analysisProgress?.message = message
                             stoppedEarly = true
@@ -622,6 +658,18 @@ extension ReplicaModel {
                                                     useCachedLibraryArrangement(arrangement, track: track,
                                                                                 source: preparedStructure.source)
                                                 } else {
+                                                    #if os(iOS) && !targetEnvironment(simulator)
+                                                        if job.isMix && !AnalysisExecution.supportsAcceleration
+                                                            && DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
+                                                        {
+                                                            if let cached = try await prepareSavedLibraryStructure(track, useSavedSharedReply: useSavedSharedReply) {
+                                                                useCachedLibraryArrangement(cached.cache, track: track, source: cached.source)
+                                                                return nil
+                                                            }
+                                                            outcome = "deferredUnsupported"
+                                                            return nil
+                                                        }
+                                                    #endif
                                                     arrangement = try await prepareLibraryStructure(
                                                         job, track: track, useSavedSharedReply: useSavedSharedReply)
                                                 }
@@ -686,6 +734,7 @@ extension ReplicaModel {
             guard !Task.isCancelled, libraryAnalysisOwner == token, !stoppedEarly else { return }
             state.waitingForStructure = nil
             state.finishedAnalysis = (version, library.revision)
+            state.finishedWithDeepCapability = deepCapable
             let currentTracks = Set(library.tracks.map(\.id))
             state.deferredDeepTracks.formIntersection(currentTracks)
             state.deferredWaveformTracks.formIntersection(currentTracks)

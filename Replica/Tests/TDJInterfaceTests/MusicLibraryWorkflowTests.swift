@@ -522,6 +522,10 @@ func nativeDeckRecallLoadsFromCachedCatalogueWhileRefreshWaits(hasCachedEvents: 
     coverage.analysed = 2
     coverage.deep = 1
     #expect(!coverage.isComplete)
+    #expect(coverage.deferredDeepCount == 1)
+    #expect(coverage.isCompleteForDevice(deepCapable: false, localWorkRemaining: false))
+    #expect(!coverage.isCompleteForDevice(deepCapable: true, localWorkRemaining: false))
+    #expect(!coverage.isCompleteForDevice(deepCapable: false, localWorkRemaining: true))
     coverage.deep = 2
     coverage.missing = 1
     #expect(!coverage.isComplete)

@@ -15,6 +15,8 @@ import SwiftUI
             }
         }
         .onChange(of: useSharedAnalysis) { _, enabled in
+            model.nativeMusic.checkedPoolIdentities.removeAll()
+            model.nativeMusic.priorityPoolRetryAt = .distantPast
             if enabled { model.sharedAnalysisRetryAt = .distantPast }
             else {
                 includeOtherDownloads = false
@@ -23,6 +25,8 @@ import SwiftUI
             }
         }
         .onChange(of: includeOtherDownloads) { _, _ in
+            model.nativeMusic.checkedPoolIdentities.removeAll()
+            model.nativeMusic.priorityPoolRetryAt = .distantPast
             model.sharedAnalysisPageTask?.cancel()
             if model.cloudSyncIsAutomatic { model.cancelCloudSyncForPlayback() }
             model.sharedAnalysisRetryAt = .distantPast

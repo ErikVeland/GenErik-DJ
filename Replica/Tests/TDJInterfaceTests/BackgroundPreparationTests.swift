@@ -235,7 +235,7 @@ func idleMatchingRestoresUnavailableNativeWaveforms(damaged: Bool) async throws 
     return (model, workspace)
 }
 
-@Test @MainActor func wholeLibraryMatchingCompletesBeforeAnyStructure() async throws {
+@Test @MainActor func shortLibraryFinishesStructureBeforeMixes() async throws {
     let short = clockItem("short-before-mix", duration: 16)
     let mix = MusicLibraryItem(
         source: .init(platform: .iosMusic, persistentID: "long-mix"), title: "Long mix", artist: "Fixture",
@@ -252,13 +252,9 @@ func idleMatchingRestoresUnavailableNativeWaveforms(damaged: Bool) async throws 
         #expect(model.analysisProgress?.total == 1)
         if item.id == mix.id {
             let prepared = try #require(model.preparedTrack(for: short))
-            if reads.count == 2 {
-                #expect(!FileManager.default.fileExists(atPath: model.arrangementURL(prepared.id).path))
-            } else {
-                let cache = try JSONDecoder().decode(
-                    ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(prepared.id)))
-                #expect(cache.automaticCues != nil)
-            }
+            let cache = try JSONDecoder().decode(
+                ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(prepared.id)))
+            #expect(cache.automaticCues != nil)
             #expect(model.analysisProgress?.title.hasPrefix("Mixes over 19 min · Pass ") == true)
         }
     }
@@ -271,11 +267,11 @@ func idleMatchingRestoresUnavailableNativeWaveforms(damaged: Bool) async throws 
     }
     let id = try #require(granted)
     #expect(await model.runBackgroundLibraryAnalysis(id))
-    #expect(reads == [short.id, mix.id, short.id, mix.id])
+    #expect(reads == [short.id, short.id, mix.id, mix.id])
     #expect(progress == [0, 1, 2, 3, 4])
     let attempts = try measuredAttempts(workspace)
-    #expect(attempts.map(\.jobID) == [short.id, mix.id, short.id, mix.id])
-    #expect(attempts.map(\.pass) == ["matching", "matching", "structure", "structure"])
+    #expect(attempts.map(\.jobID) == [short.id, short.id, mix.id, mix.id])
+    #expect(attempts.map(\.pass) == ["matching", "structure", "matching", "structure"])
     if let result = model.analysisProgress { #expect(result.done == 2 && result.total == 2) }
     provider.beforePreparation = nil
     model.endBackgroundLibraryAnalysis(id)

@@ -151,11 +151,19 @@ final class NativeMusicAnalysisQueue: Sendable {
         progress?(1)
         let split = sorted.firstIndex(where: \.isMix) ?? sorted.count
         let ranges = [0..<split, split..<sorted.count].filter { !$0.isEmpty }
-        return Pass.allCases.filter { $0 != .deep || includeDeep }.flatMap { pass in
-            ranges.map {
-                Batch(pass: pass, range: $0, isMix: $0.lowerBound == split, includesDeep: includeDeep)
+        return ranges.flatMap { range in
+            Pass.allCases.filter { $0 != .deep || includeDeep }.map { pass in
+                Batch(pass: pass, range: range, isMix: range.lowerBound == split, includesDeep: includeDeep)
             }
         }
+    }
+
+    /// Reconcile the exact registered identities before opening audio in this batch.
+    func registeredTracks(for batch: Batch, matched: [String: String]) async -> Set<String> {
+        await value.update { state in
+            Set(state.items[batch.range].filter { !state.completed.contains($0.id) }
+                .compactMap { matched[$0.id] ?? $0.trackID })
+        } ?? []
     }
 
     @discardableResult

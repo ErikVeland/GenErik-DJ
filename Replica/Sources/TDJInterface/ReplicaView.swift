@@ -1735,7 +1735,9 @@ extension ReplicaView {
             }.frame(height: 60)
             #if os(iOS)
             let isPad = UIDevice.current.userInterfaceIdiom == .pad
-            let needsSavedCounts = savedAnalysisCoverage?.isComplete != true
+            let needsSavedCounts = savedAnalysisCoverage?.isCompleteForDevice(
+                deepCapable: AnalysisExecution.supportsAcceleration,
+                localWorkRemaining: model.libraryAnalysisNeedsWork) != true
             let showsSavedCounts = isPad && !model.storeAccess.hasActivePerformance
                 && (needsSavedCounts || model.analysisIsRunning)
             let showsResume = isPad && needsSavedCounts && model.libraryAnalysisCanResume

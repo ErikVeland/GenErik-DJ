@@ -51,7 +51,7 @@ func cancellingAnalysisPreparationDiscardsTheQueue(whileRunning: Bool) async thr
 }
 
 @Test(arguments: [[], [60.0], [1141.0], [1141.0, 1140.0, 120.0, 0.0]]) @MainActor
-func analysisQueueCompletesMatchingForAllTracksBeforeStructure(durations: [Double]) async {
+func analysisQueueCompletesShortTracksBeforeStartingMixes(durations: [Double]) async {
     let items = durations.enumerated().map { queueItem(String($0.offset), seconds: $0.element) }
     let queue = NativeMusicAnalysisQueue(
         catalog: .init(items: items, playlists: []), tracks: [], loaded: [],
@@ -70,15 +70,14 @@ func analysisQueueCompletesMatchingForAllTracksBeforeStructure(durations: [Doubl
         #expect(ids.count == batch.range.count)
         actual.append(ids)
     }
-    #expect(actual == [songs, mixes, songs, mixes].filter { !$0.isEmpty })
+    #expect(actual == [songs, songs, mixes, mixes].filter { !$0.isEmpty })
     let groupCount = [songs, mixes].filter { !$0.isEmpty }.count
     #expect(
-        batches.map(\.pass) == Array(repeating: .matching, count: groupCount)
-            + Array(repeating: .structure, count: groupCount))
+        batches.map(\.pass) == Array(repeating: [NativeMusicAnalysisQueue.Pass.matching, .structure], count: groupCount).flatMap { $0 })
     #expect(
         batches.map(\.isMix)
-            == [songs, mixes, songs, mixes].enumerated().compactMap {
-                $0.element.isEmpty ? nil : $0.offset.isMultiple(of: 2) == false
+            == [songs, songs, mixes, mixes].enumerated().compactMap {
+                $0.element.isEmpty ? nil : $0.offset >= 2
             })
     await queue.finish()
 }
@@ -111,7 +110,7 @@ func analysisQueueDefersLoadedMix(native: Bool) async throws {
         while let job = await queue.next() { ids.append(job.id) }
     }
     let mixID = native ? mix.id : track.id
-    #expect(ids == [song.id, mixID, song.id, mixID])
+    #expect(ids == [song.id, song.id, mixID, mixID])
     await queue.finish()
 }
 
@@ -121,9 +120,9 @@ func analysisQueueDefersLoadedMix(native: Bool) async throws {
         tracks: [], loaded: [], mediaDirectory: FileManager.default.temporaryDirectory,
         worker: .init(label: "test.deep-queue"), includeDeep: true)
     let batches = await queue.prepare()
-    #expect(batches.map(\.pass) == [.matching, .matching, .deep, .deep, .structure, .structure])
-    #expect(batches[2].title.contains("Pass 2 of 3"))
-    #expect(batches[4].title.contains("Pass 3 of 3"))
+    #expect(batches.map(\.pass) == [.matching, .deep, .structure, .matching, .deep, .structure])
+    #expect(batches[1].title.contains("Pass 2 of 3"))
+    #expect(batches[2].title.contains("Pass 3 of 3"))
     await queue.finish()
 }
 

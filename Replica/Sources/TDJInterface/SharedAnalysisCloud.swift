@@ -348,6 +348,10 @@ extension ReplicaModel {
                 try Task.checkCancellation()
                 sharedAnalysisTotalIsCurrent = total != nil
                 if let total {
+                    if sharedAnalysisTotal != total {
+                        nativeMusic.checkedPoolIdentities.removeAll()
+                        nativeMusic.priorityPoolRetryAt = .distantPast
+                    }
                     sharedAnalysisTotal = total
                     logAnalysis("Global analysis total received after \(started.duration(to: .now)).")
                 } else {
@@ -441,9 +445,39 @@ extension ReplicaModel {
         }
     }
 
+    /// Run the same verified, bounded catalogue adoption before the local decode pass.
+    /// A normal page continues in the background. Priority lookups never move its cursor.
+    func primeLibrarySharedAnalysis(_ tracks: [Track], enabled: @escaping () -> Bool) async {
+        guard enabled(), !nativeMusic.backgrounded, !Task.isCancelled else { return }
+        let includeOther = UserDefaults.standard.bool(forKey: Self.includeOtherDownloadsKey)
+        let candidates = tracks.filter { track in
+            CloudPreparationArchive.hasAudioIdentity(track)
+                && !loaded.values.contains(track.id)
+                && nativeMusic.checkedPoolIdentities.contains(AnalysisAudioIdentity(track.analysis).key) == false
+        }
+        // Each recording has at most three lookup names. Five tracks fit the bounded page.
+        for start in stride(from: 0, to: candidates.count, by: 5) {
+            guard !Task.isCancelled, enabled(), cloudPlaybackIsIdle,
+                !nativeMusic.backgrounded, Date() >= nativeMusic.priorityPoolRetryAt else { return }
+            let chunk = Array(candidates[start..<min(start + 5, candidates.count)])
+            do {
+                try await applySharedAnalysisPage(includeOtherDownloads: { includeOther },
+                    enabled: enabled, fetch: { try await SharedAnalysisCloud.fetch($0) },
+                    priorityTracks: chunk)
+            } catch {
+                if !Task.isCancelled, !(error is CancellationError) {
+                    nativeMusic.priorityPoolRetryAt = max(nativeMusic.priorityPoolRetryAt, Date().addingTimeInterval(300))
+                    logAnalysis("Priority pool lookup deferred. " + Self.cloudErrorSummary(error))
+                }
+                return
+            }
+            if Task.isCancelled { return }
+        }
+    }
+
     private func applySharedAnalysisPage(
         includeOtherDownloads: @escaping () -> Bool, enabled: @escaping () -> Bool,
-        fetch: ([String]) async throws -> [String: Data]
+        fetch: ([String]) async throws -> [String: Data], priorityTracks: [Track]? = nil
     ) async throws {
         let allDownloads = includeOtherDownloads()
         var canReadSharedAnalysis: Bool {
@@ -454,9 +488,9 @@ extension ReplicaModel {
         try Task.checkCancellation()
         guard canReadSharedAnalysis, let catalog = musicLibraryCatalog,
             allDownloads ? catalog.onDeviceItemCount > 0 : !catalog.playlists.isEmpty,
-            !library.tracks.isEmpty, Date() >= sharedAnalysisRetryAt else { return }
+            !library.tracks.isEmpty, priorityTracks != nil || Date() >= sharedAnalysisRetryAt else { return }
         let version = musicLibraryCatalogVersion
-        let tracks = library.tracks
+        let tracks = priorityTracks ?? library.tracks
         let excluding = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
         let root = store.root
         let cursor = root.appendingPathComponent(allDownloads
@@ -464,7 +498,7 @@ extension ReplicaModel {
         let workGate = playback.core.performanceWorkGate
         let pendingRhythm = PendingSharedRhythm(root: root)
         let (page, retainedRhythm, retainedStructures) = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
-            let start = (try? JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))) ?? 0
+            let start = priorityTracks == nil ? (try? JSONDecoder().decode(Int.self, from: Data(contentsOf: cursor))) ?? 0 : 0
             let page = try SharedAnalysisCatalogue.page(
                 tracks: tracks, catalog: catalog, excluding: excluding, start: start,
                 includeOtherDownloads: allDownloads, checkWorkAllowed: check
@@ -672,7 +706,8 @@ extension ReplicaModel {
             try Task.checkCancellation()
             let incomplete = error as? SharedAnalysisCloud.IncompletePage
             let retry = incomplete?.retryAfter ?? (error as? CKError)?.retryAfterSeconds ?? 0
-            sharedAnalysisRetryAt = Date().addingTimeInterval(max(300, retry))
+            if priorityTracks != nil { nativeMusic.priorityPoolRetryAt = Date().addingTimeInterval(max(300, retry)) }
+            else { sharedAnalysisRetryAt = Date().addingTimeInterval(max(300, retry)) }
             logAnalysis("Shared catalogue lookup could not finish. \(Self.cloudErrorSummary(incomplete?.failure ?? error))")
             guard !(error is CancellationError), (error as? CKError)?.code != .operationCancelled else { return }
             // Keep the cursor on this page. Check each successful reply against the local recording.
@@ -703,6 +738,10 @@ extension ReplicaModel {
         try Task.checkCancellation()
         if let firstSaveError { throw firstSaveError }
         guard lookupSucceeded, canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+        if priorityTracks != nil {
+            nativeMusic.checkedPoolIdentities.formUnion(tracks.map { AnalysisAudioIdentity($0.analysis).key })
+            return
+        }
         try await cloudFiles.run {
             Result { try JSONEncoder().encode(page.nextIndex).write(to: cursor, options: .atomic) }
         }.get()

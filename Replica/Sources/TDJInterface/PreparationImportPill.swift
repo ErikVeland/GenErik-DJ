@@ -124,6 +124,10 @@ struct LibraryAnalysisCoverage: Equatable, Sendable {
 
     // Unknown catalogue coverage is not evidence that every download is ready.
     var isComplete: Bool { catalogueKnown && missing == 0 && deep == analysed }
+    var deferredDeepCount: Int { max(0, analysed - deep) }
+    func isCompleteForDevice(deepCapable: Bool, localWorkRemaining: Bool) -> Bool {
+        catalogueKnown && missing == 0 && !localWorkRemaining && (deepCapable ? deep == analysed : true)
+    }
 
     nonisolated init(_ tracks: [Track], catalog: MusicLibraryCatalog?) {
         catalogueKnown = catalog != nil
@@ -169,7 +173,9 @@ struct LibraryAnalysisCoverage: Equatable, Sendable {
     private var coverageText: String {
         guard let counts else { return "Reading saved analysis…" }
         let scope = counts.catalogueKnown ? "downloads" : "registered"
-        return "\(counts.analysed)/\(counts.analysed + counts.missing) \(scope) analysed · \(counts.deep) deep"
+        let deferred = !AnalysisExecution.supportsAcceleration && counts.deferredDeepCount > 0
+            ? " · \(counts.deferredDeepCount) deep deferred" : ""
+        return "\(counts.analysed)/\(counts.analysed + counts.missing) \(scope) analysed · \(counts.deep) deep" + deferred
     }
 
     var body: some View {
