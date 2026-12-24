@@ -2,6 +2,8 @@
 
 **Browser performance.** Time Profiler put the partly open browser close to first layout at 20.58–23.89 ms. SwiftUI trace formatting accounted for 45 of 46 samples through the pending waveform setter in the earlier recording. Use Time Profiler with Cue signposts to identify avoidable layout work. [R1614](r1614-browser-profile-baseline.md) · [Comparison criteria](r1600-verified-load-work.md)
 
+**25 December, shared rhythm and section recovery.** The private offline replay saved three ready arrangements when the rhythm write failed. It kept the dependent reply and recovered all four arrangements after the workspace became writable. [R1622](r1622-independent-rhythm-and-section-saves.md)
+
 **25 December, Music catalogue cleanup.** Registration fell from 2.47–2.50 seconds to about 17 ms while the private Mac replay archived 63 unavailable tracks. A warm check fell from 47–54 ms to 17–19 ms. The new recording and the pinned track survived both revised runs. [R1621](r1621-catalogue-reconciliation.md)
 
 **25 December, full library save.** The worker writes the staging file before the library queue checks and replaces the workspace. In the private Mac comparison, registration at the final commit finished 9.80–15.12 ms sooner. The four-second peer loop stayed sample-exact during a full save. [R1620](r1620-stage-library-replacement.md)

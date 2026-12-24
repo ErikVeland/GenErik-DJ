@@ -568,6 +568,88 @@ func sharedCatalogueKeepsTheServiceDelayWhenAWriteFails(version: Int, offline: B
     try await checkSharedWriteFailure(version: version, offline: offline, partial: true)
 }
 
+@Test(arguments: [false, true]) @MainActor
+func sharedCatalogueKeepsSectionsWhenRhythmCannotSave(retained: Bool) async throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? files.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    var tracks: [Track] = []
+    var items: [MusicLibraryItem] = []
+    var sections: [String: Data] = [:]
+    var rhythms: [String: Data] = [:]
+    for (index, hash) in ["a", "b", "c"].enumerated() {
+        let analysis = AudioAnalysis(
+            implementation: "fixture", configurationID: "fixture", contentSHA256: String(repeating: hash, count: 64),
+            sampleRate: 44100, frameCount: 441000, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+            bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: .init(tonic: 0, mode: .major),
+            keyConfidence: 1, chroma: [], timbre: [])
+        let source = MusicLibrarySource(platform: .iosMusic, persistentID: "\(index)")
+        var track = try Track(title: "Recording \(index)", mediaFilename: "\(index).wav", analysis: analysis)
+        track.musicLibrarySources = [source]
+        let rhythm = DeepBeatAnalysis(audio: .init(analysis), profile: .current,
+            coveredFrames: analysis.frameCount, windowCount: 1, candidate: nil)
+        if index == 0 {
+            rhythms[SharedAnalysisCatalogue.recordName(for: analysis)] = try JSONEncoder().encode(rhythm)
+        } else if index == 1 {
+            track = try track.adoptingDeepAnalysis(rhythm)
+        }
+        let reply = SharedTrackArrangement(analysis: analysis, arrangement: .init(
+            sections: [.init(start: 0, end: 176400, role: .intro), .init(start: 176400, end: 441000, role: .verse)],
+            landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
+        sections[reply.recordName] = try reply.encoded()
+        if retained {
+            let resolved = try #require(SharedTrackArrangement.resolve(sections, for: track))
+            try PendingSharedArrangement(root: root, track: track).retain(resolved)
+        }
+        tracks.append(track)
+        items.append(.init(source: source, title: track.title, artist: "", assetURL: root, availability: .available))
+    }
+    let pendingRhythm = PendingSharedRhythm(root: root)
+    if retained {
+        for (name, data) in rhythms { try pendingRhythm.retain(data, named: name) }
+    }
+    var library = LibrarySnapshot()
+    library.tracks = tracks
+    _ = try store.save(library)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
+    model.musicLibraryCatalog = .init(items: items, playlists: [.init(id: "set", name: "Set", itemIDs: items.map(\.id))])
+    let backup = root.appendingPathComponent("original-workspace.json")
+    try files.moveItem(at: store.libraryURL, to: backup)
+    try files.createDirectory(at: store.libraryURL, withIntermediateDirectories: false)
+    let start = Date()
+    do {
+        try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+            #expect(!retained)
+            return rhythms.merging(sections) { first, _ in first }.filter { names.contains($0.key) }
+        }
+        Issue.record("The library write did not report the blocked path.")
+    } catch let error as CocoaError {
+        #expect(error.filePath == store.libraryURL.path)
+    }
+    let dependent = try #require(tracks.first)
+    let ready = try #require(tracks.dropFirst().first)
+    let noRhythmReply = try #require(tracks.last)
+    let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(ready.id)))
+    #expect(saved.isCurrent(for: ready.analysis, context: .init(track: ready)))
+    #expect(saved.automaticCues?.isEmpty == false)
+    #expect(!files.fileExists(atPath: model.arrangementURL(dependent.id).path))
+    #expect(PendingSharedArrangement(root: root, track: dependent).hasSavedReply)
+    #expect(!PendingSharedArrangement(root: root, track: ready).hasSavedReply)
+    if !retained {
+        let independent = try JSONDecoder().decode(
+            ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(noRhythmReply.id)))
+        #expect(independent.isCurrent(for: noRhythmReply.analysis, context: .init(track: noRhythmReply)))
+        #expect(independent.automaticCues?.isEmpty == false)
+    }
+    for (name, data) in rhythms { #expect(pendingRhythm.read(name) == data) }
+    #expect(!files.fileExists(atPath: root.appendingPathComponent(".shared-analysis-offset-v1.json").path))
+    #expect(model.sharedAnalysisRetryAt >= start.addingTimeInterval(300))
+    try files.removeItem(at: store.libraryURL)
+    try files.moveItem(at: backup, to: store.libraryURL)
+    await model.finishForShutdown()
+}
+
 @MainActor private func checkSharedWriteFailure(version: Int, offline: Bool, partial: Bool) async throws {
     let files = FileManager.default
     let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)

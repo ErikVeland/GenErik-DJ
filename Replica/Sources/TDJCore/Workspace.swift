@@ -154,7 +154,12 @@ public struct WorkspaceStore: Sendable {
                     return rename(source, target) == 0 ? 0 : errno
                 }
             }
-            guard failure == 0 else { throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO) }
+            if failure != 0 {
+                throw CocoaError(.fileWriteUnknown, userInfo: [
+                    NSFilePathErrorKey: destination.path,
+                    NSUnderlyingErrorKey: POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO),
+                ])
+            }
         }
 
         deinit { try? FileManager.default.removeItem(at: url) }

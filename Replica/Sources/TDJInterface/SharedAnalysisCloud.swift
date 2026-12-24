@@ -499,6 +499,16 @@ extension ReplicaModel {
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+        var firstSaveError: Error?
+        var rhythmAwaitingSave = Set<String>()
+        func rememberSaveFailure(_ error: Error) throws {
+            try Task.checkCancellation()
+            guard !(error is CancellationError), canReadSharedAnalysis, version == musicLibraryCatalogVersion else {
+                throw error
+            }
+            firstSaveError = firstSaveError ?? error
+        }
+
         func saveRhythm(_ payloads: [String: Data], alreadyRetained: Bool) async throws -> Set<String> {
             guard !payloads.isEmpty else { return [] }
             let matches: [String: DeepBeatAnalysis] = try await cloudFiles.readSharedAnalysis(
@@ -526,7 +536,14 @@ extension ReplicaModel {
             guard canReadSharedAnalysis, version == musicLibraryCatalogVersion, !matches.isEmpty else { return [] }
             let protected = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
             let oldRevision = library.revision
-            adoptLibrary(try await service.adoptSharedDeepAnalyses(matches, protectedTracks: protected, workGate: workGate))
+            do {
+                adoptLibrary(try await service.adoptSharedDeepAnalyses(
+                    matches, protectedTracks: protected, workGate: workGate))
+            } catch {
+                try rememberSaveFailure(error)
+                rhythmAwaitingSave.formUnion(matches.keys)
+                return []
+            }
             if library.revision != oldRevision { logAnalysis("Shared catalogue saved deep analysis for playlist tracks.") }
             let completed: [String] = page.rhythm.compactMap { name, targets in
                 targets.allSatisfy { track in
@@ -558,7 +575,8 @@ extension ReplicaModel {
             let resolved = try await cloudFiles.readSharedAnalysis(whileIdle: workGate) { check in
                 try pending.resolve(replies, checkWorkAllowed: check)
             }
-            guard let result = resolved else { return nil }
+            // Resolve and retain the reply before checking whether its rhythm save can proceed.
+            guard let result = resolved, !rhythmAwaitingSave.contains(track.id) || !pending.needsRhythm else { return nil }
             try Task.checkCancellation()
             guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return nil }
             let saved: ArrangementCache?
@@ -623,6 +641,7 @@ extension ReplicaModel {
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+        if let firstSaveError { throw firstSaveError }
         var requestedNames = page.names.subtracting(retainedRhythm.keys)
         if !recoveredVersions.isEmpty {
             var needed = Set(page.rhythm.keys)
@@ -656,12 +675,12 @@ extension ReplicaModel {
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-        let delivered = try await saveRhythm(downloaded.filter { retainedRhythm[$0.key] == nil }, alreadyRetained: false)
+        let delivered = try await saveRhythm(
+            downloaded.filter { retainedRhythm[$0.key] == nil }, alreadyRetained: false)
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
         let payloads = retainedRhythm.merging(downloaded) { saved, _ in saved }
         addArrangementsAffectedByRhythm(delivered)
-        var firstArrangementSaveError: Error?
         for candidate in candidates {
             if let saved = recoveredVersions[candidate.id] {
                 let currentName = SharedTrackArrangement.recordName(for: candidate.analysis)
@@ -670,16 +689,12 @@ extension ReplicaModel {
             do {
                 _ = try await saveArrangement(for: candidate, replies: payloads, beforeLookup: false)
             } catch {
-                try Task.checkCancellation()
-                guard !(error is CancellationError), canReadSharedAnalysis, version == musicLibraryCatalogVersion else {
-                    throw error
-                }
                 // Save the rest of this page before reporting the failed write.
-                firstArrangementSaveError = firstArrangementSaveError ?? error
+                try rememberSaveFailure(error)
             }
         }
         try Task.checkCancellation()
-        if let firstArrangementSaveError { throw firstArrangementSaveError }
+        if let firstSaveError { throw firstSaveError }
         guard lookupSucceeded, canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
         try await cloudFiles.run {
             Result { try JSONEncoder().encode(page.nextIndex).write(to: cursor, options: .atomic) }
