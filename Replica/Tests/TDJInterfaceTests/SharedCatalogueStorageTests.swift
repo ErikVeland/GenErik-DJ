@@ -76,8 +76,20 @@
         let libraryBytes = try Data(contentsOf: store.libraryURL)
         let recovered = try ReplicaModel(root: store.root, playback: PlaybackController(offline: true), automaticTraktorSources: [])
         recovered.musicLibraryCatalog = catalogue
+        let recoveryStarted = ContinuousClock.now
         try await recovered.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
             #expect(acceptedNames.isDisjoint(with: names))
+            let saved = try store.load(includeWaveforms: false)
+            let restored = baseline.tracks.filter { track in
+                let name = SharedAnalysisCatalogue.recordName(for: track.analysis)
+                guard acceptedNames.contains(name), let data = rhythmReplies[name],
+                    let expected = SharedAnalysisCatalogue.decode(data, matching: track)
+                else { return false }
+                return saved.track(id: track.id)?.analysis.deepBeatAnalysis == expected
+            }
+            print("Retained rhythm readback before lookup expected=\(acceptedNames.count) saved=\(restored.count) "
+                + "elapsed=\(recoveryStarted.duration(to: .now))")
+            #expect(restored.count == acceptedNames.count)
             throw URLError(.notConnectedToInternet)
         }
         await recovered.finishForShutdown()

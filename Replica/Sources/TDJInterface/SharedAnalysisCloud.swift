@@ -438,6 +438,58 @@ extension ReplicaModel {
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
+        func saveRhythm(_ payloads: [String: Data], alreadyRetained: Bool) async throws -> Set<String> {
+            guard !payloads.isEmpty else { return [] }
+            let matches: [String: DeepBeatAnalysis] = try await cloudFiles.readSharedAnalysis(
+                whileIdle: workGate
+            ) { check in
+                var results: [String: DeepBeatAnalysis] = [:]
+                for (name, targets) in page.rhythm {
+                    guard let payload = payloads[name] else { continue }
+                    var verified = false
+                    for track in targets {
+                        try check()
+                        if let result = SharedAnalysisCatalogue.decode(payload, matching: track) {
+                            results[track.id] = result
+                            verified = true
+                        }
+                    }
+                    if verified && !alreadyRetained {
+                        try check()
+                        try? pendingRhythm.retain(payload, named: name)
+                    }
+                }
+                return results
+            }
+            try Task.checkCancellation()
+            guard canReadSharedAnalysis, version == musicLibraryCatalogVersion, !matches.isEmpty else { return [] }
+            let protected = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
+            let oldRevision = library.revision
+            adoptLibrary(try await service.adoptSharedDeepAnalyses(matches, protectedTracks: protected, workGate: workGate))
+            if library.revision != oldRevision { logAnalysis("Shared catalogue saved deep analysis for playlist tracks.") }
+            let completed: [String] = page.rhythm.compactMap { name, targets in
+                targets.allSatisfy { track in
+                    if let expected = matches[track.id] {
+                        return library.track(id: track.id)?.analysis.deepBeatAnalysis == expected
+                    }
+                    return false
+                } ? name : nil
+            }
+            if !completed.isEmpty {
+                await cloudFiles.run {
+                    for name in completed {
+                        guard !workGate.isProtected else { return }
+                        if let data = payloads[name] { pendingRhythm.remove(name, matching: data) }
+                    }
+                }
+            }
+            return Set(matches.keys)
+        }
+
+        // Recover replies already on disk before an unrelated network request can wait or fail.
+        let recovered = try await saveRhythm(retainedRhythm, alreadyRetained: true)
+        try Task.checkCancellation()
+        guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
         let requestedNames = page.names.subtracting(retainedRhythm.keys)
         let downloaded: [String: Data]
         let lookupSucceeded: Bool
@@ -459,56 +511,15 @@ extension ReplicaModel {
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-        let payloads = retainedRhythm.merging(downloaded) { saved, _ in saved }
-        let matches: [String: DeepBeatAnalysis] = payloads.isEmpty ? [:] : try await cloudFiles.readSharedAnalysis(
-            whileIdle: workGate
-        ) { check in
-            var results: [String: DeepBeatAnalysis] = [:]
-            for (name, targets) in page.rhythm {
-                guard let payload = payloads[name] else { continue }
-                var verified = false
-                for track in targets {
-                    try check()
-                    if let result = SharedAnalysisCatalogue.decode(payload, matching: track) {
-                        results[track.id] = result
-                        verified = true
-                    }
-                }
-                if verified && retainedRhythm[name] == nil {
-                    try check()
-                    try? pendingRhythm.retain(payload, named: name)
-                }
-            }
-            return results
-        }
+        let delivered = try await saveRhythm(downloaded.filter { retainedRhythm[$0.key] == nil }, alreadyRetained: false)
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-        if !matches.isEmpty {
-            let protected = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
-            let oldRevision = library.revision
-            adoptLibrary(try await service.adoptSharedDeepAnalyses(matches, protectedTracks: protected, workGate: workGate))
-            if library.revision != oldRevision { logAnalysis("Shared catalogue saved deep analysis for playlist tracks.") }
-            let completed: [String] = page.rhythm.compactMap { name, targets in
-                targets.allSatisfy { track in
-                    if let expected = matches[track.id] {
-                        return library.track(id: track.id)?.analysis.deepBeatAnalysis == expected
-                    }
-                    return false
-                } ? name : nil
-            }
-            if !completed.isEmpty {
-                await cloudFiles.run {
-                    for name in completed {
-                        guard !workGate.isProtected else { return }
-                        if let data = payloads[name] { pendingRhythm.remove(name, matching: data) }
-                    }
-                }
-            }
-        }
+        let matchedTracks = recovered.union(delivered)
+        let payloads = retainedRhythm.merging(downloaded) { saved, _ in saved }
 
         // A new downbeat can invalidate sections that were current at the start of the page.
         let requested = Set(candidates.map(\.id))
-        for prior in page.rhythm.values.joined() where matches[prior.id] != nil && !requested.contains(prior.id) {
+        for prior in page.rhythm.values.joined() where matchedTracks.contains(prior.id) && !requested.contains(prior.id) {
             candidates.append(prior)
         }
         for candidate in candidates {
