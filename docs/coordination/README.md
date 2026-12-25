@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, waveform reuse across browser heights.** The parked deck reused every visible strip on all 12 repeat loads. The slowest repeat exact raster mounted 6.55–20.99 ms sooner. All 32 loads kept peer audio exact. Cue results changed with run order and all exceeded the limit. [R1645](r1645-waveform-reuse-across-browser-heights.md)
+
 **25 December, partly open waveform handoff.** The parked deck reused exact strips on all nine repeat loads. The slowest repeat raster mounted 20.84–28.40 ms sooner. The worst repeat Cue rose from 49.76 to 54.05 ms. All 48 loads kept peer audio exact. [R1644](r1644-parked-waveform-height-reuse.md)
 
 **25 December, repeat waveform handoff.** The expanded-browser repeats reused all prepared strips. The slowest repeat exact raster mounted 8.77–11.21 ms sooner. First raster mounts took up to 4.98 ms longer. All 40 loads kept the peer sample-exact. [R1643](r1643-retained-reload-waveform-strips.md)
