@@ -1,5 +1,7 @@
 # Current work
 
+**Render waits during Load.** Render-surface waits occupied 9.88 ms of a 10.36 ms handoff in the current expanded replay. The layer probe found 33 slow draws in the playing deck's detail waveform area. All 36 loads kept the peer exact. [R1651](r1651-render-surface-handoff.md)
+
 **Playlist picker reuse.** With 103,277 Songs rows, the candidate cut the picker wait from 2.45–2.66 s to 87–96 ms. The slowest partly open repeat Cue and expanded waveform and transport took longer in both orders. The candidate stays archived. [R1650](r1650-playlist-picker-rows.md)
 
 **Large browser catalogue.** At 103,277 Songs rows, the playlist picker took 2.36–2.53 s to mount, up from 127–202 ms. The slowest repeat Cue took 7.27–7.87 ms longer. All 32 paired loads kept peer audio exact. [R1649](r1649-large-catalogue-dismissal.md)

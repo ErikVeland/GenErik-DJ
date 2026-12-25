@@ -46,6 +46,6 @@ The candidate's slowest expanded repeat in each order was late in a different in
 | Candidate first, control | 0.16 | 0.28 | 8.35 |
 | Candidate first, candidate | 5.37 | 0.66 | 9.08 |
 
-The recorded host layout calls overlapped each of the two candidate waits by at most 0.34 ms. Trace worker resume to main-actor receipt, and opening return to the load request, before another change to picker readiness.
+The recorded host layout calls overlapped each of the two candidate waits by at most 0.34 ms. [R1651](r1651-render-surface-handoff.md) traced both intervals on current main. It confirmed a render-surface wait and located slow draws in the peer detail waveform area.
 
 `TestBuilds/r1650` holds both executable digests, the setup-only patch from R1649 and the paired results. The reported freeze, physical A10X response and the eight-hour set remain open.
