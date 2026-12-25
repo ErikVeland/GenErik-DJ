@@ -1,6 +1,9 @@
 # Current work
 
 **24 December, physical A10X feedback.** Erik reports the original 13-second freeze has not reproduced for many builds and A10X responsiveness is much better than Saturday. R1110 is closed until a recurrence is reported; keep the cue deadline and sustained live-set gates open. [Incident record](r1110-a10x-stalls.md)
+
+**A10X handover.** Use the paired 64-minute mix checklist with the original Z1 after the device hold. It covers both browser heights, Cue, waveform handoff and freeze capture. [R1673](r1673-a10x-load-handover.md)
+
 **Arrangement read during waveform restart.** The candidate reduced two reads to one in the focused test. First expanded Cue took longer in both mounted comparisons. Keep the verified Load path and archive the patch. All 64 ordinary loads restored the selected preparation and kept the peer exact. [R1672](r1672-arrangement-read-restart.md)
 
 **Pending waveform during Music opening.** All 16 held loads passed the exact pending-bin check. In the long hold the mix's sections and cues were missing at the first Ready check. They appeared by 31.79 ms after commit in the measured recheck. [R1671](r1671-alternating-pending-waveforms.md)
