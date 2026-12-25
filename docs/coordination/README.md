@@ -1,5 +1,7 @@
 # Current work
 
+**Catalogue text sort.** Preparing keys once preserved row order across 103,277 entries and opened Playlists 290–702 ms sooner. The worst repeat display gap grew in both partly open orders. The candidate stays archived. [R1654](r1654-catalogue-text-sort.md)
+
 **Loop paint fidelity.** The Core Graphics draw matched the static Canvas in all 80 cases. The retained layer changed pixels in the focused app test and while scrolling. Keep the Canvas. [R1653](r1653-retained-loop-pixels.md)
 
 **Playing deck loop paint.** Omitting the loop Canvas paint removed all measured draws in the slow layer family. Omitting beat-grid paint left 63 draws in that family. The longest overlap with prepared-source delivery was 10.49 ms. All 48 diagnostic loads kept the peer exact. [R1652](r1652-peer-waveform-paint.md)
