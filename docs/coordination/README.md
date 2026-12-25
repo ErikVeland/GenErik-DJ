@@ -1,5 +1,7 @@
 # Current work
 
+**Browser dismissal during immediate Load.** Both host layouts finished before Cue and opening result receipt in 192 ordinary loads and 24 profiled loads. The Mac profiles locate the earlier wait in the scheduled SwiftUI update. [R1669](r1669-immediate-dismissal-trace.md)
+
 **Waveform handoff timing.** The transport asset was ready before the full waveform mount in all 208 checked Mac replays. In 207, the main thread received it after mount. Expanded traces show about 6 ms of main-thread work in that interval. Keep the verified Load path. [R1668](r1668-waveform-handoff-timing.md)
 
 **Load knob on a separate layer.** The layer cut post-commit layouts from 12,308 to 859. Both immediate reply comparisons widened the display gap through commit. Archive the candidate and keep the verified Load path. [R1667](r1667-load-knob-layer.md)

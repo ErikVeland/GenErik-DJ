@@ -119,6 +119,8 @@ The [R1667 layer return](r1667-load-knob-layer.md) cut post-commit repeat layout
 
 The [R1668 handoff trace](r1668-waveform-handoff-timing.md) found the asset prepared before the full waveform marker in all 208 ordinary loads. Expanded thread activity showed a median of 5.97 ms of main-thread work between that marker and asset receipt. Immediate repeat loads had already waited a median of 39.09 ms for opening result delivery. Use that earlier interval for the next first Cue check.
 
+The [R1669 immediate Load trace](r1669-immediate-dismissal-trace.md) found a median of 20.45 ms between opening worker resume and first layout across the sustained repeats. The main thread entered Cue before taking the opening result in 128 of 192 loads. The new profiles place the wait before layout in the scheduled SwiftUI update at both heights.
+
 ## Next check
 
 1. Start from the verified playlist dismissal, drawing and waveform paths above. Look for repeated work before first layout and from second layout return to Cue. Before changing the app, record the operation to remove, its measured cost and the stage where the DJ will feel the gain. Use a further trace when it can isolate a specific operation. Changing the list renderer, moving resize to a later pass and reordering waveform publication already moved the delay elsewhere. Revisit one only when evidence accounts for its regression. [R1639](r1639-isolated-browser-dismissal.md) · [R1640](r1640-deck-observation-keypath.md)
