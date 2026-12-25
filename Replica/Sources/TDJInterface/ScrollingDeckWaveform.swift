@@ -170,10 +170,11 @@ private struct WaveformTileOffset: ViewModifier {
         let tileGrid = grid.flatMap { grid in
             WaveformLayers.beatLinesFitTile(grid: grid, adaptiveMap: map, span: tile.span) ? grid : nil
         }
+        let keepsPreviousHeight = position.playingGeneration != nil || model.controlDisplay.hasActiveDeck
         ZStack {
             ScrollingWaveformArtwork(track: track, grid: tileGrid, map: tileGrid == nil ? nil : map,
                                      band: band, sections: showsSectionColours ? sections : [], tile: tile, loopStart: loop?.start,
-                                     keepsPreviousHeight: position.playingGeneration != nil,
+                                     keepsPreviousHeight: keepsPreviousHeight,
                                      size: CGSize(width: tileWidth, height: size.height), rasterCache: rasterCache)
                 .equatable().frame(width: tileWidth, height: size.height)
                 .environment(\.waveformCenter, center)

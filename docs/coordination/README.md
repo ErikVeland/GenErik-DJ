@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, partly open waveform handoff.** The parked deck reused exact strips on all nine repeat loads. The slowest repeat raster mounted 20.84–28.40 ms sooner. The worst repeat Cue rose from 49.76 to 54.05 ms. All 48 loads kept peer audio exact. [R1644](r1644-parked-waveform-height-reuse.md)
+
 **25 December, repeat waveform handoff.** The expanded-browser repeats reused all prepared strips. The slowest repeat exact raster mounted 8.77–11.21 ms sooner. First raster mounts took up to 4.98 ms longer. All 40 loads kept the peer sample-exact. [R1643](r1643-retained-reload-waveform-strips.md)
 
 **25 December, retained load with a busy library.** All four held-queue Mac loads committed in 135–138 ms before the queue released. They displayed the full saved preview before source opening returned. Cue still exceeded 16.67 ms with the queue free or held. [R1642](r1642-mounted-library-contention.md)
