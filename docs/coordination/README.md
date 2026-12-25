@@ -1,5 +1,7 @@
 # Current work
 
+**Playlist picker at matched loop positions.** Row reuse opened the large picker in 89–95 ms. The corresponding releases were within 21.33 ms in the peer loop. Both partly open pairs still delayed the slowest repeat Cue and widened the first display gap. The candidate stays archived. [R1662](r1662-phase-matched-playlist-picker.md)
+
 **Drawing after the second layout.** The eight dock faces took 1.25–1.73 ms to draw in the partly open playlist loads. The expanded loads also waited for a Core Animation commit and recorded zero dock face draws. Keep the verified dock paint and waveform path. [R1661](r1661-drawing-after-second-layout.md)
 
 **Cue work after layout.** App view bodies used 1.33–2.22 ms before first layout in the late recording. Subtracting the whole pre-layout wait still leaves 183 of 191 repeat Cues over budget in the ordinary replay. Measure the wait from second layout to Cue too. [R1660](r1660-cue-phase-budget.md)
