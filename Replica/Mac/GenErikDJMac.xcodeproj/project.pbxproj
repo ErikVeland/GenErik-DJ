@@ -83,7 +83,6 @@
 			isa = PBXGroup;
 			children = (
 				62983906438CAD5806D3E2FB /* AppIcon.icon */,
-				DBFC562A393673FC999AB736 /* PrivacyInfo.xcprivacy */,
 			);
 			name = iPad;
 			path = ../iPad;
@@ -110,6 +109,7 @@
 			isa = PBXGroup;
 			children = (
 				F6F60B960C1103F8E11F9DFB /* StoreMain.swift */,
+				DBFC562A393673FC999AB736 /* PrivacyInfo.xcprivacy */,
 				7D7C52A62AC82B9BF67B41EC /* iPad */,
 				804915C7A4F79A3DF8AFF00D /* Packages */,
 				2EDA1EF75FF012F0931F3416 /* Replica */,

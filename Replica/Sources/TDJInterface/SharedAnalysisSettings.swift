@@ -78,17 +78,17 @@ import SwiftUI
 
     var body: some View {
         Toggle("Use shared analysis", isOn: $useSharedAnalysis)
-        Text("Reuse beat and key analysis when a track in a downloaded Music playlist matches the exact audio in the pool.")
+        Text("Reuse available automatic beat, key, song sections and landmarks when the exact audio of a downloaded Music playlist track matches. The app makes automatic cue suggestions locally. This does not send your personal cues or turn on contributions.")
             .font(.caption).foregroundStyle(.secondary)
         if useSharedAnalysis, let includeOtherDownloads {
             Toggle("Include downloads outside playlists", isOn: includeOtherDownloads)
-            Text("Check audio identifiers for other downloaded Music tracks. This does not turn on contributions.")
+            Text("Also check exact audio identifiers for other downloaded Music tracks. This does not turn on contributions.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         Toggle("Contribute analysis", isOn: $contributeAnalysis)
-        Text("Send completed automatic beat and key analysis and an audio fingerprint for review when both decks are idle. Each submission is linked to your iCloud account.")
+        Text("Send completed automatic beat and key analysis, including automatic timing evidence, and an exact audio fingerprint for review while the decks are idle. Apple CloudKit links each intake record to your iCloud account. Authorised moderators may publish the analysis without your account details.")
             .font(.caption).foregroundStyle(.secondary)
-        Text("Audio files, track and playlist details, cue points and manual beatgrid edits stay on your device or in your private iCloud storage.")
+        Text("The pool receives no audio files, track or playlist details, full song structures, personal cues or manual beatgrid edits. Turning off sharing stops future contributions or lookups, but does not remove earlier contributions or cached results.")
             .font(.caption).foregroundStyle(.secondary)
     }
 }

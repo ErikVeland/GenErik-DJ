@@ -47,7 +47,7 @@ targets:
       - StoreMain.swift
       - path: ../iPad/AppIcon.icon
         buildPhase: resources
-      - path: ../iPad/PrivacyInfo.xcprivacy
+      - path: PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: ../THIRD_PARTY_NOTICES.txt
         buildPhase: resources
