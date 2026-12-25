@@ -1,5 +1,7 @@
 # Current work
 
+**Fixed loop at tile width.** The candidate removed slow draws in the estimated loop interior and shortened the worst repeat handoff. Both expanded runs widened the first and worst repeat display gap. The candidate stays archived. [R1658](r1658-fixed-loop-tile-width.md)
+
 **Fixed loop interior.** Slow draws fell in all four Load comparisons. The worst repeat full waveform arrived 1.70–7.33 ms sooner. Both expanded runs delayed the worst repeat Cue, so the candidate stays archived. [R1657](r1657-fixed-loop-interior.md)
 
 **Loop Canvas movement.** Both SwiftUI groups matched the existing pixels and still drew slowly in the private mix. Holding the fill still with both vertical edges offscreen matched all 1,376 image comparisons and 72 AppKit captures. [R1656](r1656-loop-canvas-groups.md)
