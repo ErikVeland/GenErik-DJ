@@ -116,7 +116,9 @@ def test_build_notes(number, notes):
 def build(config, notes):
     from prepare_vocal_model import prepare
     from check_ipad_runtime import verify_embedded_frameworks
+    from check_analysis_model_bundle import verify_analysis_models
     prepare()
+    verify_analysis_models()
     app = CACHE / "Build/Products/Release-iphoneos/GenErikDJ.app"
     last = int(info(app)["CFBundleVersion"]) if app.exists() else 44
     if app.exists() and not (RECORDS / f"{last}.json").exists() and not (LOCAL / str(last)).exists():
@@ -155,6 +157,7 @@ def build(config, notes):
         raise ValueError("Developer access is missing. Installation stopped.")
     if app_info.get("GenErikTestBuildNotes") != history:
         raise ValueError("The signed app is missing the current test build history.")
+    verify_analysis_models(app)
     frameworks = verify_embedded_frameworks(app)
     print(f"Runtime search paths resolve {frameworks} embedded framework(s).", flush=True)
     run(["codesign", "--verify", "--deep", "--strict", str(app)])
@@ -216,9 +219,11 @@ def distribution_environment():
 def testflight(config, notes):
     from prepare_vocal_model import prepare
     from check_ipad_runtime import verify_embedded_frameworks
+    from check_analysis_model_bundle import verify_analysis_models
     commit = release_source()
     environment = distribution_environment()
     prepare()
+    verify_analysis_models()
     numbers = [int(p.stem) for p in RECORDS.glob("*.json") if p.stem.isdigit()]
     numbers += [int(p.name) for p in LOCAL.iterdir() if p.is_dir() and p.name.isdigit()]
     number = max([44, *numbers]) + 1
@@ -249,6 +254,7 @@ def testflight(config, notes):
                  "GENERIK_DEVELOPER_ACCESS=NO",
                  "TARGETED_DEVICE_FAMILY=1,2", "archive"], stdout=output, stderr=subprocess.STDOUT, env=environment)
         app = archive_path / "Products/Applications/GenErikDJ.app"
+        verify_analysis_models(app)
         if before != source_identity() or int(info(app)["CFBundleVersion"]) != number:
             raise ValueError("The source or archive identity changed. Export stopped.")
         if info(app).get("GenErikDeveloperAccess") != "NO":
@@ -270,9 +276,11 @@ def testflight(config, notes):
 
 
 def export_testflight(config, number, upload=False):
+    from check_analysis_model_bundle import verify_analysis_models
     path = RECORDS / f"{number}.json"
     record = json.loads(path.read_text())
     archive_path = ROOT / record["archive"]
+    verify_analysis_models(archive_path / "Products/Applications/GenErikDJ.app")
     if record.get("archiveSHA256") != digest(archive_path.rglob("*"), archive_path):
         raise ValueError("The saved archive changed. Export stopped.")
     if info(archive_path / "Products/Applications/GenErikDJ.app").get("GenErikDeveloperAccess") == "YES":
