@@ -1,5 +1,7 @@
 # Current work
 
+**Large browser catalogue.** At 103,277 Songs rows, the playlist picker took 2.36–2.53 s to mount, up from 127–202 ms. The slowest repeat Cue took 7.27–7.87 ms longer. All 32 paired loads kept peer audio exact. [R1649](r1649-large-catalogue-dismissal.md)
+
 **25 December, transfer audio aliases.** All 142 files completed both reads. The audit found no exact substitute for the 904 absent originals and no match for either unresolved recording. It records the required source paths and identities. [R1648](r1648-transfer-audio-alias-audit.md)
 
 **25 December, sustained mounted playlist.** All 192 R1235 loads kept peer audio exact. The median physical footprint fell from 469.26 to 455.85 MiB across the warm windows. Cue missed the limit on every load. In 159 cases the Cue budget had expired before first layout. [R1647](r1647-sustained-mounted-playlist.md)
