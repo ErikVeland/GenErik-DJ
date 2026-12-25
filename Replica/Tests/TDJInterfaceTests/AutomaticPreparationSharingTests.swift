@@ -568,8 +568,15 @@ func sharedCatalogueKeepsTheServiceDelayWhenAWriteFails(version: Int, offline: B
     try await checkSharedWriteFailure(version: version, offline: offline, partial: true)
 }
 
-@Test(arguments: [false, true]) @MainActor
-func sharedCatalogueKeepsSectionsWhenRhythmCannotSave(retained: Bool) async throws {
+private enum SharedWriteReply: CaseIterable {
+    case downloaded, retained, mixed, mixedPartial
+
+    var requestsReadySections: Bool { self == .mixed || self == .mixedPartial }
+}
+
+@Test(arguments: SharedWriteReply.allCases) @MainActor
+private func sharedCatalogueKeepsSectionsWhenRhythmCannotSave(delivery: SharedWriteReply) async throws {
+    let retained = delivery != .downloaded
     let files = FileManager.default
     let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? files.removeItem(at: root) }
@@ -598,7 +605,7 @@ func sharedCatalogueKeepsSectionsWhenRhythmCannotSave(retained: Bool) async thro
             sections: [.init(start: 0, end: 176400, role: .intro), .init(start: 176400, end: 441000, role: .verse)],
             landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
         sections[reply.recordName] = try reply.encoded()
-        if retained {
+        if retained, index != 1 || !delivery.requestsReadySections {
             let resolved = try #require(SharedTrackArrangement.resolve(sections, for: track))
             try PendingSharedArrangement(root: root, track: track).retain(resolved)
         }
@@ -617,9 +624,24 @@ func sharedCatalogueKeepsSectionsWhenRhythmCannotSave(retained: Bool) async thro
     let backup = root.appendingPathComponent("original-workspace.json")
     try files.moveItem(at: store.libraryURL, to: backup)
     try files.createDirectory(at: store.libraryURL, withIntermediateDirectories: false)
+    let dependent = try #require(tracks.first)
+    let ready = try #require(tracks.dropFirst().first)
+    let noRhythmReply = try #require(tracks.last)
+    let readyName = SharedTrackArrangement.recordName(for: ready.analysis)
+    var lookedUpReadySections = false
     let start = Date()
     do {
         try await model.checkSharedAnalysisCatalogue(includeOtherDownloads: { false }, enabled: { true }) { names in
+            if delivery.requestsReadySections {
+                #expect(Set(names) == Set(SharedTrackArrangement.lookupNames(for: ready.analysis)))
+                lookedUpReadySections = true
+                let replies = [readyName: try #require(sections[readyName])]
+                if delivery == .mixedPartial {
+                    let delayed = try #require(names.first { $0 != readyName })
+                    return try sharedCatalogueTestReplies(for: names, payloads: replies, delaying: delayed)
+                }
+                return replies
+            }
             #expect(!retained)
             return rhythms.merging(sections) { first, _ in first }.filter { names.contains($0.key) }
         }
@@ -627,9 +649,7 @@ func sharedCatalogueKeepsSectionsWhenRhythmCannotSave(retained: Bool) async thro
     } catch let error as CocoaError {
         #expect(error.filePath == store.libraryURL.path)
     }
-    let dependent = try #require(tracks.first)
-    let ready = try #require(tracks.dropFirst().first)
-    let noRhythmReply = try #require(tracks.last)
+    #expect(lookedUpReadySections == delivery.requestsReadySections)
     let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(ready.id)))
     #expect(saved.isCurrent(for: ready.analysis, context: .init(track: ready)))
     #expect(saved.automaticCues?.isEmpty == false)
@@ -644,7 +664,8 @@ func sharedCatalogueKeepsSectionsWhenRhythmCannotSave(retained: Bool) async thro
     }
     for (name, data) in rhythms { #expect(pendingRhythm.read(name) == data) }
     #expect(!files.fileExists(atPath: root.appendingPathComponent(".shared-analysis-offset-v1.json").path))
-    #expect(model.sharedAnalysisRetryAt >= start.addingTimeInterval(300))
+    let delay: TimeInterval = delivery == .mixedPartial ? 601 : 300
+    #expect(model.sharedAnalysisRetryAt >= start.addingTimeInterval(delay))
     try files.removeItem(at: store.libraryURL)
     try files.moveItem(at: backup, to: store.libraryURL)
     await model.finishForShutdown()

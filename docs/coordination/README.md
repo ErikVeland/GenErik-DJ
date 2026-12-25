@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, mixed catalogue recovery.** A retained rhythm write failed while two ready recordings still needed a lookup. The Mac fix recovered all three independent arrangements, up from one. Offline restart recovered the dependent arrangement after storage recovered. [R1646](r1646-mixed-preparation-page.md)
+
 **25 December, waveform reuse across browser heights.** The parked deck reused every visible strip on all 12 repeat loads. The slowest repeat exact raster mounted 6.55–20.99 ms sooner. All 32 loads kept peer audio exact. Cue results changed with run order and all exceeded the limit. [R1645](r1645-waveform-reuse-across-browser-heights.md)
 
 **25 December, partly open waveform handoff.** The parked deck reused exact strips on all nine repeat loads. The slowest repeat raster mounted 20.84–28.40 ms sooner. The worst repeat Cue rose from 49.76 to 54.05 ms. All 48 loads kept peer audio exact. [R1644](r1644-parked-waveform-height-reuse.md)

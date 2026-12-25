@@ -641,11 +641,17 @@ extension ReplicaModel {
         }
         try Task.checkCancellation()
         guard canReadSharedAnalysis, version == musicLibraryCatalogVersion else { return }
-        if let firstSaveError { throw firstSaveError }
         var requestedNames = page.names.subtracting(retainedRhythm.keys)
-        if !recoveredVersions.isEmpty {
-            var needed = Set(page.rhythm.keys)
+        let rhythmWriteFailed = firstSaveError != nil
+        if rhythmWriteFailed || !recoveredVersions.isEmpty {
+            var needed = rhythmWriteFailed ? [] : Set(page.rhythm.keys)
             for candidate in candidates {
+                if rhythmWriteFailed {
+                    // A section with complete local rhythm can save without a library write.
+                    guard let track = library.track(id: candidate.id),
+                        !DeepAnalysisProfile.current.needsAnalysis(after: track.analysis.deepBeatAnalysis)
+                    else { continue }
+                }
                 if let saved = recoveredVersions[candidate.id] {
                     if saved != MusicalStructureAnalyzer.version {
                         needed.insert(SharedTrackArrangement.recordName(for: candidate.analysis))
@@ -656,6 +662,7 @@ extension ReplicaModel {
             }
             requestedNames.formIntersection(needed)
         }
+        if requestedNames.isEmpty, let firstSaveError { throw firstSaveError }
         let downloaded: [String: Data]
         let lookupSucceeded: Bool
         do {
