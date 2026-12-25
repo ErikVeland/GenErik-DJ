@@ -1,5 +1,7 @@
 # Current work
 
+**Browser close before first layout.** The scheduled SwiftUI transaction dominated 12 saved Mac closes. Deck and waveform calls appeared in a small share of the partly open samples. Keep the verified paths and measure an operation in the scheduled update before changing the UI. [R1659](r1600-verified-load-work.md#r1659--check-the-scheduled-graph-update-after-close)
+
 **Fixed loop at tile width.** The candidate removed slow draws in the estimated loop interior and shortened the worst repeat handoff. Both expanded runs widened the first and worst repeat display gap. The candidate stays archived. [R1658](r1658-fixed-loop-tile-width.md)
 
 **Fixed loop interior.** Slow draws fell in all four Load comparisons. The worst repeat full waveform arrived 1.70–7.33 ms sooner. Both expanded runs delayed the worst repeat Cue, so the candidate stays archived. [R1657](r1657-fixed-loop-interior.md)

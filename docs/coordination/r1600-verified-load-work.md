@@ -87,9 +87,26 @@ The current mounted gesture reached Ready with the library queue held at both br
 
 Across 192 immediate-reply loads, Cue had already missed 16.67 ms before first layout in 159 cases. On the slowest Cue, the main actor received a prepared source 51.37 ms after the worker resumed. Focus on the main-thread interval after close and before the pending deck mounts. [R1647](r1647-sustained-mounted-playlist.md)
 
+## R1659 · Check the scheduled graph update after close
+
+R1659 reads the saved Mac profiles from browser close return to first host layout. All 12 sampled closes left deck A idle until after Cue. Deck B played its four-second loop. The checks trim 0.3 ms from each end of the interval. A stack can contain more than one listed call.
+
+| Saved capture | Samples | SwiftUI transaction | Deck body or content | Deck load slot read | Waveform view or raster | Native table |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| R1655, partly open, slider idle | 395 | 390 | 25 | 16 | 10 | 0 |
+| R1655, partly open, slider released | 374 | 370 | 24 | 18 | 8 | 0 |
+| R1640, partly open, slider released | 681 | 672 | 44 | 47 | 15 | 0 |
+| R1640, expanded, slider released | 222 | 220 | 0 | 0 | 0 | 0 |
+
+The framework transaction spans nearly all running samples at both heights. Deck body, slot and waveform calls appear in short parts of the partly open transaction. The expanded trace has zero samples in those call groups. A sample count describes the recorded stacks. SwiftUI can continue processing a view after its body returns.
+
+The older deck probe timed 1.50–2.07 ms of direct view work before layout on partly open loads. Removing outer deck evaluations in a later trial delayed the slowest repeat Cue and widened the display gap in both orders. Reusing an observation key path also delayed the slowest repeat waveform and transport. Keep the current deck, list and waveform paths. [R1435](r1435-deck-layout-profile.md) · [R1602](r1602-cache-hit-layout-profile.md) · [R1640](r1640-deck-observation-keypath.md)
+
+`TestBuilds/r1659` holds the stack extractor, call counts and input digests. This check uses the earlier profiles. The current app source matches `352725f1`. The reported freeze, physical TDJ1 comparison and eight-hour set remain open.
+
 ## Next check
 
-1. Start from the verified playlist dismissal, drawing and waveform paths above. Before changing the app, record the operation to remove, its measured cost and the stage where the DJ will feel the gain. Use the saved dismissal traces first. Use the held Music reply only if another trace can isolate that operation. Changing the list renderer, moving resize to a later pass and reordering waveform publication already moved the delay elsewhere. Revisit one only when evidence accounts for its regression. [R1639](r1639-isolated-browser-dismissal.md) · [R1640](r1640-deck-observation-keypath.md)
+1. Start from the verified playlist dismissal, drawing and waveform paths above. Look for repeated work in the scheduled graph update after close. Before changing the app, record the operation to remove, its measured cost and the stage where the DJ will feel the gain. Use a further trace when it can isolate a specific operation. Changing the list renderer, moving resize to a later pass and reordering waveform publication already moved the delay elsewhere. Revisit one only when evidence accounts for its regression. [R1639](r1639-isolated-browser-dismissal.md) · [R1640](r1640-deck-observation-keypath.md)
 2. Use the full Load gesture to decide whether to keep a browser, layout or handoff change. Check the first load and slowest repeat at both browser heights. Use the same audio buffer and reverse the order. Check that the targeted timing improves consistently against repeated same-binary controls. A repeatable loss in Cue, the longest display gap, full waveform or transport commit keeps the candidate in the archive. Require exact peer audio and saved preparation. Keep the 16.67 ms Cue limit.
 3. Track each measured Mac gain against its physical gate. Count browser dismissal, waveform handoff and touch response towards TDJ1 parity when the corresponding A10X comparison shows it. Use the same long mix and device setup for that comparison when device testing resumes.
 
