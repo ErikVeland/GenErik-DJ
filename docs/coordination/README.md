@@ -1,5 +1,7 @@
 # Current work
 
+**Fixed loop interior.** Slow draws fell in all four Load comparisons. The worst repeat full waveform arrived 1.70–7.33 ms sooner. Both expanded runs delayed the worst repeat Cue, so the candidate stays archived. [R1657](r1657-fixed-loop-interior.md)
+
 **Loop Canvas movement.** Both SwiftUI groups matched the existing pixels and still drew slowly in the private mix. Holding the fill still with both vertical edges offscreen matched all 1,376 image comparisons and 72 AppKit captures. [R1656](r1656-loop-canvas-groups.md)
 
 **Browser close with an idle slider.** The close call took 1.91–2.88 ms less without a release. All 16 closes still needed two layouts before Cue. The scheduled SwiftUI update dominated the wait before first layout. [R1655](r1655-isolated-close-contact.md)
