@@ -1,5 +1,7 @@
 # Current work
 
+**Arrangement read during waveform restart.** The candidate reduced two reads to one in the focused test. First expanded Cue took longer in both mounted comparisons. Keep the verified Load path and archive the patch. All 64 ordinary loads restored the selected preparation and kept the peer exact. [R1672](r1672-arrangement-read-restart.md)
+
 **Pending waveform during Music opening.** All 16 held loads passed the exact pending-bin check. In the long hold the mix's sections and cues were missing at the first Ready check. They appeared by 31.79 ms after commit in the measured recheck. [R1671](r1671-alternating-pending-waveforms.md)
 
 **Switching between prepared recordings.** All 16 mounted Mac loads restored the selected waveform, grid and arrangement when alternating between two recordings. The peer matched 2,617,856 stereo frames. Every early Cue exceeded 16.67 ms. [R1670](r1670-mixed-preparation-replay.md)
