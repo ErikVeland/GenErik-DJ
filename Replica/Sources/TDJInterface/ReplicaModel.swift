@@ -12,22 +12,22 @@ enum PlaybackInputSource: Equatable { case touch, controller }
 @MainActor @Observable public final class ReplicaModel {
     let controllerInput = ControllerMIDIConnection()
     @ObservationIgnored lazy var hardwareControlIngress = HardwareControlIngress(core: playback.core, onAccepted: { [weak self] time, session in
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.hardwareControlIngress.finishPresentationReceipt()
-            if self.storeAccess.performanceSessionStart == session {
-                self.storeAccess.beginControllerUse(now: time)
-            }
-            // During playback the existing native snapshot readback updates UI.
-            // When stopped, process the accepted command through the idle consumer.
-            if !self.playback.outputActive {
-                self.playback.core.processControlsWhileIdle()
-                self.refreshPlayback()
-            }
-        }
+        Task { @MainActor [weak self] in self?.hardwareDidAcceptReceipt(at: time, session: session) }
     }, onFailure: { [weak self] message in
         Task { @MainActor [weak self] in self?.status = message }
     })
+    private func hardwareDidAcceptReceipt(at time: Date, session: Date?) {
+        hardwareControlIngress.finishPresentationReceipt()
+        if storeAccess.performanceSessionStart == session {
+            storeAccess.beginControllerUse(now: time)
+        }
+        // Running output publishes the native snapshot. Stopped output uses
+        // the existing idle consumer, which must never race an audio callback.
+        if !playback.outputActive {
+            playback.core.processControlsWhileIdle()
+            refreshPlayback()
+        }
+    }
     func configureHardwareIngressAccess() {
         let ingress = hardwareControlIngress
         ingress.updateAccess(storeAccess.hardwareAccessPolicy)

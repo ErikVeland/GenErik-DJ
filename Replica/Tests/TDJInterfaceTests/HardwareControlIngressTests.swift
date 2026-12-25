@@ -100,3 +100,91 @@ struct HardwareControlIngressTests {
         #expect(core.headphoneCueMask == 0)
     }
 }
+
+/// The original Z1 MODE Play/Stop control remains on the transport owner until
+/// the generation-aware ingress migrates. This virtual regression exercises its
+/// actual worker-delivery envelope, not a claim of off-main Play/Stop.
+@Test @MainActor func originalZ1WorkerPlayStopEdgesWhilePeerPlaysAndLoadIsPending() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.configureHardwareIngressAccess()
+    model.load(trackID: track.id, deck: .b)
+    await model.playbackLoads?.value
+    model.toggleSync(deck: .b)
+    model.pressPlay(deck: .b, vinylStop: false)
+    await model.flushTransportRequests()
+    #expect(model.playback.core.snapshot()?.b.phase == .playing)
+
+    var route = HardwareZ1ControlRoute()
+    func report(_ buttons: UInt8) throws {
+        var bytes = [UInt8](repeating: 0, count: 30)
+        bytes[0] = 1
+        for index in stride(from: 1, to: 29, by: 2) { bytes[index] = 0xff; bytes[index + 1] = 7 }
+        bytes[29] = buttons
+        let delivery = route.consume(try Z1InputReport(bytes: bytes)) { control in
+            _ = try? model.hardwareControlIngress.submit(control)
+        }
+        model.receiveHardwareZ1Reports([delivery])
+    }
+
+    // Establish baseline and then hold the selected track's decode in flight.
+    try report(0)
+    let (entered, enteredSignal) = AsyncStream<Void>.makeStream()
+    let (released, releaseSignal) = AsyncStream<Void>.makeStream()
+    model.playback.loadCheckpoint = { checkpoint in
+        if case .decoded = checkpoint {
+            enteredSignal.yield(())
+            for await _ in released { break }
+        }
+    }
+    model.load(trackID: track.id, deck: .a)
+    for await _ in entered { break }
+    #expect(model.isPreparingTrack(.a))
+    try report(2)
+    try report(0x12)            // MODE + A: queue once.
+    #expect(model.playWhenReady.contains(.a))
+    try report(0x12)            // Still held: no second edge.
+    #expect(model.playWhenReady.contains(.a))
+    try report(2)
+    try report(0x12)            // Intentional second edge cancels the queued start.
+    #expect(!model.playWhenReady.contains(.a))
+    try report(2)
+    try report(0x12)            // A new press queues once again.
+    #expect(model.playWhenReady.contains(.a))
+    try report(0x12)
+    let peerBefore = try #require(model.playback.core.snapshot()?.b.sourceFrame)
+    let peerAudio = model.playback.core.renderOffline(frames: 512)
+    #expect(model.playback.core.snapshot()?.b.phase == .playing)
+    #expect((model.playback.core.snapshot()?.b.sourceFrame ?? 0) > peerBefore)
+    #expect(peerAudio.left.allSatisfy(\.isFinite))
+    releaseSignal.yield(())
+    releaseSignal.finish()
+    await model.playbackLoads?.value
+    model.playback.loadCheckpoint = nil
+    await model.flushTransportRequests()
+    await model.playback.flushSourcePreparations()
+    for _ in 0..<256 {
+        if model.playback.core.snapshot()?.a.phase == .playing { break }
+        _ = model.playback.core.renderOffline(frames: 512)
+        model.refreshPlayback()
+    }
+    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    #expect(model.playback.core.snapshot()?.b.phase == .playing)
+
+    // Ready/playing transport: a released/repressed MODE button stops once.
+    try report(2)
+    try report(0x12)
+    await model.flushTransportRequests()
+    for _ in 0..<256 {
+        if model.playback.core.snapshot()?.a.phase.active != true { break }
+        _ = model.playback.core.renderOffline(frames: 512)
+        model.refreshPlayback()
+    }
+    #expect(model.playback.core.snapshot()?.a.phase.active == false)
+    let stopped = model.playback.core.snapshot()?.a.sourceFrame
+    try report(0x12)            // Holding Stop must never start it again.
+    await model.flushTransportRequests()
+    #expect(model.playback.core.snapshot()?.a.phase.active == false)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == stopped)
+    await model.finishForShutdown()
+}
