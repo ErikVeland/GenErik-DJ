@@ -13,6 +13,7 @@
         private(set) var isReceiving = false
         private let cueIngress: HardwareControlIngress
         private var enabled = false
+        private var closing = false
         private var worker: Worker?
         private var activeGeneration: UUID?
         private var accessoryID: UInt64?
@@ -44,6 +45,8 @@
                             UInt64($0.connectionID) == accessoryID && $0.isConnected
                         })
                     else { return }
+                    closing = true
+                    isReceiving = false
                     worker?.stop()
                 }.store(in: &subscriptions)
             onState?("Waiting for Z1.", nil)
@@ -53,6 +56,7 @@
         func stop() {
             guard enabled else { return }
             enabled = false
+            closing = true
             subscriptions.removeAll()
             NIControllerAccessoryConnection.releaseAccessoryNotifications()
             reconnectTask?.cancel()
@@ -81,6 +85,7 @@
             reconnectTask = nil
             let generation = UUID()
             activeGeneration = generation
+            closing = false
             accessoryID = UInt64(accessory.connectionID)
             isReceiving = false
             onState?("Opening the Z1 native connection.", nil)
@@ -100,14 +105,15 @@
             guard activeGeneration == generation else { return }
             switch event {
             case .state(let message, let mapper, let receiving):
-                guard enabled else { return }
+                guard enabled, !closing else { return }
                 isReceiving = receiving
                 onState?(message, mapper)
             case .reports(let reports):
-                guard enabled else { return }
+                guard enabled, !closing else { return }
                 onReports?(reports)
             case .closed(let message):
                 activeGeneration = nil
+                closing = false
                 accessoryID = nil
                 worker = nil
                 isReceiving = false
@@ -163,7 +169,6 @@
             private var lastFeedback: [UInt8] = []
             private var receivedInput = false
             private var previousButtons: UInt8?
-            private var expeditedCueEnabled = true
             private var failure: String?
             private var opened = false
 
@@ -338,25 +343,21 @@
 
             /// Match Z1ControlMapper's exact rising edges. The first report
             /// establishes baseline; MODE repurposes these buttons for Play.
-            /// Keep the original report for all unmigrated controls. Accepted
+            /// Keep the original report for all unmigrated controls. Native-handled
             /// Cue edges are explicitly marked so UI never toggles them twice.
             private func routeCue(_ report: Z1InputReport) -> HardwareZ1Report {
                 let rising = previousButtons.map { report.buttons & ~$0 } ?? 0
                 previousButtons = report.buttons
                 var submitted: Set<DeckID> = []
-                if !report.mode, expeditedCueEnabled {
+                if !report.mode {
                     for (mask, deck) in [(UInt8(0x10), DeckID.a), (UInt8(1), DeckID.b)] where rising & mask != 0 {
                         lock.withLock {
-                            guard !stopped, expeditedCueEnabled else { return }
-                            do {
-                                _ = try cueIngress.submitCue(deck: deck)
-                                submitted.insert(deck)
-                            } catch {
-                                // Preserve order relative to the ordinary
-                                // fallback. No later expedited edge can pass
-                                // this unsubmitted edge before reconnection.
-                                expeditedCueEnabled = false
-                            }
+                            guard !stopped else { return }
+                            // Consume the edge once even on denial/full. Ingress
+                            // reports failure separately; never retry this
+                            // hardware edge through the UI or defer its toggle.
+                            submitted.insert(deck)
+                            _ = try? cueIngress.submitCue(deck: deck)
                         }
                     }
                 }

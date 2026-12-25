@@ -84,7 +84,6 @@
             private var input: UnsafeMutablePointer<UInt8>?
             private var lastOutput: [UInt8] = []
             private var previousButtons: UInt8?
-            private var expeditedCueEnabled = true
 
             init(cueIngress: HardwareControlIngress, publish: @escaping @Sendable (Event) -> Void) {
                 self.cueIngress = cueIngress
@@ -203,7 +202,6 @@
                 if let input { IOHIDDeviceRegisterInputReportCallback(removed, input, 128, nil, nil) }
                 device = nil
                 previousButtons = nil
-                expeditedCueEnabled = true
                 lastOutput = []
                 publish(.state("Z1 disconnected", nil, false))
             }
@@ -212,7 +210,6 @@
                 guard device == nil, let input, !lock.withLock({ stopped }) else { return }
                 device = candidate
                 previousButtons = nil
-                expeditedCueEnabled = true
                 lastOutput = []
                 var feature = [UInt8](repeating: 0, count: 33)
                 feature[0] = 0xd2
@@ -257,17 +254,12 @@
                     let rising = previousButtons.map { report.buttons & ~$0 } ?? 0
                     previousButtons = report.buttons
                     var submitted: Set<DeckID> = []
-                    if !report.mode, expeditedCueEnabled {
+                    if !report.mode {
                         for (mask, deck) in [(UInt8(0x10), DeckID.a), (UInt8(1), DeckID.b)] where rising & mask != 0 {
-                            guard expeditedCueEnabled else { break }
-                            do {
-                                _ = try cueIngress.submitCue(deck: deck)
-                                submitted.insert(deck)
-                            } catch {
-                                // An unsubmitted edge falls back to ordered
-                                // UI handling; no later edge may pass it.
-                                expeditedCueEnabled = false
-                            }
+                            // Handle this physical edge only once. Ingress
+                            // reports rejection; UI must not retry the toggle.
+                            submitted.insert(deck)
+                            _ = try? cueIngress.submitCue(deck: deck)
                         }
                     }
                     return .init(report: report, submittedCues: submitted)
