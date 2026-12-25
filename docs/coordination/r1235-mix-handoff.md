@@ -2,6 +2,8 @@
 
 21 December 2026 · R1235 · Application source e2a308ab8
 
+For the return handover, use the [current source, results and private transfer inventory](r1674-other-mac-handover.md).
+
 **The goal is paused. Keep the iPad untouched until Erik returns.** Leave sync, delivery, recovery and pool campaigns stopped. No device build or install occurred during this handover. Work from local copies. Keep one Mac responsible for changes at a time.
 
 The target is an eight-hour set on the 2017 A10X iPad Pro with TDJ1's audio continuity, touch response and waveform clarity. Erik reported a clean paired Z1 transition on build 377 and TDJ1. No sustained run establishes parity. Audio faults, visible stutter and late or missed touches each block acceptance.
