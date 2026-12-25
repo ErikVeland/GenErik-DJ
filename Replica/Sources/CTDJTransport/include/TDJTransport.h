@@ -428,6 +428,9 @@ int32_t tdj_engine_output_sources_ready(tdj_engine *engine);
 // One serial producer. The audio callback is the sole consumer during output.
 bool tdj_can_submit_standard_command(const tdj_engine *engine);
 bool tdj_submit(tdj_engine *engine, tdj_command command);
+/* Hardware control producers share the ordered render FIFO, with independent acknowledgements.
+ * Zero means not accepted; the audio callback never takes the producer lock. */
+uint64_t tdj_submit_hardware_mixer(tdj_engine *engine, int32_t deck_index, int32_t parameter, double value);
 uint32_t tdj_playing_pads(tdj_engine *engine);
 void tdj_microphone_set_enabled(tdj_engine *engine, bool enabled);
 void tdj_microphone_push(tdj_engine *engine, const float *samples, uint32_t count, uint32_t stride, double rate);

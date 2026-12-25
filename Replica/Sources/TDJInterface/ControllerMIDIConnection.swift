@@ -259,7 +259,8 @@ struct ControllerFeedbackBinding: Codable, Identifiable, Equatable {
     }
 }
 
-/// Core MIDI callbacks never touch the observed model or the audio renderer.
+/// Core MIDI callbacks never touch the observed model. The verified cue-only
+/// route submits bounded native commands without waiting for UI observation.
 final class ControllerMIDIInbox: @unchecked Sendable {
     enum Payload {
         case bytes([UInt8])
@@ -269,13 +270,35 @@ final class ControllerMIDIInbox: @unchecked Sendable {
         let source: UInt32
         let payload: Payload
         var timestamp: UInt64 = 0
+        var cueReceipts: [Int: DeckID] = [:]
+    }
+    private struct FastCueRoute {
+        let source: UInt32
+        var route: ControllerMIDICueRoute
+        let submit: @Sendable (DeckID) throws -> Void
     }
     private let lock = NSLock()
+    private var fastCueRoute: FastCueRoute?
     private var frames: [Frame] = []
     private var overflow = false
     private var refresh = false
+    func installCueRoute(source: UInt32, route: ControllerMIDICueRoute, submit: @escaping @Sendable (DeckID) throws -> Void) {
+        lock.lock()
+        fastCueRoute = .init(source: source, route: route, submit: submit)
+        lock.unlock()
+    }
+
+    func invalidateCueRoute(source: UInt32? = nil, purge: Bool = false) {
+        lock.lock()
+        defer { lock.unlock() }
+        if source == nil || fastCueRoute?.source == source { fastCueRoute = nil }
+        if purge, let source { frames.removeAll { $0.source == source } }
+    }
+
     func requestRefresh() {
         lock.lock()
+        // Topology may have changed before the main run loop can inspect it.
+        fastCueRoute = nil
         refresh = true
         lock.unlock()
     }
@@ -285,6 +308,7 @@ final class ControllerMIDIInbox: @unchecked Sendable {
         if frames.count < 128 && bytes.count <= 4096 {
             frames.append(.init(source: source, payload: .bytes(bytes), timestamp: timestamp))
         } else {
+            fastCueRoute = nil
             overflow = true
         }
     }
@@ -292,13 +316,20 @@ final class ControllerMIDIInbox: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if frames.count < 128 && messages.count <= 256 {
-            frames.append(.init(source: source, payload: .messages(messages)))
+            var receipts: [Int: DeckID] = [:]
+            if var fast = fastCueRoute, fast.source == source {
+                receipts = fast.route.consume(messages, submit: fast.submit)
+                fastCueRoute = fast
+            }
+            frames.append(.init(source: source, payload: .messages(messages), cueReceipts: receipts))
         } else {
+            fastCueRoute = nil
             overflow = true
         }
     }
     func signalOverflow() {
         lock.lock()
+        fastCueRoute = nil
         overflow = true
         lock.unlock()
     }
@@ -373,7 +404,9 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
     var feedbackStatus = "Feedback output is off."
     var status = "Controller input is off."
     var lastInput = "No input received."
-    var learning: ControllerAction?
+    var learning: ControllerAction? {
+        didSet { if learning != nil { inbox.invalidateCueRoute() } }
+    }
     var learningShifted = false
     var learningEncoding = ControllerMIDIEncoding.absolute
     var learningInverted = false
@@ -441,6 +474,9 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var pollingInterval = 0.0
     @ObservationIgnored private let inbox = ControllerMIDIInbox()
+    @ObservationIgnored var hardwareCueIngress: HardwareControlIngress? {
+        didSet { inbox.invalidateCueRoute() }
+    }
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let factoryPacketSender: (([UInt8], Int32) -> Bool)?
     private struct PendingFactorySetup {
@@ -613,6 +649,7 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
         RunLoop.main.add(timer, forMode: .common)
     }
     func stop() {
+        inbox.invalidateCueRoute()
         pendingFactorySetups.removeAll()
         factoryInputReadyTimes.removeAll()
         for session in factorySessions { sendFactorySetup(session, starting: false) }
@@ -824,6 +861,7 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
     }
 
     func reconcileFactoryProfiles(reassigning: Set<Int32> = []) {
+        inbox.invalidateCueRoute()
         factorySetupFailure = nil
         let presentSources = Set(sources.map(\.id))
         for (source, profile) in manualFactoryProfiles {
@@ -1317,6 +1355,7 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
      * Resets manual protocol state and reconnects only when the required input port changes.
      */
     private func setManualInputProtocol(_ input: ControllerProfileData.InputProtocol?, source: Int32) {
+        inbox.invalidateCueRoute()
         deckBanks[source] = nil
         let wasConnected = connectedEndpoints[source] != nil
         manualInputProtocols[source] = input
@@ -1354,9 +1393,24 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
             let source = sources.first(where: { $0.id == id })
         else { return false }
         let inputPort = inputPort(for: id)
+        // Only one ordinary, manually mapped cue-only endpoint is admitted.
+        // Mixed bindings, native profiles, bridge/raw protocols and the legacy
+        // byte port retain the existing path. Reconnection revalidates the route.
+        inbox.invalidateCueRoute()
+        if connectedEndpoints.isEmpty, !originalZ1Bridge, learning == nil, protocolPort != 0,
+            inputPort == protocolPort, inputProtocol(for: id) == nil,
+            factoryBindings[id] == nil, manualFactoryProfiles[id] == nil,
+            activeInputIDs.contains(id), let ingress = hardwareCueIngress,
+            let route = ControllerMIDICueRoute(bindings: bindings.filter { $0.source == id })
+        {
+            inbox.installCueRoute(source: source.reference, route: route) { deck in
+                _ = try ingress.submitCue(deck: deck)
+            }
+        }
         let result = MIDIPortConnectSource(
             inputPort, source.reference, UnsafeMutableRawPointer(bitPattern: Int(source.reference)))
         guard result == noErr else {
+            inbox.invalidateCueRoute(source: source.reference, purge: true)
             if id == selected { status = "The controller input could not connect (\(result))." }
             return false
         }
@@ -1389,6 +1443,7 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
         return true
     }
     private func disconnectInput(_ id: Int32) {
+        if let endpoint = connectedEndpoints[id] { inbox.invalidateCueRoute(source: endpoint, purge: true) }
         pendingFactorySetups[id] = nil
         factoryInputReadyTimes[id] = nil
         let endpoint = connectedEndpoints.removeValue(forKey: id)
@@ -1436,6 +1491,7 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
         { connectInput(source.id) }
     }
     func setBridgeMode(_ enabled: Bool) {
+        inbox.invalidateCueRoute()
         originalZ1Bridge = enabled
         if enabled {
             midiFeedbackEnabled = false
@@ -2127,6 +2183,7 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
         "\(binding.source)-\(binding.umpGroup)-\(binding.channel)-\(binding.kind.rawValue)-\(binding.number)-\(binding.parameter ?? 0)-\(binding.noteNumber ?? 0)-\(binding.isShifted ? 1 : 0)" + (binding.lowNumber.map { "-\($0)" } ?? "")
     }
     private func persist() {
+        inbox.invalidateCueRoute()
         bindingCount = bindings.count
         takeoverStates.removeAll()
         if let data = try? JSONEncoder().encode(bindings) { preferences.set(data, forKey: Self.storageKey) }
@@ -2603,7 +2660,13 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
                 status = "Controller input overload. Input disconnected; reconnect to continue."
                 return
             }
-            for message in messages { receive(message, source: sourceID) }
+            for (index, message) in messages.enumerated() {
+                if let deck = frame.cueReceipts[index] {
+                    receiveFastCueReceipt(message, deck: deck, source: sourceID)
+                } else {
+                    receive(message, source: sourceID)
+                }
+            }
         }
         flushPendingActions()
         sendFeedback()
@@ -2622,6 +2685,17 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
         pendingJogValues.removeAll(keepingCapacity: true)
         for (target, value) in pending { sendAction(target, value: value, jog: jogs[target]) }
     }
+    private func receiveFastCueReceipt(_ message: ControllerMIDIMessage, deck: DeckID, source: Int32) {
+        // A native command (or its held/release edge) already owns this input.
+        // Mirror the edge for a later fallback, without sending or learning it.
+        lastInput = "Input \(source) · Headphone cue \(deck.rawValue.uppercased())"
+        guard learning == nil, let key = ControllerMIDICueRoute.Input(message) else { return }
+        for binding in inputBindings(source: source)
+        where ControllerMIDICueRoute.input(for: binding) == key && binding.action.deck == deck {
+            values[bindingValueKey(binding)] = message.isNoteOff ? 0 : max(message.normalized, 1 / Double(message.maximum))
+        }
+    }
+
     func receive(_ message: ControllerMIDIMessage, source sourceID: Int32) {
         let parameterLabel = message.kind == .program ? " bank" : " parameter"
         let parameter = message.parameter.map { "\(parameterLabel) \($0)" } ?? ""

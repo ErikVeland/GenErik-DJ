@@ -1106,6 +1106,16 @@ public final class SampleTransport: @unchecked Sendable {
         command.value = value
         try send(command)
     }
+    /// The hardware ingress uses a native producer lock and separate command IDs.
+    /// It does not access the main-actor counters, preparation dictionaries or capture probes.
+    package func submitHardwareCue(deck: DeckID, selected: Bool? = nil) throws -> UInt64 {
+        let parameter = selected == nil ? TDJ_MIX_CUE_TOGGLE : MixerParameter.cue.rawValue
+        let commandID = tdj_submit_hardware_mixer(pointer, Int32(deck.transportIndex), parameter,
+                                                   selected == true ? 1 : 0)
+        guard commandID != 0 else { throw TransportError.queueFull }
+        return commandID
+    }
+
     package func toggleHeadphoneCue(deck: DeckID) throws {
         var command = tdj_command()
         command.kind = TDJ_MIXER

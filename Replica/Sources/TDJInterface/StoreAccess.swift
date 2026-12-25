@@ -70,6 +70,14 @@ private enum StoreAccessProductID: String, CaseIterable {
     public let previewStartedAt: Date
     public let developerAccess: Bool
 
+    @ObservationIgnored var hardwareAccessDidChange: ((HardwareAccessPolicy) -> Void)?
+    var hardwareAccessPolicy: HardwareAccessPolicy {
+        .init(entitled: developerAccess || hasPurchase(for: .controllerSupport),
+              previewEndsAt: previewEndsAt, performanceStart: performanceStartedAt,
+              controllerStart: controllerStartedAt, freeLimit: Self.controllerLimit)
+    }
+    private func publishHardwareAccess() { hardwareAccessDidChange?(hardwareAccessPolicy) }
+
     @ObservationIgnored private var activeProductIDs = Set<String>()
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var clockTask: Task<Void, Never>?
@@ -173,7 +181,7 @@ private enum StoreAccessProductID: String, CaseIterable {
         let changed = performanceStartedAt == nil || (controllerInput && controllerStartedAt == nil)
         if performanceStartedAt == nil { performanceStartedAt = now }
         if controllerInput && controllerStartedAt == nil { controllerStartedAt = now }
-        if changed { persistPerformance() }
+        if changed { persistPerformance(); publishHardwareAccess() }
         startPerformanceClock()
     }
 
@@ -182,6 +190,7 @@ private enum StoreAccessProductID: String, CaseIterable {
         clockNow = now
         controllerStartedAt = now
         persistPerformance()
+        publishHardwareAccess()
     }
 
     public func beginRecording(now: Date = Date()) {
@@ -200,6 +209,7 @@ private enum StoreAccessProductID: String, CaseIterable {
         controllerStartedAt = nil
         recordingStartedAt = nil
         try? FileManager.default.removeItem(at: performanceURL)
+        publishHardwareAccess()
     }
 
     public func isUnlocked(_ feature: StoreAccessFeature, now: Date = Date()) -> Bool {
@@ -327,6 +337,7 @@ private enum StoreAccessProductID: String, CaseIterable {
             verified.insert(transaction.productID)
         }
         activeProductIDs = verified
+        publishHardwareAccess()
     }
 
     private func startPerformanceClock() {

@@ -57,6 +57,16 @@
         }
 
         private static var notificationUsers = 0
+        static func retainAccessoryNotifications() {
+            if notificationUsers == 0 { EAAccessoryManager.shared().registerForLocalNotifications() }
+            notificationUsers += 1
+        }
+        static func releaseAccessoryNotifications() {
+            guard notificationUsers > 0 else { return }
+            notificationUsers -= 1
+            if notificationUsers == 0 { EAAccessoryManager.shared().unregisterForLocalNotifications() }
+        }
+
         private let model: Model
         private var name: String { model.name }
         init(model: Model) {
@@ -91,8 +101,7 @@
         func start() throws {
             guard !enabled else { return }
             enabled = true
-            if Self.notificationUsers == 0 { EAAccessoryManager.shared().registerForLocalNotifications() }
-            Self.notificationUsers += 1
+            Self.retainAccessoryNotifications()
             NotificationCenter.default.publisher(for: .EAAccessoryDidConnect)
                 .receive(on: RunLoop.main).sink { [weak self] notice in
                     guard let self else { return }
@@ -117,8 +126,7 @@
             guard enabled else { return }
             enabled = false
             subscriptions.removeAll()
-            Self.notificationUsers -= 1
-            if Self.notificationUsers == 0 { EAAccessoryManager.shared().unregisterForLocalNotifications() }
+            Self.releaseAccessoryNotifications()
             closeSession()
             onState?("\(name) disabled", nil)
         }

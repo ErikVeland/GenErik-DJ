@@ -3,6 +3,8 @@ import TDJCore
 
 extension ReplicaModel {
     func configureControllerMIDI() {
+        configureHardwareIngressAccess()
+        controllerInput.hardwareCueIngress = hardwareControlIngress
         controllerInput.onJogAction = { [weak self] target, motion in self?.applyControllerJog(target, motion: motion) }
         controllerInput.onTargetAction = { [weak self] target, value in
             self?.applyController(target.action, value: value, targetDeck: target.deck, argument: target.argument)

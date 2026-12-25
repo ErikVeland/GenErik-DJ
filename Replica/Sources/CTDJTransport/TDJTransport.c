@@ -385,6 +385,9 @@ struct tdj_engine {
     hotcue_keylock_tail hotcue_tails[TDJ_DECK_COUNT], held_tempo_overlap;
     tdj_command commands[COMMAND_CAPACITY];
     _Atomic unsigned command_write, command_read;
+    /* Serialise control producers only. The callback consumes the published FIFO without a lock. */
+    pthread_mutex_t command_producer_lock;
+    uint64_t hardware_command_sequence;
     tdj_message messages[MESSAGE_CAPACITY];
     _Atomic unsigned message_write, message_read;
     atomic_flag render_busy;
@@ -5797,6 +5800,11 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         free(e);
         return NULL;
     }
+    if (pthread_mutex_init(&e->command_producer_lock, NULL)) {
+        pthread_mutex_destroy(&e->saved_loop_worker_lock);
+        free(e);
+        return NULL;
+    }
     atomic_init(&e->saved_loop_file_published, false);
     // Fault in the fixed fade buffers before the render thread needs them.
     volatile unsigned char *tails = (volatile unsigned char *)e->hotcue_tails;
@@ -5990,6 +5998,7 @@ void tdj_engine_destroy(tdj_engine *e) {
     free(atomic_load_explicit(&e->loop_recorder_buffer, memory_order_acquire));
     for (unsigned i = 0; i < TDJ_DECK_COUNT; ++i)
         free(atomic_load_explicit(&e->vocals[i], memory_order_relaxed));
+    pthread_mutex_destroy(&e->command_producer_lock);
     pthread_mutex_destroy(&e->saved_loop_worker_lock);
     free(e);
 }
@@ -6041,10 +6050,7 @@ bool tdj_can_submit_standard_command(const tdj_engine *e) {
     return pending_command_count(e, write) < STANDARD_COMMAND_CAPACITY - 1;
 }
 
-bool tdj_submit(tdj_engine *e, tdj_command command) {
-    if ((command.kind == TDJ_ADAPTIVE_GRID || command.kind == TDJ_LOAD) && command.beatgrid.count &&
-        !tdj_beatgrid_validate(command.beatgrid, UINT64_MAX))
-        return false;
+static bool submit_locked(tdj_engine *e, tdj_command command) {
     unsigned write = atomic_load_explicit(&e->command_write, memory_order_relaxed);
     unsigned next = (write + 1) % COMMAND_CAPACITY;
     // Keep space for preview lifts and Stop in the same FIFO.
@@ -6065,6 +6071,39 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
     atomic_store_explicit(&e->command_write, next, memory_order_release);
     return true;
 }
+
+bool tdj_submit(tdj_engine *e, tdj_command command) {
+    /* Validation can scan an adaptive map; keep that work outside the producer critical section. */
+    if ((command.kind == TDJ_ADAPTIVE_GRID || command.kind == TDJ_LOAD) && command.beatgrid.count &&
+        !tdj_beatgrid_validate(command.beatgrid, UINT64_MAX))
+        return false;
+    pthread_mutex_lock(&e->command_producer_lock);
+    bool accepted = submit_locked(e, command);
+    pthread_mutex_unlock(&e->command_producer_lock);
+    return accepted;
+}
+
+uint64_t tdj_submit_hardware_mixer(tdj_engine *e, int32_t deck_index, int32_t parameter, double value) {
+    if (!e || deck_index < 0 || deck_index >= TDJ_DECK_COUNT || !isfinite(value))
+        return 0;
+    /* Only cue selection is enabled in this first ingress migration. */
+    if (parameter != TDJ_MIX_CUE && parameter != TDJ_MIX_CUE_TOGGLE)
+        return 0;
+    tdj_command command = {0};
+    command.kind = TDJ_MIXER;
+    command.deck = deck_index;
+    command.flag = parameter;
+    command.value = value;
+    pthread_mutex_lock(&e->command_producer_lock);
+    /* Native hardware IDs occupy a disjoint namespace from Swift source/preparation IDs. */
+    command.id = (UINT64_C(1) << 63) | (e->hardware_command_sequence + 1);
+    bool accepted = submit_locked(e, command);
+    if (accepted)
+        e->hardware_command_sequence += 1;
+    pthread_mutex_unlock(&e->command_producer_lock);
+    return accepted ? command.id : 0;
+}
+
 static bool message(tdj_engine *e, uint64_t id, uint64_t generation, int status, double cold_slice_deadline,
                     const tdj_play_retry *cold_play) {
     unsigned write = atomic_load_explicit(&e->message_write, memory_order_relaxed);

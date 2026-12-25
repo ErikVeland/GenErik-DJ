@@ -11,6 +11,28 @@ enum PlaybackInputSource: Equatable { case touch, controller }
 
 @MainActor @Observable public final class ReplicaModel {
     let controllerInput = ControllerMIDIConnection()
+    @ObservationIgnored lazy var hardwareControlIngress = HardwareControlIngress(core: playback.core, onAccepted: { [weak self] time, session in
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if self.storeAccess.performanceSessionStart == session {
+                self.storeAccess.beginControllerUse(now: time)
+            }
+            // During playback the existing native snapshot readback updates UI.
+            // When stopped, process the accepted command through the idle consumer.
+            if !self.playback.outputActive {
+                self.playback.core.processControlsWhileIdle()
+                self.refreshPlayback()
+            }
+        }
+    }, onFailure: { [weak self] message in
+        Task { @MainActor [weak self] in self?.status = message }
+    })
+    func configureHardwareIngressAccess() {
+        let ingress = hardwareControlIngress
+        ingress.updateAccess(storeAccess.hardwareAccessPolicy)
+        storeAccess.hardwareAccessDidChange = { [weak ingress] in ingress?.updateAccess($0) }
+    }
+
     let effectDisplay = EffectControlDisplay()
     var effects: [DeckID: [Int: EffectControl]] = [:] { didSet { effectDisplay.publish(effects) } }
     var selectedEffectSlots: [DeckID: Int] = [:]
@@ -958,7 +980,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     #if os(macOS)
         private var z1Connection: Z1HIDConnection?
     #elseif os(iOS)
-        private var z1Connection: NIControllerAccessoryConnection?
+        private var z1Connection: Z1AccessoryWorkerConnection?
         @ObservationIgnored var s2MK1Bridge: TraktorHIDBridgeConnection?
         var s2MK1Receiving = false
         @ObservationIgnored var s2MK1Controls = S2MK1Controls()
@@ -1077,20 +1099,22 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 return
             }
             #if os(macOS)
-                let connection = Z1HIDConnection()
+                configureHardwareIngressAccess()
+                let connection = Z1HIDConnection(cueIngress: hardwareControlIngress)
                 connection.onState = { [weak self] text, calibration in
                     self?.applyZ1ConnectionState(text, mapper: Z1ControlMapper(calibration: calibration))
                 }
-                connection.onReport = { [weak self] report in self?.receiveZ1(report) }
+                connection.onReports = { [weak self] reports in self?.receiveHardwareZ1Reports(reports) }
             #else
                 if controllerInput.originalZ1Bridge { controllerInput.setBridgeMode(false) }
-                let connection = NIControllerAccessoryConnection(model: .z1)
+                configureHardwareIngressAccess()
+                let connection = Z1AccessoryWorkerConnection(cueIngress: hardwareControlIngress)
                 connection.onState = { [weak self] text, mapper in
                     self?.applyZ1ConnectionState(text, mapper: mapper ?? Z1ControlMapper())
                 }
                 connection.onReports = { [weak self] reports in
                     guard let self else { return }
-                    receiveZ1Reports(reports, refresh: refreshPlayback)
+                    receiveHardwareZ1Reports(reports)
                 }
             #endif
             do {
@@ -1112,8 +1136,22 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         for report in reports { receiveZ1Report(report, mixerChanged: &mixerChanged, refresh: refresh) }
         if mixerChanged { refresh() }
     }
-    private func receiveZ1Report(_ report: Z1InputReport, mixerChanged: inout Bool, refresh: () -> Void) {
-        guard acceptControllerInput() else { return }
+    func receiveHardwareZ1Reports(_ reports: [HardwareZ1Report]) {
+        var mixerChanged = false
+        for delivery in reports {
+            receiveZ1Report(delivery.report, mixerChanged: &mixerChanged,
+                            hardwareOwnsCue: true, refresh: refreshPlayback)
+        }
+        if mixerChanged { refreshPlayback() }
+    }
+    private func receiveZ1Report(_ report: Z1InputReport, mixerChanged: inout Bool,
+                                 hardwareOwnsCue: Bool = false, refresh: () -> Void) {
+        guard acceptControllerInput() else {
+            // Keep the mapper in sync with worker-consumed edges after an
+            // async receipt, even if the controller allowance expired meanwhile.
+            if hardwareOwnsCue { _ = z1Mapper.consume(report) }
+            return
+        }
         if z1Mode != report.mode {
             z1Mode = report.mode
             mixerChanged = true
@@ -1134,7 +1172,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 publishPendingMixerState()
                 pressPlay(deck: deck, source: .controller)
             case .cue(let deck):
-                if submitHeadphoneCueToggle(deck: deck) { mixerChanged = true }
+                if !hardwareOwnsCue, submitHeadphoneCueToggle(deck: deck) { mixerChanged = true }
             case .filter(let deck):
                 publishPendingMixerState()
                 let value = playbackSnapshot?[deck].mixer.filterEnabled == true ? 0.0 : 1.0
