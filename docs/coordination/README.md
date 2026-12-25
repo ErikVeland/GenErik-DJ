@@ -1,5 +1,7 @@
 # Current work
 
+**Handover to the other Mac.** Start with the consolidated source, verified gains, private transfer inventory and recommended order for the remaining A10X, pool and 2.0 gates. [R1674](r1674-other-mac-handover.md)
+
 **A10X handover.** Use the paired 64-minute mix checklist with the original Z1 after the device hold. It covers both browser heights, Cue, waveform handoff and freeze capture. [R1673](r1673-a10x-load-handover.md)
 
 **Arrangement read during waveform restart.** The candidate reduced two reads to one in the focused test. First expanded Cue took longer in both mounted comparisons. Keep the verified Load path and archive the patch. All 64 ordinary loads restored the selected preparation and kept the peer exact. [R1672](r1672-arrangement-read-restart.md)
