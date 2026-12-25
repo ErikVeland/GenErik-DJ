@@ -76,6 +76,8 @@ Caching the deck observation key path sped up the first isolated close. The slow
 
 The current mounted gesture reached Ready with the library queue held at both browser heights. It also displayed the full saved preview before source opening returned. Cue missed its limit with the library queue free or held. Use the retained path for further browser checks. [R1642](r1642-mounted-library-contention.md)
 
+Across 192 immediate-reply loads, Cue had already missed 16.67 ms before first layout in 159 cases. On the slowest Cue, the main actor received a prepared source 51.37 ms after the worker resumed. Focus on the main-thread interval after close and before the pending deck mounts. [R1647](r1647-sustained-mounted-playlist.md)
+
 ## Next check
 
 1. Start from the verified playlist dismissal, drawing and waveform paths above. Use the saved dismissal traces to identify an operation before first layout that the app can remove. Use the held Music reply if another trace is needed to isolate that operation. Changing the list renderer, moving resize to a later pass and reordering waveform publication already moved the delay elsewhere. Revisit one only when evidence accounts for its regression. [R1639](r1639-isolated-browser-dismissal.md) · [R1640](r1640-deck-observation-keypath.md)
