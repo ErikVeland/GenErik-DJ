@@ -1,5 +1,7 @@
 # Current work
 
+**Drawing after the second layout.** The eight dock faces took 1.25–1.73 ms to draw in the partly open playlist loads. The expanded loads also waited for a Core Animation commit and recorded zero dock face draws. Keep the verified dock paint and waveform path. [R1661](r1661-drawing-after-second-layout.md)
+
 **Cue work after layout.** App view bodies used 1.33–2.22 ms before first layout in the late recording. Subtracting the whole pre-layout wait still leaves 183 of 191 repeat Cues over budget in the ordinary replay. Measure the wait from second layout to Cue too. [R1660](r1660-cue-phase-budget.md)
 
 **Browser close before first layout.** The scheduled SwiftUI transaction dominated 12 saved Mac closes. Deck and waveform calls appeared in a small share of the partly open samples. Keep the verified paths and measure an operation in the scheduled update before changing the UI. [R1659](r1600-verified-load-work.md#r1659--check-the-scheduled-graph-update-after-close)

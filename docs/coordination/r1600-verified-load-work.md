@@ -106,6 +106,8 @@ The older deck probe timed 1.50–2.07 ms of direct view work before layout on p
 
 The [R1660 body trace and Cue budget](r1660-cue-phase-budget.md) found 1.33–2.22 ms in app view bodies before first layout. Subtracting the whole pre-layout wait and both host layouts leaves 70 of 191 repeat Cue buffers over the limit.
 
+The [R1661 layer timer](r1661-drawing-after-second-layout.md) measured eight dock face draws after the second layout in each partly open load. Together they took 1.25–1.73 ms. The expanded loads also waited after the second layout, with zero dock face draws. Keep both heights in the same performance check.
+
 ## Next check
 
 1. Start from the verified playlist dismissal, drawing and waveform paths above. Look for repeated work before first layout and from second layout return to Cue. Before changing the app, record the operation to remove, its measured cost and the stage where the DJ will feel the gain. Use a further trace when it can isolate a specific operation. Changing the list renderer, moving resize to a later pass and reordering waveform publication already moved the delay elsewhere. Revisit one only when evidence accounts for its regression. [R1639](r1639-isolated-browser-dismissal.md) · [R1640](r1640-deck-observation-keypath.md)
