@@ -40,9 +40,12 @@ private final class QueuedReplayLookups: Sendable {
 }
 
 private struct ReplaySource: Decodable {
+    enum Role: String, Decodable { case peer, load }
+
     let file: String
     let fingerprint: String
     let frames: Int64
+    let role: Role?
     var url: URL { URL(fileURLWithPath: file) }
 
     func compareOpening() async throws -> (sameLength: Bool, sameOpening: Bool) {
@@ -543,7 +546,7 @@ private final class ReplayRead: @unchecked Sendable {
     }
 
     @MainActor private func clickReplayBrowserRow(
-        window: NSWindow, index: Int, count: Int, restoredSong: Bool = false
+        window: NSWindow, index: Int, count: Int, restoredSong: Bool = false, onArtwork: Bool = false
     ) async throws {
         let host = try #require(window.contentView)
         let rowHeight = LibraryBrowserRowWindow.rowHeight
@@ -596,28 +599,36 @@ private final class ReplayRead: @unchecked Sendable {
         clip.scroll(to: CGPoint(x: clip.bounds.minX, y: offset))
         scroll.reflectScrolledClipView(clip)
         host.layoutSubtreeIfNeeded()
-        try clickReplayBrowser(window: window, point: document.convert(CGPoint(x: clip.bounds.midX, y: rowCentre), to: nil))
+        let clickX = onArtwork ? clip.bounds.minX + 32 : clip.bounds.midX
+        try clickReplayBrowser(window: window, point: document.convert(CGPoint(x: clickX, y: rowCentre), to: nil))
     }
 
+    private typealias ReplayPlaylistRow = (id: String, index: Int, count: Int)
+
     @MainActor private func openReplayPlaylist(
-        window: NSWindow, browserHeight: Double, model: ReplicaModel, item: MusicLibraryItem
-    ) async throws -> (id: String, index: Int, count: Int) {
+        window: NSWindow, browserHeight: Double, model: ReplicaModel, items: [MusicLibraryItem]
+    ) async throws -> [ReplayPlaylistRow] {
         let catalogue = try #require(model.musicLibraryCatalog)
-        let playlist = try #require(catalogue.playlists.first { $0.itemIDs.contains(item.id) })
+        let playlist = try #require(catalogue.playlists.first { playlist in
+            items.allSatisfy { playlist.itemIDs.contains($0.id) }
+        })
         let projection = try await LibraryBrowserProjection.build(
             tracks: model.library.tracks, suggestionIDs: nil, search: "", sort: nil, category: .playlists,
             group: "music:" + playlist.id, playlists: model.collectionPlaylists.value, catalog: catalogue)
         let groups = try await LibraryGroupProjection.build(source: projection.groupSource, search: "").groups
         let index = try #require(groups.firstIndex { $0.id == "music:" + playlist.id })
-        let songIndex = try #require(projection.entries.firstIndex { $0.nativeItem?.id == item.id })
-        let songID = projection.entries[songIndex].id
-        model.playlistScrollHistory.remember(songID, in: "music:" + playlist.id)
+        let rows: [ReplayPlaylistRow] = try items.map { item in
+            let songIndex = try #require(projection.entries.firstIndex { $0.nativeItem?.id == item.id })
+            return (projection.entries[songIndex].id, songIndex, projection.entries.count)
+        }
+        let first = try #require(rows.first)
+        model.playlistScrollHistory.remember(first.id, in: "music:" + playlist.id)
 
         // The second rail button sits below the search bar and Songs button.
         try clickReplayBrowser(window: window, point: CGPoint(x: 32, y: browserHeight - 56 - 14 - 60 - 23))
         try await clickReplayBrowserRow(window: window, index: index, count: groups.count)
         print("Replay playlist selected groups=\(groups.count) entries=\(projection.entries.count) index=\(index)")
-        return (songID, songIndex, projection.entries.count)
+        return rows
     }
 
     @MainActor private struct ReplayLoadSlider {
@@ -2734,11 +2745,18 @@ private enum ReplayBrowserStart: String {
     try #require(browserStart == nil || windowed)
     var referenceFile: ReplaySource?
     var mixes = [ReplaySource]()
+    let usesSourceRoles = files.contains { $0.role != nil }
+    if usesSourceRoles {
+        try #require(files.allSatisfy { $0.role != nil })
+        try #require(files.count(where: { $0.role == .peer }) == 1)
+    }
     for file in files {
         let check = try await file.compareOpening()
         if windowed { try #require(check.sameLength && check.sameOpening) }
-        if file.frames < 100_000_000, check.sameOpening { referenceFile = file }
-        if file.frames > 100_000_000, check.sameLength { mixes.append(file) }
+        let playsAsPeer = usesSourceRoles ? file.role == .peer : file.frames < 100_000_000
+        let loadsOnA = usesSourceRoles ? file.role == .load : file.frames > 100_000_000
+        if playsAsPeer, check.sameOpening { referenceFile = file }
+        if loadsOnA, check.sameLength { mixes.append(file) }
     }
     let peer = try #require(referenceFile)
     try #require(!mixes.isEmpty)
@@ -2762,7 +2780,7 @@ private enum ReplayBrowserStart: String {
         #else
             let provider = ReplayProvider()
         #endif
-        var registered: MusicLibraryItem?
+        var registered: [MusicLibraryItem]?
         var hasArrangement = false
         #if os(macOS)
             // Copy metadata to a disposable workspace. The provider opens only the local replay files.
@@ -2778,11 +2796,14 @@ private enum ReplayBrowserStart: String {
                 provider.savedCatalogue = try JSONDecoder().decode(MusicLibraryCatalog.self,
                     from: Data(contentsOf: saved.appendingPathComponent("catalog.json")))
                 try #require(!provider.savedCatalogue.items.isEmpty)
-                if let id = registeredID {
-                    try #require(windowed && mixes.count == 1)
-                    let item = try #require(provider.savedCatalogue.items.first { $0.id == id })
-                    try #require(item.assetURL == mixes[0].url && item.isOnDevice)
-                    registered = item
+                if let registeredID {
+                    let ids = registeredID.split(separator: ",", omittingEmptySubsequences: false)
+                    try #require(windowed && ids.count == mixes.count && Set(ids).count == ids.count)
+                    registered = try zip(ids, mixes).map { id, source in
+                        let item = try #require(provider.savedCatalogue.items.first { $0.id == id })
+                        try #require(item.assetURL == source.url && item.isOnDevice)
+                        return item
+                    }
                     try FileManager.default.copyItem(at: saved.appendingPathComponent("Waveforms"),
                                                      to: workspace.waveformDirectory)
                     let arrangements = saved.appendingPathComponent("Arrangements")
@@ -2818,13 +2839,27 @@ private enum ReplayBrowserStart: String {
         let rotation = ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_ROTATION"].map { Int($0) ?? -1 }
         try #require(!detailCommand || (windowed && !savedIDs))
         try #require(selection != true || windowed)
-        let items = registered.map { [$0] } ?? mixes.enumerated().map { index, source in
+        let items = registered ?? mixes.enumerated().map { index, source in
             MusicLibraryItem(source: .init(platform: .iosMusic, persistentID: "mix-\(index)"),
                 title: "Mix", artist: "", duration: Double(source.frames) / 44100, assetURL: source.url, availability: .available)
         }
-        let originalTrack = registered.flatMap { model.library.track(for: $0.source) }
+        let originalTracks = try registered?.map { item in
+            try #require(model.library.track(for: item.source))
+        }
+        let verifiedWaveforms: [[WaveformBin]]? = try originalTracks.flatMap { tracks in
+            guard tracks.count > 1 else { return nil }
+            return try tracks.map { track in
+                let waveform = try model.store.hydrate(track).analysis.waveform
+                try #require(!waveform.isEmpty)
+                return waveform
+            }
+        }
+        let expectsArrangements = originalTracks?.map { track in
+            hasArrangement && (items.count == 1
+                || FileManager.default.fileExists(atPath: model.arrangementURL(track.id).path))
+        }
         if let rotation {
-            try #require(windowed && originalTrack != nil && repetitions.isMultiple(of: 16))
+            try #require(windowed && originalTracks?.count == 1 && repetitions.isMultiple(of: 16))
             try #require((0..<4).contains(rotation) && !savedIDs && !detailCommand && selection == nil)
         } else if savedIDs || detailCommand || selection == true {
             let saved = provider.savedCatalogue
@@ -2845,13 +2880,14 @@ private enum ReplayBrowserStart: String {
         }
         #if os(macOS)
             if let playbackRequests {
-                let saved = try #require(originalTrack)
+                try #require(originalTracks?.count == 1)
+                let saved = try #require(originalTracks?.first)
                 try #require(saved.nativeLibraryOnly == true && saved.nativePlaybackIdentity != saved.analysis.contentSHA256)
                 if recallOnly {
                     model.pendingDeckRecall[.a] = DeckRecall(saved)
                     model.startDeckRecall(visibleDecks: [.a])
                 } else {
-                    model.loadNativeMusic(try #require(registered), deck: .a)
+                    model.loadNativeMusic(try #require(registered?.first), deck: .a)
                 }
                 await model.flushWrites()
                 await model.flushDeckAnalysis()
@@ -3065,7 +3101,7 @@ private enum ReplayBrowserStart: String {
                 return mode == "retain"
             }
             try #require(expectsClippedSelection == nil || loadsFromPlaylist)
-            var playlistRow: (id: String, index: Int, count: Int)?
+            var playlistRows: [ReplayPlaylistRow]?
             let highlightLeadMS = try environment["TDJ_MIX_REPLAY_HIGHLIGHT_TO_LOAD_MS"].map { value in
                 let milliseconds = try #require(Int(value))
                 try #require((1...350).contains(milliseconds) && browserStart == .expanded && windowed)
@@ -3155,6 +3191,7 @@ private enum ReplayBrowserStart: String {
             let pass = ordinal / mixes.count
             let source = mixes[index]
             let item = items[index]
+            let originalTrack = originalTracks?[index]
             let command = rotation.map { ReplayLibraryCommand.ordered(pass: pass, start: $0) }
             let useDetail = command?.detail ?? detailCommand
             let useSavedIDs = command.map { !$0.detail } ?? savedIDs
@@ -3183,16 +3220,18 @@ private enum ReplayBrowserStart: String {
                 }
                 if loadsFromPlaylist, let window {
                     if ordinal == 0 {
-                        playlistRow = try await openReplayPlaylist(
-                            window: window, browserHeight: library.panel.extent, model: model, item: item)
+                        playlistRows = try await openReplayPlaylist(
+                            window: window, browserHeight: library.panel.extent, model: model, items: items)
                     }
-                    highlightID = try #require(playlistRow).id
+                    highlightID = try #require(playlistRows?[index]).id
                 }
                 func highlightSong() async throws {
+                    let playlistRow = playlistRows?[index]
                     if let playlistRow, let window {
                         // Enter from the artwork so the row's separate Load menu cannot take the click.
                         try await clickReplayBrowserRow(
-                            window: window, index: playlistRow.index, count: playlistRow.count, restoredSong: true)
+                            window: window, index: playlistRow.index, count: playlistRow.count,
+                            restoredSong: items.count == 1, onArtwork: true)
                         try #require(model.selectedTrackID == playlistRow.id)
                         print("Replay playlist song selected load=\(ordinal) index=\(playlistRow.index)")
                     } else {
@@ -3499,6 +3538,9 @@ private enum ReplayBrowserStart: String {
                 let display = try #require(model.waveformTrack(.a))
                 let visible = display.analysis.waveform.count
                 #expect(display.id == saved.id && visible > 0)
+                if let verifiedWaveforms {
+                    #expect(display.analysis.waveform == verifiedWaveforms[index])
+                }
                 let sections = model.arrangements[current]?.sections.count ?? 0
                 let cueBank = model.performance.cues[current.id]
                 let cues = cueBank?.values.filter {
@@ -3515,7 +3557,7 @@ private enum ReplayBrowserStart: String {
                 #endif
                 print("Registered mix load=\(ordinal) bins=\(current.analysis.waveform.count) visible=\(visible) "
                     + "sections=\(sections) cues=\(cues)")
-                if hasArrangement {
+                if expectsArrangements?[index] == true {
                     #expect(sections > 0 && cues > 0)
                     #expect(model.arrangementVersions[try #require(current.arrangementSource)]
                         == MusicalStructureAnalyzer.version)
@@ -3610,7 +3652,7 @@ private enum ReplayBrowserStart: String {
                 let unavailable = try receipts.flatMap { try JSONDecoder().decode([Track].self, from: Data(contentsOf: $0)) }
                 try #require(beforeEnd.count - remaining.count == removed)
                 try #require(Set(unavailable.map(\.id)) == beforeEnd.subtracting(remaining))
-                try #require(registered.flatMap { model.preparedTrack(for: $0)?.id } != nil)
+                try #require(registered?.allSatisfy { model.preparedTrack(for: $0) != nil } == true)
                 print("Mac catalogue cleanup after performance before=\(beforeEnd.count) after=\(remaining.count) archived=\(removed)")
             }
             window?.contentView = nil

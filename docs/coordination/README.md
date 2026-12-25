@@ -1,5 +1,7 @@
 # Current work
 
+**Switching between prepared recordings.** All 16 mounted Mac loads restored the selected waveform, grid and arrangement when alternating between two recordings. The peer matched 2,617,856 stereo frames. Every early Cue exceeded 16.67 ms. [R1670](r1670-mixed-preparation-replay.md)
+
 **Browser dismissal during immediate Load.** Both host layouts finished before Cue and opening result receipt in 192 ordinary loads and 24 profiled loads. The Mac profiles locate the earlier wait in the scheduled SwiftUI update. [R1669](r1669-immediate-dismissal-trace.md)
 
 **Waveform handoff timing.** The transport asset was ready before the full waveform mount in all 208 checked Mac replays. In 207, the main thread received it after mount. Expanded traces show about 6 ms of main-thread work in that interval. Keep the verified Load path. [R1668](r1668-waveform-handoff-timing.md)
