@@ -1,5 +1,7 @@
 # Current work
 
+**Playlist picker reuse.** With 103,277 Songs rows, the candidate cut the picker wait from 2.45–2.66 s to 87–96 ms. The slowest partly open repeat Cue and expanded waveform and transport took longer in both orders. The candidate stays archived. [R1650](r1650-playlist-picker-rows.md)
+
 **Large browser catalogue.** At 103,277 Songs rows, the playlist picker took 2.36–2.53 s to mount, up from 127–202 ms. The slowest repeat Cue took 7.27–7.87 ms longer. All 32 paired loads kept peer audio exact. [R1649](r1649-large-catalogue-dismissal.md)
 
 **25 December, transfer audio aliases.** All 142 files completed both reads. The audit found no exact substitute for the 904 absent originals and no match for either unresolved recording. It records the required source paths and identities. [R1648](r1648-transfer-audio-alias-audit.md)

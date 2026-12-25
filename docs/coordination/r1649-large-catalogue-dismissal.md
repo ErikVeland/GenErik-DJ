@@ -28,7 +28,7 @@ A separate Release probe measured the existing projection with the same catalogu
 | Songs in title order | 115–127 ms | 2,220–2,386 ms |
 | The same 208-row Music playlist | 98–106 ms | 569–640 ms |
 
-The playlist picker waits for the sorted Songs projection while it shows “Choose a playlist”. A selected playlist rebuilds the catalogue index to return the same 208 rows. The first change to check is reuse of the sorted Songs rows when the data and sort still match on entry to Playlists. This keeps the controller browser's ordering and removes the second sort.
+The playlist picker waits for the sorted Songs projection while it shows “Choose a playlist”. A selected playlist rebuilds the catalogue index to return the same 208 rows. [R1650](r1650-playlist-picker-rows.md) removed the second sort in a candidate. The picker opened sooner and the slowest repeat Load stages worsened. The candidate stays archived.
 
 A separate comparator check extracted title keys first and verified the same order across all 103,277 titles. Bridging the keys once took 537–557 ms, down from 633–636 ms in that check. Keep the current sort until a complete projection shows a reproducible gain.
 
