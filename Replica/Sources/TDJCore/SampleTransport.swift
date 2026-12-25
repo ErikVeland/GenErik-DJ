@@ -1116,6 +1116,16 @@ public final class SampleTransport: @unchecked Sendable {
         return commandID
     }
 
+    package func submitHardwareCueBlend(_ value: Double) throws -> UInt64 {
+        guard value.isFinite, (0...1).contains(value) else { throw TransportError.invalid }
+        let id = tdj_submit_hardware_mixer(pointer, 0, MixerParameter.cueBlend.rawValue, value)
+        guard id != 0 else { throw TransportError.queueFull }
+        return id
+    }
+    package var hardwareControlCompletion: (completed: UInt64, failed: UInt64) {
+        (tdj_hardware_completed_command(pointer), tdj_hardware_failed_command(pointer))
+    }
+
     package func toggleHeadphoneCue(deck: DeckID) throws {
         var command = tdj_command()
         command.kind = TDJ_MIXER

@@ -14,6 +14,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored lazy var hardwareControlIngress = HardwareControlIngress(core: playback.core, onAccepted: { [weak self] time, session in
         Task { @MainActor [weak self] in
             guard let self else { return }
+            self.hardwareControlIngress.finishPresentationReceipt()
             if self.storeAccess.performanceSessionStart == session {
                 self.storeAccess.beginControllerUse(now: time)
             }
@@ -1165,7 +1166,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         for action in z1Mapper.consume(report) {
             switch action {
             case .mixer(let parameter, let value, let deck):
-                if submitMixer(parameter, value: value, deck: deck) { mixerChanged = true }
+                if !(hardwareOwnsCue && parameter == .cueBlend),
+                   submitMixer(parameter, value: value, deck: deck) { mixerChanged = true }
             case .nativeEQ(let deck, let low, let mid, let high):
                 if submitEQ(.init(low: low, mid: mid, high: high), deck: deck) { mixerChanged = true }
             case .play(let deck):

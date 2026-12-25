@@ -45,8 +45,9 @@ struct HardwareControlIngressTests {
                             guard index % 2 == 0 ? peak > 0.01 : peak < 0.000_001 else { return }
                         }
                     }
-                    let replies = actual.acknowledgements()
-                    guard replies.count == 1, replies[0].commandID == id, replies[0].error == nil else { return }
+                    let completion = actual.hardwareControlCompletion
+                    guard completion.completed == id, completion.failed == 0,
+                          actual.acknowledgements().isEmpty else { return }
                     _ = expected.acknowledgements()
                 }
                 result.withLock { $0 = true }
@@ -56,6 +57,34 @@ struct HardwareControlIngressTests {
         // command submissions, native acknowledgements and render checks first.
         #expect(completed.wait(timeout: .now() + 5) == .success)
         #expect(result.withLock { $0 })
+    }
+
+    @Test func z1RouteUsesConnectionBaselineModeAndOrderedCalibratedBlend() throws {
+        func report(_ buttons: UInt8, blend: UInt16 = 0) throws -> Z1InputReport {
+            var bytes = [UInt8](repeating: 0, count: 30)
+            bytes[0] = 1
+            bytes[21] = UInt8(blend & 255)
+            bytes[22] = UInt8(blend >> 8)
+            bytes[29] = buttons
+            return try Z1InputReport(bytes: bytes)
+        }
+        var route = HardwareZ1ControlRoute()
+        var events: [HardwareHeadphoneControl] = []
+        _ = route.consume(try report(0x10)) { events.append($0) }
+        #expect(events == [.blend(0)])
+        _ = route.consume(try report(0x10)) { events.append($0) }
+        _ = route.consume(try report(0)) { events.append($0) }
+        _ = route.consume(try report(0x12)) { events.append($0) } // MODE + A is Play.
+        _ = route.consume(try report(0)) { events.append($0) }
+        _ = route.consume(try report(0x11, blend: 4095)) { events.append($0) }
+        #expect(events == [.blend(0), .blend(1), .cue(.a, selected: nil), .cue(.b, selected: nil)])
+        route = .init() // Reconnection while held must not fire either cue.
+        events.removeAll()
+        _ = route.consume(try report(0x11, blend: 4095)) { events.append($0) }
+        #expect(events == [.blend(1)])
+        _ = route.consume(try report(0)) { events.append($0) }
+        _ = route.consume(try report(1)) { events.append($0) }
+        #expect(events == [.blend(1), .blend(0), .cue(.b, selected: nil)])
     }
 
     @Test func expiredControllerEntitlementRejectsWithoutLateToggle() throws {

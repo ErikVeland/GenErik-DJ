@@ -388,6 +388,7 @@ struct tdj_engine {
     /* Serialise control producers only. The callback consumes the published FIFO without a lock. */
     pthread_mutex_t command_producer_lock;
     uint64_t hardware_command_sequence;
+    _Atomic uint64_t hardware_completed_sequence, hardware_failed_sequence;
     tdj_message messages[MESSAGE_CAPACITY];
     _Atomic unsigned message_write, message_read;
     atomic_flag render_busy;
@@ -5878,6 +5879,8 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
     }
     atomic_init(&e->command_write, 0);
     atomic_init(&e->command_read, 0);
+    atomic_init(&e->hardware_completed_sequence, 0);
+    atomic_init(&e->hardware_failed_sequence, 0);
     atomic_init(&e->message_write, 0);
     atomic_init(&e->message_read, 0);
     atomic_init(&e->snapshot_revision, 0);
@@ -6073,6 +6076,8 @@ static bool submit_locked(tdj_engine *e, tdj_command command) {
 }
 
 bool tdj_submit(tdj_engine *e, tdj_command command) {
+    if (command.id >> 63)
+        return false;
     /* Validation can scan an adaptive map; keep that work outside the producer critical section. */
     if ((command.kind == TDJ_ADAPTIVE_GRID || command.kind == TDJ_LOAD) && command.beatgrid.count &&
         !tdj_beatgrid_validate(command.beatgrid, UINT64_MAX))
@@ -6084,11 +6089,16 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
 }
 
 uint64_t tdj_submit_hardware_mixer(tdj_engine *e, int32_t deck_index, int32_t parameter, double value) {
-    if (!e || deck_index < 0 || deck_index >= TDJ_DECK_COUNT || !isfinite(value))
+    if (!e || deck_index < 0 || deck_index > 1 || !isfinite(value))
         return 0;
-    /* Only cue selection is enabled in this first ingress migration. */
-    if (parameter != TDJ_MIX_CUE && parameter != TDJ_MIX_CUE_TOGGLE)
+    /* Headphone-only controls do not touch playback ownership or recovery. */
+    if (parameter == TDJ_MIX_CUE_TOGGLE) {
+        if (value != 0) return 0;
+    } else if (parameter == TDJ_MIX_CUE || parameter == TDJ_MIX_CUE_BLEND) {
+        if (value < 0 || value > 1) return 0;
+    } else {
         return 0;
+    }
     tdj_command command = {0};
     command.kind = TDJ_MIXER;
     command.deck = deck_index;
@@ -6096,12 +6106,23 @@ uint64_t tdj_submit_hardware_mixer(tdj_engine *e, int32_t deck_index, int32_t pa
     command.value = value;
     pthread_mutex_lock(&e->command_producer_lock);
     /* Native hardware IDs occupy a disjoint namespace from Swift source/preparation IDs. */
+    if (e->hardware_command_sequence >= (UINT64_MAX >> 1)) {
+        pthread_mutex_unlock(&e->command_producer_lock);
+        return 0;
+    }
     command.id = (UINT64_C(1) << 63) | (e->hardware_command_sequence + 1);
     bool accepted = submit_locked(e, command);
     if (accepted)
         e->hardware_command_sequence += 1;
     pthread_mutex_unlock(&e->command_producer_lock);
     return accepted ? command.id : 0;
+}
+
+uint64_t tdj_hardware_completed_command(const tdj_engine *e) {
+    return atomic_load_explicit(&e->hardware_completed_sequence, memory_order_acquire);
+}
+uint64_t tdj_hardware_failed_command(const tdj_engine *e) {
+    return atomic_load_explicit(&e->hardware_failed_sequence, memory_order_acquire);
 }
 
 static bool message(tdj_engine *e, uint64_t id, uint64_t generation, int status, double cold_slice_deadline,
@@ -8693,12 +8714,17 @@ static void controls(tdj_engine *e) {
     unsigned read = atomic_load_explicit(&e->command_read, memory_order_relaxed);
     unsigned handled = 0;
     while (handled++ < COMMAND_CAPACITY && read != atomic_load_explicit(&e->command_write, memory_order_acquire)) {
-        // Leave room for both an acknowledgement and an asset retirement.
-        unsigned mw = atomic_load_explicit(&e->message_write, memory_order_relaxed);
-        unsigned mr = atomic_load_explicit(&e->message_read, memory_order_acquire);
-        if ((mr + MESSAGE_CAPACITY - mw - 1) % MESSAGE_CAPACITY < 2)
-            break;
         tdj_command c = e->commands[read];
+        bool hardware = (c.id >> 63) != 0;
+        // Ordinary commands retain their exact acknowledgement and asset
+        // retirement contract. Hardware headphone selections have no asset
+        // ownership; their independent completion watermark never needs UI drain.
+        if (!hardware) {
+            unsigned mw = atomic_load_explicit(&e->message_write, memory_order_relaxed);
+            unsigned mr = atomic_load_explicit(&e->message_read, memory_order_acquire);
+            if ((mr + MESSAGE_CAPACITY - mw - 1) % MESSAGE_CAPACITY < 2)
+                break;
+        }
         // A pad drag shares the current preview's source during both fades.
         bool same_touch = c.kind == TDJ_TOUCH && c.flag == 0 &&
             (c.value == TDJ_TOUCH_BEGIN_PAD_PREVIEW_DRAG || c.value == TDJ_TOUCH_RESTART_PAD_PREVIEW);
@@ -8778,7 +8804,14 @@ static void controls(tdj_engine *e) {
                           source_action && (e->decks[c.deck].jump_pending || e->decks[c.deck].scratch_resume_at));
             }
         }
-        message(e, c.id, c.generation, status, cold_slice_deadline, status == TDJ_SOURCE_COLD ? &cold_play : NULL);
+        if (hardware) {
+            if (status != TDJ_OK)
+                atomic_store_explicit(&e->hardware_failed_sequence, c.id, memory_order_release);
+            atomic_store_explicit(&e->hardware_completed_sequence, c.id, memory_order_release);
+        } else {
+            message(e, c.id, c.generation, status, cold_slice_deadline,
+                    status == TDJ_SOURCE_COLD ? &cold_play : NULL);
+        }
         if ((c.kind == TDJ_LOAD || (c.kind == TDJ_PAD_LOAD && c.asset)) && status != TDJ_OK)
             message(e, 0, c.generation, TDJ_RETIRED, NAN, NULL);
         read = (read + 1) % COMMAND_CAPACITY;

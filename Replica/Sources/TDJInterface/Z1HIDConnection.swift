@@ -83,7 +83,7 @@
             private var device: IOHIDDevice?
             private var input: UnsafeMutablePointer<UInt8>?
             private var lastOutput: [UInt8] = []
-            private var previousButtons: UInt8?
+            private var hardwareRoute = HardwareZ1ControlRoute()
 
             init(cueIngress: HardwareControlIngress, publish: @escaping @Sendable (Event) -> Void) {
                 self.cueIngress = cueIngress
@@ -201,7 +201,7 @@
                 guard device == removed else { return }
                 if let input { IOHIDDeviceRegisterInputReportCallback(removed, input, 128, nil, nil) }
                 device = nil
-                previousButtons = nil
+                hardwareRoute = .init()
                 lastOutput = []
                 publish(.state("Z1 disconnected", nil, false))
             }
@@ -209,7 +209,7 @@
             private func attach(_ candidate: IOHIDDevice) {
                 guard device == nil, let input, !lock.withLock({ stopped }) else { return }
                 device = candidate
-                previousButtons = nil
+                hardwareRoute = .init()
                 lastOutput = []
                 var feature = [UInt8](repeating: 0, count: 33)
                 feature[0] = 0xd2
@@ -226,6 +226,7 @@
                     payload = []
                 }
                 let calibration = result == kIOReturnSuccess ? try? Z1CrossfaderCalibration(featureD2: payload) : nil
+                hardwareRoute = .init(mapper: Z1ControlMapper(calibration: calibration))
                 guard !lock.withLock({ stopped }) else { return }
                 publish(.state(
                     calibration == nil
@@ -247,22 +248,11 @@
             }
 
             private func route(_ report: Z1InputReport) {
-                // The first packet sets the baseline. Only non-MODE rising
-                // edges on 0x10/0x01 are Cue; MODE maps them to Play.
                 let delivery = lock.withLock { () -> HardwareZ1Report? in
                     guard !stopped else { return nil }
-                    let rising = previousButtons.map { report.buttons & ~$0 } ?? 0
-                    previousButtons = report.buttons
-                    var submitted: Set<DeckID> = []
-                    if !report.mode {
-                        for (mask, deck) in [(UInt8(0x10), DeckID.a), (UInt8(1), DeckID.b)] where rising & mask != 0 {
-                            // Handle this physical edge only once. Ingress
-                            // reports rejection; UI must not retry the toggle.
-                            submitted.insert(deck)
-                            _ = try? cueIngress.submitCue(deck: deck)
-                        }
+                    return hardwareRoute.consume(report) { control in
+                        _ = try? cueIngress.submit(control)
                     }
-                    return .init(report: report, submittedCues: submitted)
                 }
                 if let delivery { publish(.report(delivery)) }
             }

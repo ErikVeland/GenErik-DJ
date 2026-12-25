@@ -168,7 +168,7 @@
             private var pendingFeedback: [UInt8]?
             private var lastFeedback: [UInt8] = []
             private var receivedInput = false
-            private var previousButtons: UInt8?
+            private var hardwareRoute = HardwareZ1ControlRoute()
             private var failure: String?
             private var opened = false
 
@@ -318,6 +318,7 @@
                         guard !lock.withLock({ stopped }) else { break }
                         if let next = try startup.consume(frame) {
                             if startup.ready {
+                                hardwareRoute = .init(mapper: startup.controlMapper)
                                 publish(.state("Z1 calibrated. Waiting for control input.", startup.controlMapper, false))
                             }
                             armTimeout()
@@ -341,27 +342,15 @@
                 if !reports.isEmpty { publish(.reports(reports)) }
             }
 
-            /// Match Z1ControlMapper's exact rising edges. The first report
-            /// establishes baseline; MODE repurposes these buttons for Play.
-            /// Keep the original report for all unmigrated controls. Native-handled
-            /// Cue edges are explicitly marked so UI never toggles them twice.
+            /// Hardware owns the calibrated headphone lane. The main mapper
+            /// sees the same report for remaining controls, never for retries.
             private func routeCue(_ report: Z1InputReport) -> HardwareZ1Report {
-                let rising = previousButtons.map { report.buttons & ~$0 } ?? 0
-                previousButtons = report.buttons
-                var submitted: Set<DeckID> = []
-                if !report.mode {
-                    for (mask, deck) in [(UInt8(0x10), DeckID.a), (UInt8(1), DeckID.b)] where rising & mask != 0 {
-                        lock.withLock {
-                            guard !stopped else { return }
-                            // Consume the edge once even on denial/full. Ingress
-                            // reports failure separately; never retry this
-                            // hardware edge through the UI or defer its toggle.
-                            submitted.insert(deck)
-                            _ = try? cueIngress.submitCue(deck: deck)
-                        }
+                lock.withLock {
+                    guard !stopped else { return .init(report: report, submittedCues: []) }
+                    return hardwareRoute.consume(report) { control in
+                        _ = try? cueIngress.submit(control)
                     }
                 }
-                return .init(report: report, submittedCues: submitted)
             }
 
             private func queueFeedback(_ report: [UInt8]) {

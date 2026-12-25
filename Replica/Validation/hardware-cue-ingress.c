@@ -6,10 +6,11 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define FRAMES 512
-#define SOURCE_FRAMES 48000
+#define SOURCE_FRAMES 1000000
 typedef struct {
     tdj_engine *candidate;
     tdj_engine *control;
@@ -51,7 +52,6 @@ static void compare(Fixture *fixture, bool cued) {
     assert(memcmp(cl, rcl, sizeof cl) == 0 && memcmp(cr, rcr, sizeof cr) == 0);
     float peak = 0;
     for (size_t i = FRAMES / 2; i < FRAMES; ++i) peak = fmaxf(peak, fabsf(cl[i]));
-    fprintf(stderr, "settled cue %d peak %.9f\n", cued, peak);
     assert(cued ? peak > 0.01f : peak < 0.000001f);
 }
 
@@ -67,9 +67,9 @@ static void *worker(void *context) {
         control.kind = TDJ_MIXER; control.deck = 1; control.flag = TDJ_MIX_CUE_TOGGLE;
         assert(tdj_submit(fixture->control, control));
         compare(fixture, selected);
+        assert(tdj_hardware_completed_command(fixture->candidate) == id);
+        assert(tdj_hardware_failed_command(fixture->candidate) == 0);
         tdj_message ack;
-        assert(tdj_read_message(fixture->candidate, &ack));
-        assert(ack.command_id == id && ack.status == TDJ_OK);
         assert(!tdj_read_message(fixture->candidate, &ack));
         clear_messages(fixture->control);
     }
@@ -97,21 +97,60 @@ static void verify_two_producers(tdj_engine *engine) {
     assert(pthread_join(producer, NULL) == 0);
     assert(tdj_render(engine, 0, NULL, NULL));
     tdj_message msg;
-    uint64_t next_hardware = (UINT64_C(1) << 63) + 9;
     uint64_t next_ordinary = 100;
     unsigned count = 0;
     while (tdj_read_message(engine, &msg)) {
         assert(msg.status == TDJ_OK);
-        if (msg.command_id >> 63) assert(msg.command_id == next_hardware++);
-        else assert(msg.command_id == next_ordinary++);
+        assert(msg.command_id == next_ordinary++);
         ++count;
     }
-    assert(count == 64 && next_ordinary == 132 && next_hardware == (UINT64_C(1) << 63) + 41);
-    puts("64 concurrent ordinary/hardware producer acknowledgements ordered, distinct and complete");
+    assert(count == 32 && next_ordinary == 132);
+    assert(tdj_hardware_completed_command(engine) == (UINT64_C(1) << 63) + 40);
+    puts("32 concurrent ordinary acknowledgements unchanged; 32 hardware commands completed without UI ACKs");
+}
+
+static void *long_hardware_worker(void *context) {
+    Fixture *f = context;
+    const uint64_t initial = (UINT64_C(1) << 63) + 40;
+    for (int i = 0; i < 641; ++i) {
+        uint64_t id = tdj_submit_hardware_mixer(f->candidate, 1, TDJ_MIX_CUE_TOGGLE, 0);
+        assert(id == initial + i + 1);
+        tdj_command ordinary = {0};
+        ordinary.id = 1000 + i; ordinary.kind = TDJ_MIXER;
+        ordinary.deck = 1; ordinary.flag = TDJ_MIX_CUE_TOGGLE;
+        assert(tdj_submit(f->control, ordinary));
+        compare(f, i % 2 == 0);
+        assert(tdj_hardware_completed_command(f->candidate) == id);
+        assert(tdj_hardware_failed_command(f->candidate) == 0);
+        clear_messages(f->control);
+    }
+    puts("641 hardware Cue edges completed while UI ACKs were never drained; 656384 exact stereo master and cue frames");
+    // Calibrated headphone blend also shares the FIFO and completion watermark.
+    uint64_t blend = tdj_submit_hardware_mixer(f->candidate, 0, TDJ_MIX_CUE_BLEND, 0.25);
+    assert(blend == initial + 642);
+    tdj_command ordinary = {0};
+    ordinary.id = 2000; ordinary.kind = TDJ_MIXER; ordinary.deck = 0;
+    ordinary.flag = TDJ_MIX_CUE_BLEND; ordinary.value = 0.25;
+    assert(tdj_submit(f->control, ordinary));
+    compare(f, true);
+    assert(tdj_hardware_completed_command(f->candidate) == blend);
+    // Explicit bounded admission: fill without rendering, then read completion
+    // after rendering once. A rejected physical edge has no ID or delayed retry.
+    unsigned accepted = 0;
+    while (accepted < 1024 && tdj_submit_hardware_mixer(f->candidate, 1, TDJ_MIX_CUE_TOGGLE, 0))
+        ++accepted;
+    assert(accepted > 0 && accepted < 1024);
+    assert(tdj_render(f->candidate, 0, NULL, NULL));
+    assert(tdj_hardware_completed_command(f->candidate) == blend + accepted);
+    assert(tdj_hardware_failed_command(f->candidate) == 0);
+    assert(tdj_submit_hardware_mixer(f->candidate, 1, TDJ_MIX_CUE_TOGGLE, 0) == blend + accepted + 1);
+    puts("Headphone blend exact; bounded hardware admission rejects overflow explicitly without hidden retry");
+    return NULL;
 }
 
 int main(void) {
-    float samples[SOURCE_FRAMES * 2];
+    float *samples = malloc(SOURCE_FRAMES * 2 * sizeof(float));
+    assert(samples);
     for (size_t i = 0; i < SOURCE_FRAMES; ++i) {
         samples[i * 2] = 0.2f * sinf(2 * 3.14159265f * 220 * i / 48000);
         samples[i * 2 + 1] = 0.2f * sinf(2 * 3.14159265f * 330 * i / 48000);
@@ -119,6 +158,7 @@ int main(void) {
     tdj_asset *a = tdj_asset_create(samples, SOURCE_FRAMES, 48000);
     tdj_asset *b = tdj_asset_create(samples, SOURCE_FRAMES, 48000);
     assert(a && b);
+    free(samples);
     Fixture f = {tdj_engine_create(48000, 0.5), tdj_engine_create(48000, 0.5)};
     assert(f.candidate && f.control);
     setup(f.candidate, a); setup(f.control, b);
@@ -127,6 +167,9 @@ int main(void) {
     /* UI/main is deliberately blocked until all eight native audio events complete. */
     assert(pthread_join(thread, NULL) == 0);
     verify_two_producers(f.candidate);
+    assert(pthread_create(&thread, NULL, long_hardware_worker, &f) == 0);
+    assert(pthread_join(thread, NULL) == 0);
+    tdj_message last; assert(!tdj_read_message(f.candidate, &last));
     tdj_engine_destroy(f.candidate); tdj_engine_destroy(f.control);
     tdj_asset_destroy(a); tdj_asset_destroy(b);
     return 0;
