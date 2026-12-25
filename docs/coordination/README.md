@@ -1,5 +1,7 @@
 # Current work
 
+**Loop Canvas movement.** Both SwiftUI groups matched the existing pixels and still drew slowly in the private mix. Holding the fill still with both vertical edges offscreen matched all 1,376 image comparisons and 72 AppKit captures. [R1656](r1656-loop-canvas-groups.md)
+
 **Browser close with an idle slider.** The close call took 1.91–2.88 ms less without a release. All 16 closes still needed two layouts before Cue. The scheduled SwiftUI update dominated the wait before first layout. [R1655](r1655-isolated-close-contact.md)
 
 **Catalogue text sort.** Preparing keys once preserved row order across 103,277 entries and opened Playlists 290–702 ms sooner. The worst repeat display gap grew in both partly open orders. The candidate stays archived. [R1654](r1654-catalogue-text-sort.md)
