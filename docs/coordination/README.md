@@ -1,5 +1,7 @@
 # Current work
 
+**Cue work after layout.** App view bodies used 1.33–2.22 ms before first layout in the late recording. Subtracting the whole pre-layout wait still leaves 183 of 191 repeat Cues over budget in the ordinary replay. Measure the wait from second layout to Cue too. [R1660](r1660-cue-phase-budget.md)
+
 **Browser close before first layout.** The scheduled SwiftUI transaction dominated 12 saved Mac closes. Deck and waveform calls appeared in a small share of the partly open samples. Keep the verified paths and measure an operation in the scheduled update before changing the UI. [R1659](r1600-verified-load-work.md#r1659--check-the-scheduled-graph-update-after-close)
 
 **Fixed loop at tile width.** The candidate removed slow draws in the estimated loop interior and shortened the worst repeat handoff. Both expanded runs widened the first and worst repeat display gap. The candidate stays archived. [R1658](r1658-fixed-loop-tile-width.md)
