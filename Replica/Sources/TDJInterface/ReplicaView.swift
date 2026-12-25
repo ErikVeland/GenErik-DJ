@@ -2388,12 +2388,14 @@ enum RecordingOutputIndicator {
     let mixerVisible: Bool
     @AppStorage(BrowserSettings.superSlicerKey) private var superSlicer = true
     @AppStorage(DeckToolSettings.sectionWaveformColours) private var sectionColours = true
+    @State private var rasterCache = DeckWaveformRasterCache()
 
     var body: some View {
         Group {
             if let failure = model.trackLoadFailures[deck], !model.isPreparingTrack(deck) {
                 Text(failure).lineLimit(nil).font(.callout).foregroundStyle(.orange).padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
+                    .onAppear { rasterCache.window = nil }
             } else if model.pendingNativeSelection[deck] != nil || model.pendingNativeWaveforms[deck] != nil {
                 Group {
                     if let preview = model.pendingNativeDetailWaveform(deck), !preview.analysis.waveform.isEmpty {
@@ -2409,13 +2411,19 @@ enum RecordingOutputIndicator {
                 }.onAppear { [owner = model.nativeMusic.loadOwners[deck]] in
                     if let owner { model.performanceHealth.markLoad(owner, "pendingMounted") }
                 }
+                #if os(iOS)
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                    rasterCache.window = nil
+                }
+                #endif
             } else if let track {
                 HStack(spacing: 0) {
                     if model.frozen.contains(deck), !editing, superSlicer {
                         SuperSlicerControls(model: model, deck: deck)
                     }
                     DeckWaveformDrawing(model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
-                                        load: model.loadIdentity(deck), sectionColours: sectionColours).overlay
+                                        load: model.loadIdentity(deck), sectionColours: sectionColours,
+                                        rasterCache: rasterCache).overlay
                     {
                         if model.waveformPreparation[deck] == .audio {
                             Text("Preparing audio…").font(.caption).foregroundStyle(.secondary).allowsHitTesting(false)
@@ -2444,7 +2452,7 @@ enum RecordingOutputIndicator {
                     Color.black
                     Text(model.pendingDeckRecall[deck] == nil ? "No track loaded" : "Preparing audio…")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
-                }.contentShape(Rectangle()).gesture(
+                }.onAppear { rasterCache.window = nil }.contentShape(Rectangle()).gesture(
                     DragGesture(minimumDistance: 40).onEnded { value in
                         if !mixerVisible && value.translation.height < -70
                             && abs(value.translation.height) > abs(value.translation.width)
@@ -2454,7 +2462,6 @@ enum RecordingOutputIndicator {
                     })
             }
         }
-
     }
     private var track: Track? { model.waveformTrack(deck, forDetail: true) }
     private var editing: Bool { model.editing.contains(deck) }
@@ -2468,6 +2475,7 @@ enum RecordingOutputIndicator {
     let visibleSeconds: Double
     let load: UUID?
     let sectionColours: Bool
+    let rasterCache: DeckWaveformRasterCache
     @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     @State private var band: (PCMCache.Identity, BandWaveform)?
     @Environment(\.snapshotBandWaveforms) private var snapshotBands
@@ -2522,7 +2530,8 @@ enum RecordingOutputIndicator {
                         ScrollingDeckWaveform(
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
                             grid: timing?.fixed, map: timing?.adaptive, band: bands, sections: sections,
-                            showsSectionColours: sectionColours, loop: loop, position: position, size: geometry.size, overlays: overlays
+                            showsSectionColours: sectionColours, loop: loop, position: position, size: geometry.size,
+                            overlays: overlays, rasterCache: rasterCache
                         ).id(model.loadIdentity(deck)).onChange(of: waveformMount, initial: true) { _, mount in
                             model.performanceHealth.waveformMounted(mount.load, deck: deck, coverage: mount.coverage)
                         }

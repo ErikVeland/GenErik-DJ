@@ -156,6 +156,7 @@ private struct WaveformTileOffset: ViewModifier {
     let position: DeckWaveformPosition
     let size: CGSize
     let overlays: ScrollingOverlayState
+    let rasterCache: DeckWaveformRasterCache
     @State private var cueCache = WaveformPerformanceMarkCache()
     @StateObject private var clock = WaveformDisplayClock()
 
@@ -173,7 +174,7 @@ private struct WaveformTileOffset: ViewModifier {
             ScrollingWaveformArtwork(track: track, grid: tileGrid, map: tileGrid == nil ? nil : map,
                                      band: band, sections: showsSectionColours ? sections : [], tile: tile, loopStart: loop?.start,
                                      keepsPreviousHeight: position.playingGeneration != nil,
-                                     size: CGSize(width: tileWidth, height: size.height))
+                                     size: CGSize(width: tileWidth, height: size.height), rasterCache: rasterCache)
                 .equatable().frame(width: tileWidth, height: size.height)
                 .environment(\.waveformCenter, center)
                 .overlay {
@@ -230,6 +231,13 @@ private struct WaveformTileOffset: ViewModifier {
     }
 }
 
+/**
+ * Retains exact strips when the deck shows a pending preview between loaded views.
+ */
+@MainActor final class DeckWaveformRasterCache {
+    var window: WaveformRasterWindow?
+}
+
 @MainActor private struct ScrollingWaveformArtwork: View, Equatable {
     let track: Track
     let grid: BeatGrid?
@@ -240,12 +248,19 @@ private struct WaveformTileOffset: ViewModifier {
     let loopStart: Double?
     let keepsPreviousHeight: Bool
     let size: CGSize
+    let rasterCache: DeckWaveformRasterCache
     @Environment(\.displayScale) private var displayScale
     @Environment(\.snapshotWaveformIndexes) private var snapshotIndexes
-    @State private var cache = WaveformRasterWindow()
+    @State private var activeWindow: WaveformRasterWindow?
+
+    private var cache: WaveformRasterWindow {
+        get { activeWindow ?? rasterCache.window ?? WaveformRasterWindow() }
+        nonmutating set { activeWindow = newValue }
+    }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.track.id == rhs.track.id && WaveformIndexKey(lhs.track) == WaveformIndexKey(rhs.track)
+        lhs.rasterCache === rhs.rasterCache && lhs.track.id == rhs.track.id
+            && WaveformIndexKey(lhs.track) == WaveformIndexKey(rhs.track)
             && lhs.track.analysis.waveformDecodedFrames == rhs.track.analysis.waveformDecodedFrames
             && lhs.band?.maximum == rhs.band?.maximum && lhs.band?.frameCount == rhs.band?.frameCount
             && lhs.sections == rhs.sections && lhs.grid == rhs.grid && lhs.map == rhs.map && lhs.size == rhs.size
@@ -281,17 +296,24 @@ private struct WaveformTileOffset: ViewModifier {
                     .equatable().modifier(WaveformTileOffset(tile: tile, width: size.width))
             }
         }.allowsHitTesting(false).accessibilityHidden(true)
+            .onDisappear {
+                if let activeWindow { rasterCache.window = activeWindow }
+            }
             #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-                cache.discardPreviousHeight()
+                activeWindow?.discardPreviousHeight()
+                rasterCache.window = nil
             }
             #endif
             .task(id: request, priority: .utility) {
-                guard snapshotIndexes.isEmpty else { return }
+                guard snapshotIndexes.isEmpty, !Task.isCancelled else { return }
                 let window = tile.preparationWindow(loopStart: loopStart)
-                cache.retain(window, configuration: configuration, keepsPreviousHeight: keepsPreviousHeight) {
+                var retained = cache
+                rasterCache.window = nil
+                retained.retain(window, configuration: configuration, keepsPreviousHeight: keepsPreviousHeight) {
                     tile.visibleStripsWithLoopReturn(loopStart: loopStart)
                 }
+                cache = retained
                 let source = await WaveformRasterSource.prepare(track: track, band: usableBand, sections: sections)
                 for candidate in window {
                     guard !Task.isCancelled else { return }

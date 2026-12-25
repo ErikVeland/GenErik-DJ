@@ -410,6 +410,9 @@ private func displayAnalysis(
     intermediate.size.height = 60
     var differentWidth = closed
     differentWidth.size.width = 130
+    let differentSource = WaveformRasterWindow.Configuration(
+        analysis: WaveformIndexKey(displayAnalysis(count: 240, content: "other-audio")),
+        decodedFrames: nil, bandMaximum: nil, sections: [], size: closed.size, scale: closed.scale, span: closed.span)
     let source = WaveformRasterSource(signal: .peaks(WaveformRangeIndex(analysis.waveform), framesPerBin: 480),
                                       decodedFrames: nil, sections: [])
     var cache = WaveformRasterWindow()
@@ -434,6 +437,7 @@ private func displayAnalysis(
     #expect(cache.coversViewport(of: tile, configuration: closed))
     #expect(cache.bitmap(for: tile, configuration: closed)?.image === closedImage)
     #expect(!cache.coversViewport(of: tile, configuration: differentWidth))
+    #expect(!cache.coversViewport(of: tile, configuration: differentSource))
 
     cache.retain(tile.preparationWindow, configuration: closed, keepsPreviousHeight: true)
     #expect(cache.coversViewport(of: tile, configuration: closed))
@@ -447,6 +451,9 @@ private func displayAnalysis(
     var widthChanged = cache
     widthChanged.retain(tile.preparationWindow, configuration: differentWidth, keepsPreviousHeight: true)
     #expect(widthChanged.bitmap(for: tile, configuration: closed) == nil)
+    var sourceChanged = cache
+    sourceChanged.retain(tile.preparationWindow, configuration: differentSource, keepsPreviousHeight: true)
+    #expect(sourceChanged.bitmap(for: tile, configuration: closed) == nil)
     cache.retain(tile.preparationWindow, configuration: open)
     #expect(cache.bitmap(for: tile, configuration: closed) == nil)
 }

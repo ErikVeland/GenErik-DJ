@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, repeat waveform handoff.** The expanded-browser repeats reused all prepared strips. The slowest repeat exact raster mounted 8.77–11.21 ms sooner. First raster mounts took up to 4.98 ms longer. All 40 loads kept the peer sample-exact. [R1643](r1643-retained-reload-waveform-strips.md)
+
 **25 December, retained load with a busy library.** All four held-queue Mac loads committed in 135–138 ms before the queue released. They displayed the full saved preview before source opening returned. Cue still exceeded 16.67 ms with the queue free or held. [R1642](r1642-mounted-library-contention.md)
 
 **25 December, Music reader buffer.** Reusing the reader buffer saved 0.53–0.54 seconds of decoder CPU across the private 64-minute mix and matched every PCM bit. The first Cue buffer took 2.34–24.44 ms longer in all four mounted pairs. The candidate stays archived. [R1641](r1641-music-reader-buffer.md) · [Verified load path](r1600-verified-load-work.md)
