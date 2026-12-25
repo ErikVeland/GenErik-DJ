@@ -1,5 +1,7 @@
 # Current work
 
+**Browser close with an idle slider.** The close call took 1.91–2.88 ms less without a release. All 16 closes still needed two layouts before Cue. The scheduled SwiftUI update dominated the wait before first layout. [R1655](r1655-isolated-close-contact.md)
+
 **Catalogue text sort.** Preparing keys once preserved row order across 103,277 entries and opened Playlists 290–702 ms sooner. The worst repeat display gap grew in both partly open orders. The candidate stays archived. [R1654](r1654-catalogue-text-sort.md)
 
 **Loop paint fidelity.** The Core Graphics draw matched the static Canvas in all 80 cases. The retained layer changed pixels in the focused app test and while scrolling. Keep the Canvas. [R1653](r1653-retained-loop-pixels.md)

@@ -76,6 +76,8 @@ Replacing both pending waveform views with same-size blank views increased main 
 
 The dismissal-only replay reproduced late headphone output before deck A began loading. The partly open browser still spent 13.04–23.50 ms from close return to first layout. Use the isolated close to check for a reduction in that work, then verify the whole Load gesture. [R1639](r1639-isolated-browser-dismissal.md)
 
+The close call took 1.91–2.88 ms less with the slider idle. The wait before first layout grew in seven of eight matched cases. Both triggers still ran two layouts before Cue. The idle profile places 390 of 395 samples after close and before layout in the scheduled SwiftUI transaction. [R1655](r1655-isolated-close-contact.md)
+
 Caching the deck observation key path sped up the first isolated close. The slowest repeat waveform and transport commit took longer in both partly open full-load pairs. Check the wait from worker resume to main-actor receipt as well as the time before first layout. The close-only traces also identify a graph flush inside the browser visibility setter. [R1640](r1640-deck-observation-keypath.md)
 
 The current mounted gesture reached Ready with the library queue held at both browser heights. It also displayed the full saved preview before source opening returned. Cue missed its limit with the library queue free or held. Use the retained path for further browser checks. [R1642](r1642-mounted-library-contention.md)
