@@ -258,20 +258,23 @@ func idleMatchingRestoresUnavailableNativeWaveforms(damaged: Bool) async throws 
             #expect(model.analysisProgress?.title.hasPrefix("Mixes over 19 min · Pass ") == true)
         }
     }
+    let passes = AnalysisExecution.supportsAcceleration ? ["matching", "deep", "structure"] : ["matching", "structure"]
+    let expectedJobs = Array(repeating: short.id, count: passes.count) + Array(repeating: mix.id, count: passes.count)
+    let expectedPasses = passes + passes
     var progress: [Int] = []
     let granted = model.beginBackgroundLibraryAnalysis { done, total in
         if total > 0 {
-            #expect(total == 4)
+            #expect(total == expectedJobs.count)
             progress.append(done)
         }
     }
     let id = try #require(granted)
     #expect(await model.runBackgroundLibraryAnalysis(id))
-    #expect(reads == [short.id, short.id, mix.id, mix.id])
-    #expect(progress == [0, 1, 2, 3, 4])
+    #expect(reads == expectedJobs)
+    #expect(progress == Array(0...expectedJobs.count))
     let attempts = try measuredAttempts(workspace)
-    #expect(attempts.map(\.jobID) == [short.id, short.id, mix.id, mix.id])
-    #expect(attempts.map(\.pass) == ["matching", "structure", "matching", "structure"])
+    #expect(attempts.map(\.jobID) == expectedJobs)
+    #expect(attempts.map(\.pass) == expectedPasses)
     if let result = model.analysisProgress { #expect(result.done == 2 && result.total == 2) }
     provider.beforePreparation = nil
     model.endBackgroundLibraryAnalysis(id)
