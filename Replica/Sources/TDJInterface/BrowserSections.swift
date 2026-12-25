@@ -241,7 +241,7 @@ struct SettingsBrowser: View {
             case .layout: "Visible controls, waveforms and touch"
             case .library: "Music sources, keys and iCloud"
             case .controllers: "Connected devices, lights and MIDI"
-            case .about: "Gesture guide and app version"
+            case .about: "Gesture guide, app version and support"
             }
         }
     }
@@ -408,6 +408,9 @@ struct SettingsBrowser: View {
             SettingsPageLink("Unlock features", detail: "Controller support, recording and DJ branding") {
                 SettingsDetailPage("Feature access") { StoreAccessSettings(model: model) }
             }
+            SettingsPageLink("Support", detail: "Optional tip and more apps") {
+                SettingsDetailPage("Support") { SupportSettings(access: model.storeAccess) }
+            }
             SettingsGroup("Learn the controls") {
                 Button("Open gesture guide") { model.helpVisible = true }
                 Text("Share saved sets from Recordings using the share button.").lineLimit(nil).font(.caption)
@@ -425,6 +428,7 @@ struct SettingsBrowser: View {
                 Text("An independent performance app. Third-party notices ship with the app.").lineLimit(nil)
                     .font(.caption).foregroundStyle(.secondary)
             }
+            MoreAppsSettings()
         }
     }
 }

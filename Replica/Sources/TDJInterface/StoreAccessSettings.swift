@@ -101,6 +101,9 @@ struct StoreAccessSettings: View {
                 Button("Restore Purchases") { Task { await access.restorePurchases() } }
                     .disabled(access.loading)
             }
+            SettingsPageLink("Support", detail: "Optional tip and more apps") {
+                SettingsDetailPage("Support") { SupportSettings(access: access) }
+            }
             if let privacyURL = URL(string: "https://dj.generik.au/privacy") {
                 Link("Privacy Policy", destination: privacyURL)
             }

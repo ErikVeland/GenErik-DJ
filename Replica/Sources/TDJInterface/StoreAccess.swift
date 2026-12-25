@@ -53,6 +53,7 @@ private enum StoreAccessProductID: String, CaseIterable {
 }
 
 @MainActor @Observable public final class StoreAccess {
+    static let supportTipProductID = "org.generikdj.replica.support.tip"
     public static let customDJNameKey = "org.generikdj.replica.custom-dj-name"
     public static let previewDuration: TimeInterval = 14 * 24 * 60 * 60
     public static let controllerLimit: TimeInterval = 50 * 60
@@ -61,6 +62,10 @@ private enum StoreAccessProductID: String, CaseIterable {
     public private(set) var products: [Product] = []
     public private(set) var purchaseMessage = ""
     public private(set) var loading = false
+    private(set) var supportTipProduct: Product?
+    private(set) var supportTipLoading = false
+    private(set) var supportTipPurchasing = false
+    private(set) var supportTipMessage = ""
     public private(set) var clockNow: Date
     public let previewStartedAt: Date
     public let developerAccess: Bool
@@ -152,8 +157,12 @@ private enum StoreAccessProductID: String, CaseIterable {
             for await result in Transaction.updates {
                 guard case .verified(let transaction) = result else { continue }
                 guard let self else { return }
-                await self.refreshEntitlements()
-                await transaction.finish()
+                if transaction.productID == Self.supportTipProductID {
+                    await self.finishSupportTip(transaction)
+                } else {
+                    await self.refreshEntitlements()
+                    await transaction.finish()
+                }
             }
         }
     }
@@ -237,6 +246,52 @@ private enum StoreAccessProductID: String, CaseIterable {
         }
     }
 
+    func loadSupportTip() async {
+        guard !developerAccess, supportTipProduct == nil, !supportTipLoading else { return }
+        supportTipLoading = true
+        supportTipMessage = ""
+        defer { supportTipLoading = false }
+        do {
+            let offerings = try await Product.products(for: [Self.supportTipProductID])
+            supportTipProduct = offerings.first { $0.id == Self.supportTipProductID && $0.type == .consumable }
+        } catch {
+            supportTipMessage = "Support purchases are unavailable. Try again later."
+        }
+    }
+
+    func purchaseSupportTip() async {
+        guard !developerAccess, !supportTipPurchasing, let product = supportTipProduct else { return }
+        supportTipPurchasing = true
+        supportTipMessage = ""
+        defer { supportTipPurchasing = false }
+        do {
+            switch try await product.purchase() {
+            case .success(let result):
+                guard case .verified(let transaction) = result,
+                    transaction.productID == Self.supportTipProductID else {
+                    supportTipMessage = "The App Store could not verify this purchase."
+                    return
+                }
+                await finishSupportTip(transaction)
+            case .pending:
+                supportTipMessage = "The App Store is waiting for purchase approval."
+            case .userCancelled:
+                supportTipMessage = "Purchase cancelled."
+            @unknown default:
+                supportTipMessage = "The App Store did not complete this purchase."
+            }
+        } catch {
+            supportTipMessage = "Purchase failed. Check your App Store account and try again."
+        }
+    }
+
+    private func finishSupportTip(_ transaction: Transaction) async {
+        await transaction.finish()
+        if transaction.revocationDate == nil {
+            supportTipMessage = "Thank you for supporting GenErik DJ!"
+        }
+    }
+
     public func restorePurchases() async {
         purchaseMessage = ""
         do {
@@ -258,12 +313,16 @@ private enum StoreAccessProductID: String, CaseIterable {
         }
     }
 
+    static func isFeatureProductID(_ productID: String) -> Bool {
+        StoreAccessProductID(rawValue: productID) != nil
+    }
+
     private func refreshEntitlements() async {
         var verified = Set<String>()
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result,
                 transaction.revocationDate == nil,
-                StoreAccessProductID(rawValue: transaction.productID) != nil
+                Self.isFeatureProductID(transaction.productID)
             else { continue }
             verified.insert(transaction.productID)
         }
