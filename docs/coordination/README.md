@@ -1,5 +1,7 @@
 # Current work
 
+**Clipped Load knob reset.** The reset ran within 0.14 ms of transport commit. The first 50 ms after commit still used more layout CPU at both heights. Archive the reset and keep the verified Load path. [R1666](r1666-clipped-load-return.md)
+
 **Load spring after transport commit.** In the 192-load Mac replay, 96.13% of host layouts came after commit. Switching off the spring shortened the worst repeat display gap after commit in all four checks and delayed the slowest repeat commit. Keep the current release and target the later gap. [R1665](r1665-load-return-layout.md)
 
 **Song row sizing during Load.** The groups-only chooser led to extra text measurements that match selected playlist rows. The timed calls explain 1.31–1.75 ms of the 5.50–7.83 ms added to second layout. Keep the verified load path. [R1664](r1664-text-measurement-attribution.md)
