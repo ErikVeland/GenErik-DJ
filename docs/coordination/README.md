@@ -1,5 +1,7 @@
 # Current work
 
+**Song row sizing during Load.** The groups-only chooser led to extra text measurements that match selected playlist rows. The timed calls explain 1.31–1.75 ms of the 5.50–7.83 ms added to second layout. Keep the verified load path. [R1664](r1664-text-measurement-attribution.md)
+
 **Groups-only playlist chooser.** The chooser opened in 74–92 ms. All four matched Load comparisons widened the worst repeat display gap. The second host layout grew from 0.86–1.55 ms to 3.19–8.68 ms. The candidate stays archived. [R1663](r1663-playlist-chooser-projection.md)
 
 **Playlist picker at matched loop positions.** Row reuse opened the large picker in 89–95 ms. The corresponding releases were within 21.33 ms in the peer loop. Both partly open pairs still delayed the slowest repeat Cue and widened the first display gap. The candidate stays archived. [R1662](r1662-phase-matched-playlist-picker.md)
