@@ -1,5 +1,7 @@
 # Current work
 
+**Load spring after transport commit.** In the 192-load Mac replay, 96.13% of host layouts came after commit. Switching off the spring shortened the worst repeat display gap after commit in all four checks and delayed the slowest repeat commit. Keep the current release and target the later gap. [R1665](r1665-load-return-layout.md)
+
 **Song row sizing during Load.** The groups-only chooser led to extra text measurements that match selected playlist rows. The timed calls explain 1.31–1.75 ms of the 5.50–7.83 ms added to second layout. Keep the verified load path. [R1664](r1664-text-measurement-attribution.md)
 
 **Groups-only playlist chooser.** The chooser opened in 74–92 ms. All four matched Load comparisons widened the worst repeat display gap. The second host layout grew from 0.86–1.55 ms to 3.19–8.68 ms. The candidate stays archived. [R1663](r1663-playlist-chooser-projection.md)
