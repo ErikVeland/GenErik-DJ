@@ -1,5 +1,7 @@
 # Current work
 
+**25 December, transfer audio aliases.** All 142 files completed both reads. The audit found no exact substitute for the 904 absent originals and no match for either unresolved recording. It records the required source paths and identities. [R1648](r1648-transfer-audio-alias-audit.md)
+
 **25 December, sustained mounted playlist.** All 192 R1235 loads kept peer audio exact. The median physical footprint fell from 469.26 to 455.85 MiB across the warm windows. Cue missed the limit on every load. In 159 cases the Cue budget had expired before first layout. [R1647](r1647-sustained-mounted-playlist.md)
 
 **25 December, mixed catalogue recovery.** A retained rhythm write failed while two ready recordings still needed a lookup. The Mac fix recovered all three independent arrangements, up from one. Offline restart recovered the dependent arrangement after storage recovered. [R1646](r1646-mixed-preparation-page.md)
