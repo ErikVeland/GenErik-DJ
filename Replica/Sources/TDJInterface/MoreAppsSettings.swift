@@ -37,10 +37,26 @@ struct MoreAppsSettings: View {
     }
 }
 
+/// Shown only in Help & About and Support, away from the mixing workspace.
+struct SeasonalGreeting: View {
+    var body: some View {
+        if let season = HolidaySeason.current() {
+            HStack(spacing: 8) {
+                Image(systemName: season.symbol)
+                    .accessibilityHidden(true)
+                Text(season.greeting)
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct SupportSettings: View {
     let access: StoreAccess
 
     var body: some View {
+        SeasonalGreeting()
         SettingsGroup("Support GenErik DJ") {
             Text("If you enjoy GenErik DJ, you can leave an optional tip. Tips are repeatable and do not unlock any features.")
                 .font(.subheadline)

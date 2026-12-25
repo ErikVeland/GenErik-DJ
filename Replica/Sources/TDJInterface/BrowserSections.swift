@@ -421,6 +421,7 @@ struct SettingsBrowser: View {
                 model.storeAccess.personalisationIsUnlocked && !customDJName.isEmpty ? customDJName : "GenErik DJ"
             ) {
                 GenErikBrandLockup(model: model)
+                SeasonalGreeting()
                 Text(VersionHistoryPage.installedVersion)
                 SettingsPageLink("Version history", detail: "See what changed in each version") {
                     VersionHistoryPage()
