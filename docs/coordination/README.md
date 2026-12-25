@@ -1,5 +1,7 @@
 # Current work
 
+**Load knob on a separate layer.** The layer cut post-commit layouts from 12,308 to 859. Both immediate reply comparisons widened the display gap through commit. Archive the candidate and keep the verified Load path. [R1667](r1667-load-knob-layer.md)
+
 **Clipped Load knob reset.** The reset ran within 0.14 ms of transport commit. The first 50 ms after commit still used more layout CPU at both heights. Archive the reset and keep the verified Load path. [R1666](r1666-clipped-load-return.md)
 
 **Load spring after transport commit.** In the 192-load Mac replay, 96.13% of host layouts came after commit. Switching off the spring shortened the worst repeat display gap after commit in all four checks and delayed the slowest repeat commit. Keep the current release and target the later gap. [R1665](r1665-load-return-layout.md)

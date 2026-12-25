@@ -115,6 +115,8 @@ The [R1665 Load spring check](r1665-load-return-layout.md) found that 96.13% of 
 
 The [R1666 knob reset](r1666-clipped-load-return.md) ran within 0.14 ms of commit. The following 50 ms still used more layout CPU at both heights. Keep the verified Load path and the visible spring feedback.
 
+The [R1667 layer return](r1667-load-knob-layer.md) cut post-commit repeat layout CPU from a median of 102.46 ms to 14.16 ms. Both immediate reply comparisons delayed the slowest repeat full waveform. Keep the current return. Use source delivery and the waveform mount markers to measure the earlier handoff.
+
 ## Next check
 
 1. Start from the verified playlist dismissal, drawing and waveform paths above. Look for repeated work before first layout and from second layout return to Cue. Before changing the app, record the operation to remove, its measured cost and the stage where the DJ will feel the gain. Use a further trace when it can isolate a specific operation. Changing the list renderer, moving resize to a later pass and reordering waveform publication already moved the delay elsewhere. Revisit one only when evidence accounts for its regression. [R1639](r1639-isolated-browser-dismissal.md) · [R1640](r1640-deck-observation-keypath.md)
