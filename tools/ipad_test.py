@@ -117,6 +117,7 @@ def build(config, notes):
     from prepare_vocal_model import prepare
     from check_ipad_runtime import verify_embedded_frameworks
     from check_analysis_model_bundle import verify_analysis_models
+    from check_native_engine_bundle import verify as verify_native_engine
     prepare()
     verify_analysis_models()
     app = CACHE / "Build/Products/Release-iphoneos/GenErikDJ.app"
@@ -158,6 +159,7 @@ def build(config, notes):
     if app_info.get("GenErikTestBuildNotes") != history:
         raise ValueError("The signed app is missing the current test build history.")
     verify_analysis_models(app)
+    verify_native_engine(app)
     frameworks = verify_embedded_frameworks(app)
     print(f"Runtime search paths resolve {frameworks} embedded framework(s).", flush=True)
     run(["codesign", "--verify", "--deep", "--strict", str(app)])
@@ -220,6 +222,7 @@ def testflight(config, notes):
     from prepare_vocal_model import prepare
     from check_ipad_runtime import verify_embedded_frameworks
     from check_analysis_model_bundle import verify_analysis_models
+    from check_native_engine_bundle import verify as verify_native_engine
     commit = release_source()
     environment = distribution_environment()
     prepare()
@@ -255,6 +258,7 @@ def testflight(config, notes):
                  "TARGETED_DEVICE_FAMILY=1,2", "archive"], stdout=output, stderr=subprocess.STDOUT, env=environment)
         app = archive_path / "Products/Applications/GenErikDJ.app"
         verify_analysis_models(app)
+        verify_native_engine(app, archive_path / "dSYMs/GenErikDJ.app.dSYM")
         if before != source_identity() or int(info(app)["CFBundleVersion"]) != number:
             raise ValueError("The source or archive identity changed. Export stopped.")
         if info(app).get("GenErikDeveloperAccess") != "NO":
@@ -277,10 +281,12 @@ def testflight(config, notes):
 
 def export_testflight(config, number, upload=False):
     from check_analysis_model_bundle import verify_analysis_models
+    from check_native_engine_bundle import verify as verify_native_engine
     path = RECORDS / f"{number}.json"
     record = json.loads(path.read_text())
     archive_path = ROOT / record["archive"]
     verify_analysis_models(archive_path / "Products/Applications/GenErikDJ.app")
+    verify_native_engine(archive_path / "Products/Applications/GenErikDJ.app", archive_path / "dSYMs/GenErikDJ.app.dSYM")
     if record.get("archiveSHA256") != digest(archive_path.rglob("*"), archive_path):
         raise ValueError("The saved archive changed. Export stopped.")
     if info(archive_path / "Products/Applications/GenErikDJ.app").get("GenErikDeveloperAccess") == "YES":
