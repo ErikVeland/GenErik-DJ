@@ -18,6 +18,7 @@ The Mac comparisons used the authorised 64-minute R1235 mix while the other deck
 
 ## Why the trials stayed archived
 
+- A SwiftUI shape in place of the loop Canvas changed pixels in six of 28 render checks. The first display gap grew in three of four replay pairs. The later paint check isolated slow draws in the loop Canvas. Keep the loop's fill, border and clip edges when testing a different renderer. [R1450](r1450-scrolling-loop-overlay.md) · [R1652](r1652-peer-waveform-paint.md)
 - Deferring deck expansion added a second layout pass. The slowest repeat full waveform took longer in all four pairs. [R1496](r1496-frame-aligned-deck-resize.md)
 - Retaining the Songs highlight as if it were a playlist delayed the first Cue by 9.52 to 12.94 ms in both held-reply pairs. Keep the existing Songs dismissal. [R1604](r1604-clipped-songs-selection.md)
 - SwiftUI printed the pending-waveform change label for retained browser panes that did not read the waveform. Scoping the search focus observer still delayed first layout in all four trial pairs. [R1588](r1588-browser-observation-reads.md) · [R1589](r1589-scoped-search-focus.md)

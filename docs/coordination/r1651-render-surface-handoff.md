@@ -28,7 +28,7 @@ A test-only probe recorded RenderBox layer displays of at least 1 ms during anot
 
 The probe found 38 slow displays. Of these, 33 came from a SwiftUI drawing layer at y=465 points with a height of 259 points. This matches the playing deck's detail waveform area. The layer moved horizontally during playback. Its width ranged from 738 to 1,328 points. It appeared on 10 loads and took up to 10.59 ms per call.
 
-The final load spent 4.04 ms waiting for the main actor after the worker resumed. A display call in that area overlapped 3.90 ms of the wait. These 33 calls had zero overlap with the early Cue handler waits in this replay. The layer bounds locate the region. They leave the exact SwiftUI drawing view open.
+The final load spent 4.04 ms waiting for the main actor after the worker resumed. A display call in that area overlapped 3.90 ms of the wait. These 33 calls had zero overlap with the early Cue handler waits in this replay. [R1652](r1652-peer-waveform-paint.md) subsequently identified the loop Canvas as the source of these draws.
 
 The owner replay matched another 1,771,520 peer stereo frames and 283 checked headphone buffers after the fade. It restored the saved preparation on every load. All 12 changed Cue buffers missed the deadline. Two focused timing tests passed.
 
@@ -36,6 +36,6 @@ The owner replay matched another 1,771,520 peer stereo frames and 283 checked he
 
 [R1532](r1532-opening-scheduler-trace.md) recorded the same render wait during a partly open Load. [R1533](r1533-renderer-surface-waits.md) found the stack with both waveform renderers. [R1553](r1553-ready-waveform-handoff.md) found that skipping the control yield widened the early display gap in every pair.
 
-[R1450](r1450-scrolling-loop-overlay.md) tried replacing the loop Canvas with a shape. Six of 28 exact pixel comparisons failed. The first display gap grew in three of four replay pairs. [R1522](r1522-waveform-beat-row.md) moved beat marks onto an image row and delayed the immediate first layout and waveform. Use the playing deck's detail area to resolve the specific overlay before another rendering change.
+[R1450](r1450-scrolling-loop-overlay.md) tried replacing the loop Canvas with a shape. Six of 28 exact pixel comparisons failed. The first display gap grew in three of four replay pairs. [R1522](r1522-waveform-beat-row.md) moved beat marks onto an image row and delayed the immediate first layout and waveform. [R1652](r1652-peer-waveform-paint.md) isolates the loop paint and retains the existing overlay in the app.
 
 `TestBuilds/r1651` holds the exact executable digests, test-only probe patch, traces, matched stacks and geometry. This uses an offscreen AppKit host. The reported freeze, physical A10X response and the eight-hour set remain open.

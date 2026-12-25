@@ -1,5 +1,7 @@
 # Current work
 
+**Playing deck loop paint.** Omitting the loop Canvas paint removed all measured draws in the slow layer family. Omitting beat-grid paint left 63 draws in that family. The longest overlap with prepared-source delivery was 10.49 ms. All 48 diagnostic loads kept the peer exact. [R1652](r1652-peer-waveform-paint.md)
+
 **Render waits during Load.** Render-surface waits occupied 9.88 ms of a 10.36 ms handoff in the current expanded replay. The layer probe found 33 slow draws in the playing deck's detail waveform area. All 36 loads kept the peer exact. [R1651](r1651-render-surface-handoff.md)
 
 **Playlist picker reuse.** With 103,277 Songs rows, the candidate cut the picker wait from 2.45–2.66 s to 87–96 ms. The slowest partly open repeat Cue and expanded waveform and transport took longer in both orders. The candidate stays archived. [R1650](r1650-playlist-picker-rows.md)
