@@ -156,7 +156,8 @@ struct HardwareControlIngressTests {
     let peerAudio = model.playback.core.renderOffline(frames: 512)
     #expect(model.playback.core.snapshot()?.b.phase == .playing)
     #expect((model.playback.core.snapshot()?.b.sourceFrame ?? 0) > peerBefore)
-    #expect(peerAudio.left.allSatisfy(\.isFinite))
+    let finitePeer = peerAudio.left.allSatisfy { $0.isFinite }
+    #expect(finitePeer)
     releaseSignal.yield(())
     releaseSignal.finish()
     await model.playbackLoads?.value
