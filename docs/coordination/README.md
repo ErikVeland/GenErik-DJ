@@ -1,5 +1,7 @@
 # Current work
 
+**Groups-only playlist chooser.** The chooser opened in 74–92 ms. All four matched Load comparisons widened the worst repeat display gap. The second host layout grew from 0.86–1.55 ms to 3.19–8.68 ms. The candidate stays archived. [R1663](r1663-playlist-chooser-projection.md)
+
 **Playlist picker at matched loop positions.** Row reuse opened the large picker in 89–95 ms. The corresponding releases were within 21.33 ms in the peer loop. Both partly open pairs still delayed the slowest repeat Cue and widened the first display gap. The candidate stays archived. [R1662](r1662-phase-matched-playlist-picker.md)
 
 **Drawing after the second layout.** The eight dock faces took 1.25–1.73 ms to draw in the partly open playlist loads. The expanded loads also waited for a Core Animation commit and recorded zero dock face draws. Keep the verified dock paint and waveform path. [R1661](r1661-drawing-after-second-layout.md)
