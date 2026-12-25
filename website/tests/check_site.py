@@ -61,9 +61,14 @@ def check():
     choices = (OUT/'privacy/choices/index.html').read_text()
     release = (OUT/'release-notes/index.html').read_text()
     home = (OUT/'index.html').read_text()
-    assert 'does not use or contribute to the global pool' in privacy
-    assert 'Both options are off by default' in privacy
+    assert 'does not use or contribute to the global pool in either version' in privacy
+    assert 'Both options are off by default on a fresh install' in privacy
     assert 'links the submission to your iCloud account' in privacy
+    assert 'Version 1.5 can reuse automatic beat and key analysis' in privacy
+    assert 'In version 2.0, the app can also receive' in privacy
+    assert 'Neither the 1.5 nor the 2.0 App Store client uploads full track structure' in privacy
+    assert 'original intake record is account-linked' in privacy
+    assert '<strong>Include downloads outside playlists</strong>' in choices
     assert all(f'<strong>{option}</strong>' in choices for option in ('Use shared analysis', 'Contribute analysis'))
     assert 'The global pool is not part of the Mac 1.5 release' in release
     assert 'On iPhone and iPad, get your music ready' in home
