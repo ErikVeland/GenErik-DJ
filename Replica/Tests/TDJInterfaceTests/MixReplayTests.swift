@@ -2858,6 +2858,9 @@ private enum ReplayBrowserStart: String {
             hasArrangement && (items.count == 1
                 || FileManager.default.fileExists(atPath: model.arrangementURL(track.id).path))
         }
+        #if os(macOS)
+            let checksPendingSavedWaveform = samplesSavedPreview && verifiedWaveforms != nil && (sourceWaitMS ?? 0) >= 100
+        #endif
         if let rotation {
             try #require(windowed && originalTracks?.count == 1 && repetitions.isMultiple(of: 16))
             try #require((0..<4).contains(rotation) && !savedIDs && !detailCommand && selection == nil)
@@ -3387,6 +3390,9 @@ private enum ReplayBrowserStart: String {
             #expect(model.pendingNativeSelection[.a]?.id == item.id && !model.browserVisible)
             if useDetail || useSavedIDs || highlight { #expect(model.selectedTrackID == nil) }
             var pendingSavedPreview: (time: Double, bins: Int)?
+            #if os(macOS)
+                var verifiedPendingTrack: Track?
+            #endif
             for block in 0..<36 {
                 #if os(macOS)
                     if block == 0 { monitor?.renderStart = ReplayLayoutSample() }
@@ -3401,6 +3407,9 @@ private enum ReplayBrowserStart: String {
                     !preview.analysis.waveform.isEmpty
                 {
                     pendingSavedPreview = (ProcessInfo.processInfo.systemUptime, preview.analysis.waveform.count)
+                    #if os(macOS)
+                        if checksPendingSavedWaveform { verifiedPendingTrack = preview }
+                    #endif
                 }
             }
             #if os(macOS)
@@ -3459,6 +3468,15 @@ private enum ReplayBrowserStart: String {
                     } else {
                         print("Mac saved waveform sample load=\(ordinal) observed=false")
                     }
+                }
+                if checksPendingSavedWaveform {
+                    let preview = try #require(verifiedPendingTrack)
+                    let observed = try #require(pendingSavedPreview)
+                    let resolved = try #require(report.stages.first { $0.name == "sourceResolved" })
+                    let saved = try #require(verifiedWaveforms?[index])
+                    #expect(observed.time < resolved.uptimeSeconds)
+                    #expect(preview.id == originalTrack?.id)
+                    #expect(preview.analysis.waveform == saved)
                 }
                 if ProcessInfo.processInfo.environment["TDJ_MIX_REPLAY_WAVEFORM_HANDOFF"] == "1" {
                     let pending = try #require(report.stages.first { $0.name == "pendingMounted" })
@@ -3561,6 +3579,27 @@ private enum ReplayBrowserStart: String {
                     #expect(sections > 0 && cues > 0)
                     #expect(model.arrangementVersions[try #require(current.arrangementSource)]
                         == MusicalStructureAnalyzer.version)
+                    #if os(macOS)
+                        if checksPendingSavedWaveform && (sections == 0 || cues == 0) {
+                            let source = try #require(current.arrangementSource)
+                            let clock = ContinuousClock()
+                            let deadline = clock.now + .milliseconds(250)
+                            let missingAt = ProcessInfo.processInfo.systemUptime
+                            while model.arrangementVersions[source] != MusicalStructureAnalyzer.version,
+                                clock.now < deadline
+                            {
+                                try await clock.sleep(for: .milliseconds(2))
+                            }
+                            let ready = model.arrangementVersions[source] == MusicalStructureAnalyzer.version
+                            let lateSections = model.arrangements[source]?.sections.count ?? 0
+                            let lateCues = model.performance.cues[current.id]?.values.count ?? 0
+                            let observedAt = ProcessInfo.processInfo.systemUptime
+                            print("Mac saved arrangement after Ready load=\(ordinal) ready=\(ready) "
+                                + "sections=\(lateSections) cueSlots=\(lateCues) "
+                                + "afterCommitMS=\((observedAt - finish) * 1000) "
+                                + "afterCheckMS=\((observedAt - missingAt) * 1000)")
+                        }
+                    #endif
                 }
             }
             #if os(macOS)

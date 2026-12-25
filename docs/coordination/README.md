@@ -1,5 +1,7 @@
 # Current work
 
+**Pending waveform during Music opening.** All 16 held loads passed the exact pending-bin check. In the long hold the mix's sections and cues were missing at the first Ready check. They appeared by 31.79 ms after commit in the measured recheck. [R1671](r1671-alternating-pending-waveforms.md)
+
 **Switching between prepared recordings.** All 16 mounted Mac loads restored the selected waveform, grid and arrangement when alternating between two recordings. The peer matched 2,617,856 stereo frames. Every early Cue exceeded 16.67 ms. [R1670](r1670-mixed-preparation-replay.md)
 
 **Browser dismissal during immediate Load.** Both host layouts finished before Cue and opening result receipt in 192 ordinary loads and 24 profiled loads. The Mac profiles locate the earlier wait in the scheduled SwiftUI update. [R1669](r1669-immediate-dismissal-trace.md)
